@@ -56,14 +56,15 @@ npm run tauri build    # installable app in src-tauri/target/release/bundle
 On your Mac, the first time:
 
 ```sh
-git clone https://github.com/npatanjo/juhl.git furnature
+git clone -b claude/project-thread-b0kv4l https://github.com/npatanjo/juhl.git furnature
 cd furnature
-./scripts/run-latest.sh claude/project-thread-b0kv4l   # until phase one is merged into main
+./scripts/run-latest.sh
 ```
 
 After that, from the `furnature` folder, just run `./scripts/run-latest.sh`. It
 pulls the newest code, installs packages only if they changed, and opens the
-app. Add `--web` to run it in your browser instead of building the desktop app.
+app. Once phase one is merged, switch to main with `./scripts/run-latest.sh main`.
+Add `--web` to run it in your browser instead of building the desktop app.
 
 No Rust? `npm run dev` runs the same app in a browser at
 http://localhost:1420 (files download and upload instead of using native
