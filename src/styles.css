@@ -202,3 +202,15 @@ main { flex: 1; min-height: 0; display: flex; }
   tr, .board-row, .assembly li { break-inside: avoid; }
   .board-bar, .status, .warnings { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 }
+
+/* Native selects ignore dark backgrounds in some webviews; draw our own. */
+.toolbar select {
+  -webkit-appearance: none;
+  appearance: none;
+  padding: 4px 24px 4px 10px;
+  border-radius: 6px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M0 0l5 6 5-6z' fill='%23f4efe8'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 8px center;
+}
+.toolbar select option { color: #2b2520; background: #fff; }
