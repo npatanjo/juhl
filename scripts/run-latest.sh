@@ -58,13 +58,27 @@ if ! command -v cargo >/dev/null 2>&1; then
   echo "  Or run in your browser instead:  ./scripts/run-latest.sh --web"
   exit 1
 fi
-# Tauri needs a recent Rust. Compare against rust-version in Cargo.toml.
+# Tauri needs a recent Rust. Check the cargo that will actually run (it can
+# differ from rustc when Rust is installed twice, e.g. Homebrew and rustup).
 need_rust="$(sed -n 's/^rust-version = "\(.*\)"/\1/p' src-tauri/Cargo.toml)"
-have_rust="$(rustc --version 2>/dev/null | awk '{print $2}')"
-if [ -n "$need_rust" ] && [ "$(printf '%s\n%s\n' "$need_rust" "$have_rust" | sort -V | head -1)" != "$need_rust" ]; then
-  echo "✗ Your Rust is $have_rust, and Furnature needs $need_rust or newer."
+have_rust="$(cargo --version 2>/dev/null | awk '{print $2}')"
+older() { # true when version $1 is older than $2
+  awk -v a="$1" -v b="$2" 'BEGIN {
+    split(a, x, "."); split(b, y, ".");
+    for (i = 1; i <= 3; i++) { if ((x[i] + 0) < (y[i] + 0)) exit 0; if ((x[i] + 0) > (y[i] + 0)) exit 1 }
+    exit 1 }'
+}
+if [ -z "$have_rust" ] || { [ -n "$need_rust" ] && older "$have_rust" "$need_rust"; }; then
+  echo "✗ Your Rust (cargo ${have_rust:-unknown}) is too old. Furnature needs ${need_rust} or newer."
+  echo "  cargo found at: $(command -v cargo)"
+  if [ "$(type -a cargo 2>/dev/null | wc -l)" -gt 1 ]; then
+    echo "  You have more than one Rust installed:"
+    type -a cargo | sed 's/^/    /'
+    echo "  The first one wins. Remove the old one (brew uninstall rust, if it's Homebrew's),"
+    echo "  or put ~/.cargo/bin first in your PATH."
+  fi
   if command -v rustup >/dev/null 2>&1; then
-    echo "  Update it with:  rustup update stable"
+    echo "  Update rustup's Rust with:  rustup update stable"
   elif command -v brew >/dev/null 2>&1 && brew list rust >/dev/null 2>&1; then
     echo "  Update it with:  brew upgrade rust"
   else
