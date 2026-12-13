@@ -5,7 +5,7 @@ description = "Furnature: furniture design for builders"
 authors = []
 license = ""
 repository = ""
-edition = "2024"
+edition = "2021"
 rust-version = "1.92"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html

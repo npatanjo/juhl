@@ -58,5 +58,20 @@ if ! command -v cargo >/dev/null 2>&1; then
   echo "  Or run in your browser instead:  ./scripts/run-latest.sh --web"
   exit 1
 fi
+# Tauri needs a recent Rust. Compare against rust-version in Cargo.toml.
+need_rust="$(sed -n 's/^rust-version = "\(.*\)"/\1/p' src-tauri/Cargo.toml)"
+have_rust="$(rustc --version 2>/dev/null | awk '{print $2}')"
+if [ -n "$need_rust" ] && [ "$(printf '%s\n%s\n' "$need_rust" "$have_rust" | sort -V | head -1)" != "$need_rust" ]; then
+  echo "✗ Your Rust is $have_rust, and Furnature needs $need_rust or newer."
+  if command -v rustup >/dev/null 2>&1; then
+    echo "  Update it with:  rustup update stable"
+  elif command -v brew >/dev/null 2>&1 && brew list rust >/dev/null 2>&1; then
+    echo "  Update it with:  brew upgrade rust"
+  else
+    echo "  Install the current version from https://rustup.rs"
+  fi
+  echo "  Or run in your browser instead:  ./scripts/run-latest.sh --web"
+  exit 1
+fi
 echo "→ Launching Furnature (the first launch compiles for a few minutes; later ones are quick)…"
 exec npm run tauri dev
