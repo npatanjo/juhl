@@ -189,3 +189,65 @@ export function madePart(shape: MadeShape, wood: string): Partial<Part> {
 }
 
 export { MADE_STOCK };
+
+/** A point on a turned profile or bent curve: `a` along, `b` across (ticks). */
+export interface CurvePoint {
+  a: number;
+  b: number;
+  sharp?: boolean;
+}
+
+/** How much of a dragged point's move the points beside it take, one and two away. */
+const FOLLOW = [1, 0.5, 0.15];
+
+/**
+ * Move point `i` to (a, b) with the points beside it following part of the
+ * way, so the curve bends smoothly instead of kinking at the dot. The ends
+ * and sharp corners stay put, and nothing follows past them. `turned`
+ * profiles keep their order bottom to top and stay right of the center line.
+ */
+export function softMove(pts: CurvePoint[], i: number, a: number, b: number, turned: boolean): CurvePoint[] {
+  const da = a - pts[i].a;
+  const db = b - pts[i].b;
+  const out = pts.map((p) => ({ ...p }));
+  out[i] = { ...out[i], a, b };
+  for (const step of [-1, 1]) {
+    for (let k = 1; k < FOLLOW.length; k++) {
+      const j = i + step * k;
+      if (j <= 0 || j >= pts.length - 1 || pts[j].sharp) break;
+      out[j] = { ...out[j], a: Math.round(pts[j].a + da * FOLLOW[k]), b: Math.round(pts[j].b + db * FOLLOW[k]) };
+    }
+  }
+  return turned ? keepTurned(out) : out;
+}
+
+/**
+ * Even out a curve: each point that isn't an end or a sharp corner moves part
+ * way toward the line through its neighbors, then back out a little, so the
+ * curve gets fairer without shrinking (Taubin smoothing). `only` limits it to
+ * one point and the two either side.
+ */
+export function fairCurve(pts: CurvePoint[], turned: boolean, only?: number | null): CurvePoint[] {
+  const free = (j: number) => j > 0 && j < pts.length - 1 && !pts[j].sharp && (only == null || Math.abs(j - only) <= 2);
+  const pass = (src: { a: number; b: number }[], f: number) =>
+    src.map((p, j) => {
+      if (!free(j)) return p;
+      const ma = (src[j - 1].a + src[j + 1].a) / 2;
+      const mb = (src[j - 1].b + src[j + 1].b) / 2;
+      return { a: p.a + (ma - p.a) * f, b: p.b + (mb - p.b) * f };
+    });
+  let cur: { a: number; b: number }[] = pts.map((p) => ({ a: p.a, b: p.b }));
+  cur = pass(pass(cur, 0.5), -0.53);
+  const out = pts.map((p, j) => (free(j) ? { ...p, a: Math.round(cur[j].a), b: Math.round(cur[j].b) } : { ...p }));
+  return turned ? keepTurned(out) : out;
+}
+
+/** Turned profiles: heights in order bottom to top, radius never below zero. */
+function keepTurned(pts: CurvePoint[]): CurvePoint[] {
+  const xs = pts.map((p) => p.a);
+  return pts.map((p, i) => {
+    const a = keepProfileOrder(xs, i, p.a);
+    xs[i] = a;
+    return { ...p, a, b: Math.max(0, p.b) };
+  });
+}

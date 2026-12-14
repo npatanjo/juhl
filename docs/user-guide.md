@@ -132,7 +132,8 @@ The tool rail has more ways to look:
 ## Select parts
 
 - **Click** a part to select it.
-- **Shift+click** adds a part to the selection, or takes it out.
+- **Shift+click** adds a part to the selection, or takes it out. The view
+  holds still while you do (Ctrl/⌘+click too).
 - **Shift+drag** on empty space selects with a box. Dragging left to right
   picks parts entirely inside the box. Dragging right to left also picks parts
   the box touches.
@@ -295,6 +296,15 @@ Select one and the inspector shows:
     corner**, to make a crisp corner instead of a smooth curve.
   - Pick a dot to type its exact place (for a turning: **From bottom** and
     **Diameter**). **Delete** or **Remove point** takes it out.
+  - **Smooth drag** (under the side view): the dots beside the one you drag
+    follow part of the way, so the curve bends in a fair sweep instead of
+    kinking at the dot. Ends and sharp corners stay put. Hold **Alt (⌥)**
+    while you drag to switch it for that one drag (on if it's off, off if
+    it's on). The app remembers the setting.
+  - **Smooth curve** evens out lumps and wobbles across the whole curve
+    without shrinking it. With a dot picked it reads **Smooth around dot**
+    and only evens out that dot and the two either side. Click again to
+    smooth more; **Ctrl/⌘+Z** undoes it.
 
 What else each kind has:
 
@@ -526,6 +536,7 @@ Alt means Option.
 | Ctrl+G / Shift+Ctrl+G | Make an assembly / ungroup |
 | Delete | Delete the selection (in the shape editor: the picked dot) |
 | Double-click a dot | In the shape editor: sharp corner on or off |
+| Alt (⌥) while dragging a dot | In the shape editor: Smooth drag on or off for that drag |
 | H / Alt+H | Hide the selection / show everything |
 | I | Show only the selection |
 | X | See through parts |

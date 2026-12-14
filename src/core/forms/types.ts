@@ -109,4 +109,4 @@ export interface SolidOpts {
   detail: number;
 }
 export const FULL_DETAIL: SolidOpts = { detail: 1 };
-export const DRAFT_DETAIL: SolidOpts = { detail: 0.4 };
+export const DRAFT_DETAIL: SolidOpts = { detail: 0.6 };
