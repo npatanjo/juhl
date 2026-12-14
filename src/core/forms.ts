@@ -106,28 +106,44 @@ export type FormKind = Form["kind"];
 // Curves
 
 /**
- * Points along a smooth curve through `pts` (Catmull-Rom), with crisp corners
- * at sharp points and at the ends. `per` samples per span.
+ * Points along a smooth curve through `pts` (centripetal Catmull-Rom, which
+ * never loops or overshoots wildly on uneven spacing), with crisp corners at
+ * sharp points and at the ends. `per` samples per span.
  */
 export function smoothCurve(pts: { a: number; b: number; sharp?: boolean }[], per = 12): [number, number][] {
   const n = pts.length;
   if (n < 3) return pts.map((p) => [p.a, p.b]);
-  const out: [number, number][] = [[pts[0].a, pts[0].b]];
+  const P = pts.map((p) => [p.a, p.b] as [number, number]);
+  const out: [number, number][] = [P[0]];
+  const knot = (a: [number, number], b: [number, number]) => Math.max(1e-6, Math.sqrt(Math.hypot(b[0] - a[0], b[1] - a[1])));
   for (let i = 0; i < n - 1; i++) {
-    const p1 = pts[i];
-    const p2 = pts[i + 1];
-    // Neighbours; a sharp point (or an end) makes the tangent run straight at the next point.
-    const p0 = i === 0 || p1.sharp ? p1 : pts[i - 1];
-    const p3 = i + 2 >= n || p2.sharp ? p2 : pts[i + 2];
-    const straight = (i === 0 || p1.sharp) && (i + 2 >= n || p2.sharp);
-    const steps = straight ? 1 : per;
-    for (let k = 1; k <= steps; k++) {
-      const t = k / steps;
-      const t2 = t * t;
-      const t3 = t2 * t;
-      const f = (a: number, b: number, c: number, d: number) =>
-        0.5 * (2 * b + (-a + c) * t + (2 * a - 5 * b + 4 * c - d) * t2 + (-a + 3 * b - 3 * c + d) * t3);
-      out.push([f(p0.a, p1.a, p2.a, p3.a), f(p0.b, p1.b, p2.b, p3.b)]);
+    const p1 = P[i];
+    const p2 = P[i + 1];
+    const startCorner = i === 0 || pts[i].sharp;
+    const endCorner = i + 2 >= n || pts[i + 1].sharp;
+    if (startCorner && endCorner) {
+      out.push(p2);
+      continue;
+    }
+    // At a corner, mirror the next point so the curve leaves in a straight line toward it.
+    const p0: [number, number] = startCorner ? [2 * p1[0] - p2[0], 2 * p1[1] - p2[1]] : P[i - 1];
+    const p3: [number, number] = endCorner ? [2 * p2[0] - p1[0], 2 * p2[1] - p1[1]] : P[i + 2];
+    const t0 = 0;
+    const t1 = t0 + knot(p0, p1);
+    const t2 = t1 + knot(p1, p2);
+    const t3 = t2 + knot(p2, p3);
+    const lerp = (a: [number, number], b: [number, number], ta: number, tb: number, t: number): [number, number] => {
+      const u = (t - ta) / (tb - ta);
+      return [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u];
+    };
+    for (let k = 1; k <= per; k++) {
+      const t = t1 + ((t2 - t1) * k) / per;
+      const A1 = lerp(p0, p1, t0, t1, t);
+      const A2 = lerp(p1, p2, t1, t2, t);
+      const A3 = lerp(p2, p3, t2, t3, t);
+      const B1 = lerp(A1, A2, t0, t2, t);
+      const B2 = lerp(A2, A3, t1, t3, t);
+      out.push(lerp(B1, B2, t1, t2, t));
     }
   }
   return out;

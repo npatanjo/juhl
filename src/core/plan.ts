@@ -11,6 +11,7 @@ import { findScrew, type Screw } from "./hardware";
 import { cutSpec, jointIssues, jointPresent } from "./joints";
 import { packBoards, layoutSheets, type BoardCut, type SheetLayout } from "./layout";
 import { localSize, partIssues, type Joint, type Part, type Project } from "./model";
+import { buildMadeList, madeShopping, type MadeGroup, type MaterialBuy } from "./made";
 import { getSpecies, type Species } from "./species";
 import { featureOps, jointOps, needsStraightedge, planSawCut, toolSuggestions, type OpPlan } from "./steps";
 import type { Tool } from "./tools";
@@ -80,6 +81,10 @@ export interface FinishStep {
 
 export interface Plan {
   cutList: CutGroup[];
+  /** Turned, thrown, bent, upholstered and bought parts. Labels continue after the cut list. */
+  made: MadeGroup[];
+  /** What to buy for made parts besides lumber (clay, tube, fabric, foam, hardware). */
+  materials: MaterialBuy[];
   boards: BoardBuy[];
   sheets: SheetBuy[];
   screws: ScrewBuy[];
@@ -196,7 +201,9 @@ export function buildPlan(project: Project, tools: Tool[]): Plan {
     for (const i of jointIssues(j, byId)) warnings.push(`Joint ${a} → ${b}: ${i}`);
   }
 
-  const cutList = buildCutList(parts, tools, joints);
+  const cutParts = parts.filter((p) => !p.form);
+  const cutList = buildCutList(cutParts, tools, joints);
+  const made = buildMadeList(parts, tools, labelFor, cutList.length);
   const labels = new Map<string, string>();
   const cutLength = new Map<string, Ticks>();
   for (const g of cutList)
@@ -208,7 +215,7 @@ export function buildPlan(project: Project, tools: Tool[]): Plan {
   // Boards
   const boardGroups = new Map<string, { stock: Stock; species: Species; cuts: BoardCut[] }>();
   const sheetGroups = new Map<string, { stock: Stock; species: Species; pieces: { length: Ticks; width: Ticks; name: string; label: string }[] }>();
-  for (const p of parts) {
+  for (const p of cutParts) {
     const stock = getStock(p.stockId);
     const species = getSpecies(p.speciesId);
     const key = `${stock.id}|${species.id}`;
@@ -225,6 +232,23 @@ export function buildPlan(project: Project, tools: Tool[]): Plan {
       sheetGroups.set(key, g);
     }
   }
+  // Turning blanks come from boards too.
+  for (const g of made) {
+    const b = g.blank;
+    if (!b) continue;
+    for (const p of g.parts) {
+      for (const piece of b.pieces)
+        for (let i = 0; i < piece.count; i++) {
+          if (piece.length > Math.max(...b.stock.lengths)) continue;
+          const key = `${b.stock.id}|${b.species.id}`;
+          const bg = boardGroups.get(key) ?? { stock: b.stock, species: b.species, cuts: [] };
+          bg.cuts.push({ length: piece.length, width: piece.width, name: `${p.name} blank`, label: g.label });
+          boardGroups.set(key, bg);
+        }
+    }
+  }
+  for (const g of made) for (const p of g.parts) labels.set(p.id, g.label);
+
   const boards: BoardBuy[] = [];
   for (const g of boardGroups.values()) {
     const packed = packBoards(g.cuts, g.stock.lengths, settings.kerf);
@@ -292,7 +316,7 @@ export function buildPlan(project: Project, tools: Tool[]): Plan {
   const finishing = [...finishMap.values()].map((s) => ({ ...s, quarts: Math.max(1, Math.ceil((s.area * s.finish.coats) / s.finish.coverage)) }));
 
   // Tools used + missing
-  const allOps = [...cutList.flatMap((g) => g.ops), ...assembly.flatMap((s) => s.ops)];
+  const allOps = [...cutList.flatMap((g) => g.ops), ...made.flatMap((g) => g.ops), ...assembly.flatMap((s) => s.ops)];
   const usedIds = new Set(allOps.flatMap((o) => o.tools));
   if (parts.length) usedIds.add("tape");
   if (finishing.length) usedIds.add("sandpaper");
@@ -307,6 +331,8 @@ export function buildPlan(project: Project, tools: Tool[]): Plan {
 
   return {
     cutList,
+    made,
+    materials: madeShopping(made),
     boards,
     sheets,
     screws,
@@ -316,7 +342,12 @@ export function buildPlan(project: Project, tools: Tool[]): Plan {
     toolsUsed,
     suggestions: toolSuggestions(allOps, tools),
     warnings,
-    totals: { parts: parts.length, boardFeet: cutList.reduce((s, g) => s + g.boardFeet, 0) },
+    totals: {
+      parts: parts.length,
+      boardFeet:
+        cutList.reduce((s, g) => s + g.boardFeet, 0) +
+        made.reduce((s, g) => s + (g.blank ? g.qty * g.blank.pieces.reduce((t, p) => t + p.count * boardFeet(g.blank!.stock.thickness, p.width, p.length), 0) : 0), 0),
+    },
     labels,
   };
 }
