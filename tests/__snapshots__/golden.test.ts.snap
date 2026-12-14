@@ -2116,7 +2116,7 @@ exports[`golden plans > Shell lounge chair and ottoman, full shop 1`] = `
       "cushion": undefined,
       "dims": [
         1551.205901639207,
-        339.7448510968507,
+        339.74485109685077,
         1664,
       ],
       "kind": "bent-wood",
@@ -2169,7 +2169,7 @@ exports[`golden plans > Shell lounge chair and ottoman, full shop 1`] = `
     },
     {
       "bent": {
-        "flatLength": 1314,
+        "flatLength": 1313,
         "layers": 10,
         "veneer": 4,
         "width": 1536,
@@ -2180,14 +2180,14 @@ exports[`golden plans > Shell lounge chair and ottoman, full shop 1`] = `
       "cushion": undefined,
       "dims": [
         1280,
-        199.23551161238584,
+        199.2218109380895,
         1536,
       ],
       "kind": "bent-wood",
       "label": "C",
       "ops": [
         "ok | Build the form: stack and glue MDF or plywood ribs, then shape the top to the curve (print the curve full size and trace it) | ",
-        "ok | Cut 10 veneers 21-17/32" × 25", grain of the face layers along the length | ",
+        "ok | Cut 10 veneers 21-33/64" × 25", grain of the face layers along the length | ",
         "ok | Spread glue (urea resin or Unibond) and press the 10 layers onto the form for 8 hours | ",
         "ok | Trim to 24" wide and to length; expect about 5% spring-back | ",
       ],
@@ -2201,7 +2201,7 @@ exports[`golden plans > Shell lounge chair and ottoman, full shop 1`] = `
     },
     {
       "bent": {
-        "flatLength": 776,
+        "flatLength": 765,
         "layers": 10,
         "veneer": 4,
         "width": 1408,
@@ -2212,14 +2212,14 @@ exports[`golden plans > Shell lounge chair and ottoman, full shop 1`] = `
       "cushion": undefined,
       "dims": [
         704,
-        199.23551161238584,
+        197.6622403098973,
         1408,
       ],
       "kind": "bent-wood",
       "label": "D",
       "ops": [
         "ok | Build the form: stack and glue MDF or plywood ribs, then shape the top to the curve (print the curve full size and trace it) | ",
-        "ok | Cut 10 veneers 13-1/8" × 23", grain of the face layers along the length | ",
+        "ok | Cut 10 veneers 12-61/64" × 23", grain of the face layers along the length | ",
         "ok | Spread glue (urea resin or Unibond) and press the 10 layers onto the form for 8 hours | ",
         "ok | Trim to 22" wide and to length; expect about 5% spring-back | ",
       ],
@@ -2604,7 +2604,7 @@ exports[`golden plans > Shell lounge chair and ottoman, small shop 1`] = `
       "cushion": undefined,
       "dims": [
         1551.205901639207,
-        339.7448510968507,
+        339.74485109685077,
         1664,
       ],
       "kind": "bent-wood",
@@ -2657,7 +2657,7 @@ exports[`golden plans > Shell lounge chair and ottoman, small shop 1`] = `
     },
     {
       "bent": {
-        "flatLength": 1314,
+        "flatLength": 1313,
         "layers": 10,
         "veneer": 4,
         "width": 1536,
@@ -2668,14 +2668,14 @@ exports[`golden plans > Shell lounge chair and ottoman, small shop 1`] = `
       "cushion": undefined,
       "dims": [
         1280,
-        199.23551161238584,
+        199.2218109380895,
         1536,
       ],
       "kind": "bent-wood",
       "label": "C",
       "ops": [
         "ok | Build the form: stack and glue MDF or plywood ribs, then shape the top to the curve (print the curve full size and trace it) | ",
-        "ok | Cut 10 veneers 21-17/32" × 25", grain of the face layers along the length | ",
+        "ok | Cut 10 veneers 21-33/64" × 25", grain of the face layers along the length | ",
         "missing | Spread glue (urea resin or Unibond) and press the 10 layers onto the form for 8 hours | Needs clamps or a vacuum bag: check one in Tools, or have a shop press it.",
         "ok | Trim to 24" wide and to length; expect about 5% spring-back | ",
       ],
@@ -2689,7 +2689,7 @@ exports[`golden plans > Shell lounge chair and ottoman, small shop 1`] = `
     },
     {
       "bent": {
-        "flatLength": 776,
+        "flatLength": 765,
         "layers": 10,
         "veneer": 4,
         "width": 1408,
@@ -2700,14 +2700,14 @@ exports[`golden plans > Shell lounge chair and ottoman, small shop 1`] = `
       "cushion": undefined,
       "dims": [
         704,
-        199.23551161238584,
+        197.6622403098973,
         1408,
       ],
       "kind": "bent-wood",
       "label": "D",
       "ops": [
         "ok | Build the form: stack and glue MDF or plywood ribs, then shape the top to the curve (print the curve full size and trace it) | ",
-        "ok | Cut 10 veneers 13-1/8" × 23", grain of the face layers along the length | ",
+        "ok | Cut 10 veneers 12-61/64" × 23", grain of the face layers along the length | ",
         "missing | Spread glue (urea resin or Unibond) and press the 10 layers onto the form for 8 hours | Needs clamps or a vacuum bag: check one in Tools, or have a shop press it.",
         "ok | Trim to 22" wide and to length; expect about 5% spring-back | ",
       ],
@@ -3631,6 +3631,7 @@ exports[`golden plans > Table lamp, thrown, full shop 1`] = `
       "clay": {
         "body": "speckled-stoneware",
         "glaze": "Celadon",
+        "glazeId": "celadon",
         "pounds": 15.25,
         "scale": 1.1363636363636365,
         "sections": 2,
@@ -4088,6 +4089,7 @@ exports[`golden plans > Table lamp, thrown, small shop 1`] = `
       "clay": {
         "body": "speckled-stoneware",
         "glaze": "Celadon",
+        "glazeId": "celadon",
         "pounds": 15.25,
         "scale": 1.1363636363636365,
         "sections": 2,

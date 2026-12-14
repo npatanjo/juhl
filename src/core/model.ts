@@ -5,8 +5,8 @@ import { findStock, getStock, maxLength, type Stock } from "./catalog";
 import { findScrew } from "./hardware";
 import { findSpecies, defaultSpecies } from "./species";
 import { featureIssues, featuresKey, type Dims, type Feature } from "./features";
-import { cleanForm, formDims, formIssues, formKey, isStraightProfile, type Form } from "./forms";
-import { findMaterial, type MaterialKind } from "./materials";
+import { cleanForm, fitForm, formDims, formIssues, formKey, isStraightProfile, type Form, type MadeOf } from "./forms";
+import { findMaterial } from "./materials";
 import { isIdentity, qconj, qnormalize, qrot, quarterTurnOf, type Quat } from "./frame";
 import { apply, IDENTITY, isOrientation, mul, rotatedSize, type Box, type Mat3, type Vec3 } from "./geometry";
 import type { Param, PartField } from "./params";
@@ -47,8 +47,7 @@ export interface Part {
   materialId?: string;
 }
 
-/** What a part is made of: wood, or a material kind. */
-export type MadeOf = "wood" | MaterialKind;
+export type { MadeOf };
 
 export function madeOf(p: Pick<Part, "materialId">): MadeOf {
   return findMaterial(p.materialId)?.kind ?? "wood";
@@ -246,7 +245,8 @@ export function makePart(stockId: string, opts: Partial<Part> = {}): Part {
     ...(opts.hidden ? { hidden: true } : {}),
     ...(opts.group ? { group: opts.group } : {}),
     ...(opts.exprs && Object.keys(opts.exprs).length ? { exprs: opts.exprs } : {}),
-    ...(opts.form ? { form: opts.form } : {}),
+    // A made part's shape is stored at the part's size (see fitForm).
+    ...(opts.form ? { form: fitForm(opts.form, opts.length ?? defaultLength, opts.width ?? (stock.kind === "sheet" ? inches(12) : stock.width)) } : {}),
     ...(opts.materialId ? { materialId: opts.materialId } : {}),
   };
 }
@@ -342,7 +342,7 @@ export function parseProject(text: string): Project {
     if (part.group !== undefined && typeof part.group !== "string") delete part.group;
     if (part.form !== undefined) {
       const f = cleanForm(part.form);
-      if (f) part.form = f;
+      if (f) part.form = isInt(part.length) && isInt(part.width) ? fitForm(f, part.length, part.width) : f;
       else delete part.form;
     }
     if (part.materialId !== undefined && !findMaterial(part.materialId)) delete part.materialId;

@@ -8,8 +8,7 @@
  */
 import Module, { type Manifold, type ManifoldToplevel } from "manifold-3d";
 import { cuttersFor, type Box3, type Cutter, type Dims, type Feature } from "./features";
-import { draftDetail, formSolid } from "./formSolid";
-import type { Form } from "./forms";
+import { DRAFT_DETAIL, FULL_DETAIL, formSolid, type Form, type SolidOpts } from "./forms";
 import type { Axis, Vec3 } from "./geometry";
 import { TICKS_PER_INCH } from "./units";
 
@@ -159,10 +158,10 @@ function cutterSolid(m: ManifoldToplevel, c: Cutter, d: Dims): Manifold | null {
 }
 
 /** The solid for a part (inches, the part's own coordinates). The caller must delete() it. */
-export function buildSolid(d: Dims, features: Feature[] = [], others: OtherCut[] = [], form?: Form): Manifold | null {
+export function buildSolid(d: Dims, features: Feature[] = [], others: OtherCut[] = [], form?: Form, opts: SolidOpts = FULL_DETAIL): Manifold | null {
   const m = wasm;
   if (!m) return null;
-  let solid = form ? formSolid(m, form, d) : cube(m, { min: [0, 0, 0], max: d });
+  let solid = form ? formSolid(m, form, d, opts) : cube(m, { min: [0, 0, 0], max: d });
   if (!solid) return null;
   const cutters: Manifold[] = [];
   for (const f of features)
@@ -286,7 +285,7 @@ export function partMeshData(key: string, d: Dims, features: Feature[], others: 
   if (hit !== undefined) return hit;
   let data: MeshData | null = null;
   try {
-    const s = draft ? draftDetail(() => buildSolid(d, features, others, form)) : buildSolid(d, features, others, form);
+    const s = buildSolid(d, features, others, form, draft ? DRAFT_DETAIL : FULL_DETAIL);
     if (s) {
       data = s.numTri() > 0 ? solidMesh(s) : null;
       s.delete();

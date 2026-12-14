@@ -5,17 +5,15 @@ import {
   defaultBent,
   defaultTube,
   formDims,
+  materialChoices,
   smoothCurve,
   TUBE_PRESETS,
-  type BentForm,
-  type CushionForm,
   type CushionStyle,
   type Form,
-  type HardwareForm,
-  type TubeForm,
-  type TurnedForm,
+  type FormKind,
+  type FormOf,
 } from "../core/forms";
-import { actualForm, addTubeCorner, changeMaterial, keepProfileOrder, materialChoices, tidyForm, withForm } from "../core/madeEdit";
+import { addTubeCorner, changeMaterial, keepProfileOrder } from "../core/madeEdit";
 import { FOAMS, GLAZES, materialsOf, findMaterial, type MaterialKind } from "../core/materials";
 import { madeOf, partIssues, type MadeOf, type Part, type Project } from "../core/model";
 import { getSpecies } from "../core/species";
@@ -31,6 +29,26 @@ const KIND_LABEL: Record<MadeOf, string> = { wood: "Wood", clay: "Clay", metal: 
 /** Replace one part in the project. */
 const replacing = (id: string, fn: (p: Part) => Part) => (pr: Project): Project => ({ ...pr, parts: pr.parts.map((x) => (x.id === id ? fn(x) : x)) });
 
+interface FieldProps<K extends FormKind> {
+  part: Part;
+  form: FormOf<K>;
+  kind: MadeOf;
+  setForm: (f: Form) => void;
+}
+
+/** The shape's own settings, one panel per kind of made part (the compiler wants one for every kind). */
+const FIELDS: { [K in FormKind]: (p: FieldProps<K>) => React.ReactNode } = {
+  turned: (p) => <TurnedFields {...p} />,
+  tube: (p) => <TubeFields {...p} />,
+  bent: (p) => <BentFields {...p} />,
+  cushion: (p) => <CushionFields {...p} />,
+  hardware: (p) => <HardwareFields {...p} />,
+};
+
+function ShapeFields<K extends FormKind>(p: FieldProps<K>) {
+  return <>{(FIELDS[p.form.kind as K] as (p: FieldProps<K>) => React.ReactNode)(p)}</>;
+}
+
 /** The properties panel for a made part. */
 export function MadePartEditor({ part }: { part: Part }) {
   const updatePart = useStore((s) => s.updatePart);
@@ -41,7 +59,8 @@ export function MadePartEditor({ part }: { part: Part }) {
   const kind = madeOf(part);
   const issues = partIssues(part);
   const d = formDims(form, part.length, part.width);
-  const setForm = (f: Form) => commit(replacing(part.id, (p) => withForm(p, tidyForm(f))));
+  // The store fits the new shape to the part (its size follows the shape).
+  const setForm = (f: Form) => commit(replacing(part.id, (p) => ({ ...p, form: f })));
   const mat = findMaterial(part.materialId);
 
   return (
@@ -87,11 +106,7 @@ export function MadePartEditor({ part }: { part: Part }) {
 
       <SizeFields part={part} />
 
-      {form.kind === "turned" && <TurnedFields part={part} form={actualForm(part) as TurnedForm} kind={kind} setForm={setForm} />}
-      {form.kind === "tube" && <TubeFields part={part} form={actualForm(part) as TubeForm} setForm={setForm} />}
-      {form.kind === "bent" && <BentFields part={part} form={actualForm(part) as BentForm} kind={kind} setForm={setForm} />}
-      {form.kind === "cushion" && <CushionFields form={form} set={(f) => updatePart(part.id, { form: f })} />}
-      {form.kind === "hardware" && <HardwareFields form={form} set={(f) => updatePart(part.id, { form: f })} />}
+      <ShapeFields part={part} form={form} kind={kind} setForm={setForm} />
 
       <PositionFields part={part} />
       <AngleFields part={part} />
@@ -189,7 +204,7 @@ function SizeFields({ part }: { part: Part }) {
 // ---------------------------------------------------------------------------
 // Turned
 
-function TurnedFields({ part, form, kind, setForm }: { part: Part; form: TurnedForm; kind: MadeOf; setForm: (f: Form) => void }) {
+function TurnedFields({ part, form, kind, setForm }: FieldProps<"turned">) {
   const hollow = !!form.wall;
   return (
     <>
@@ -300,7 +315,7 @@ function CurveEditor(props: {
   const keepOrder = (pts: CPoint[], i: number, a: number) => (turned ? keepProfileOrder(pts.map((p) => p.a), i, a) : a);
 
   const apply = (pts: CPoint[], live: boolean) => {
-    const fn = replacing(part.id, (p) => withForm(p, tidyForm(onPoints(pts))));
+    const fn = replacing(part.id, (p) => ({ ...p, form: onPoints(pts) }));
     const st = useStore.getState();
     if (live) st.dragUpdate(fn);
     else st.commit(fn);
@@ -455,7 +470,7 @@ function CurveEditor(props: {
 
 const TUBE_SIZES = [1 / 2, 5 / 8, 3 / 4, 7 / 8, 1, 1 + 1 / 4].map(inches);
 
-function TubeFields({ part, form, setForm }: { part: Part; form: TubeForm; setForm: (f: Form) => void }) {
+function TubeFields({ part, form, setForm }: FieldProps<"tube">) {
   const [picked, setPicked] = useState<number | null>(null);
   const setPoint = (i: number, v: Vec3) => setForm({ ...form, path: form.path.map((p, k) => (k === i ? v : p)) });
   return (
@@ -526,7 +541,7 @@ function TubeFields({ part, form, setForm }: { part: Part; form: TubeForm; setFo
 // ---------------------------------------------------------------------------
 // Bent
 
-function BentFields({ part, form, kind, setForm }: { part: Part; form: BentForm; kind: MadeOf; setForm: (f: Form) => void }) {
+function BentFields({ part, form, kind, setForm }: FieldProps<"bent">) {
   return (
     <>
       <h3>
@@ -573,7 +588,7 @@ const STYLES: { id: CushionStyle; name: string }[] = [
   { id: "bun", name: "Bun" },
 ];
 
-function CushionFields({ form, set }: { form: CushionForm; set: (f: CushionForm) => void }) {
+function CushionFields({ form, setForm: set }: FieldProps<"cushion">) {
   const tufted = !!form.tufts;
   return (
     <>
@@ -631,7 +646,7 @@ function CushionFields({ form, set }: { form: CushionForm; set: (f: CushionForm)
 
 const clampN = (v: string) => Math.max(1, Math.min(8, Math.round(Number(v) || 1)));
 
-function HardwareFields({ form, set }: { form: HardwareForm; set: (f: HardwareForm) => void }) {
+function HardwareFields({ form, setForm: set }: FieldProps<"hardware">) {
   if (form.model !== "swivel-base") return null;
   return (
     <label className="field inline-field">

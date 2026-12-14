@@ -1,7 +1,7 @@
 /** One test per bug found in the made-parts code review (Dec 2026). */
 import { beforeAll, describe, expect, it } from "vitest";
 import { MADE_STOCK } from "../src/core/catalog";
-import { bakeForm, defaultTube, nativeSize, tubeRun, type Form, type TurnedForm } from "../src/core/forms";
+import { fitForm, defaultTube, nativeSize, tubeRun, type Form, type TurnedForm } from "../src/core/forms";
 import { buildMadeList } from "../src/core/made";
 import { addTubeCorner, keepProfileOrder } from "../src/core/madeEdit";
 import { emptyProject, makePart, partIssues, type Part } from "../src/core/model";
@@ -34,7 +34,7 @@ describe("1. turned profiles always start at the bottom of the part", () => {
   it("a profile whose bottom dot was dragged up still fills the part", () => {
     const f = cyl(2, 10);
     expect(nativeSize(f)[0]).toBe(inches(8));
-    const b = bakeForm(f, inches(8), inches(2)) as TurnedForm;
+    const b = fitForm(f, inches(8), inches(2)) as TurnedForm;
     expect(b.profile[0].x).toBe(0);
     const s = buildSolid([inches(8), inches(2), inches(2)], [], [], f)!;
     const box = s.boundingBox();

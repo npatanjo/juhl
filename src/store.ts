@@ -4,6 +4,7 @@
  */
 import { create } from "zustand";
 import { getStock } from "./core/catalog";
+import { fitMadePart } from "./core/madeEdit";
 import { defaultFeature, faceFrame, type FaceId, type Feature, type FeatureType } from "./core/features";
 import { qconj, qFromAxisAngle, qmul, type Quat } from "./core/frame";
 import { center, unionBoxes, type Axis, type Box, type Vec3 } from "./core/geometry";
@@ -105,7 +106,20 @@ export function reconcile(prev: Project, next: Project): Project {
     changed = true;
     return Object.keys(exprs).length ? { ...p, exprs } : (({ exprs: _e, ...rest }) => rest)(p);
   });
-  return fitStocks(applyParams(changed ? { ...next, parts } : next));
+  return fitForms(prev, fitStocks(applyParams(changed ? { ...next, parts } : next)));
+}
+
+/** Made parts: shape and size kept in step (see fitMadePart). */
+function fitForms(prev: Project, p: Project): Project {
+  if (!p.parts.some((x) => x.form)) return p;
+  const before = new Map(prev.parts.map((x) => [x.id, x]));
+  let changed = false;
+  const parts = p.parts.map((x) => {
+    const y = fitMadePart(before.get(x.id), x);
+    if (y !== x) changed = true;
+    return y;
+  });
+  return changed ? { ...p, parts } : p;
 }
 
 /** A part made wider than its board moves to a wider board of the same thickness (the plan can change it). */

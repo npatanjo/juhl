@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import {
-  bakeForm,
+  fitForm,
+  formSolid,
   cleanForm,
   defaultBent,
   defaultCushion,
@@ -13,7 +14,7 @@ import {
   type TubeForm,
   type TurnedForm,
 } from "../src/core/forms";
-import { formSolid } from "../src/core/formSolid";
+
 import { initShapes, manifoldLib } from "../src/core/shape";
 import { inches } from "../src/core/units";
 import type { Vec3 } from "../src/core/geometry";
@@ -80,7 +81,7 @@ describe("turned pieces", () => {
     // from the points as placed
     expect(d).toBe(2 * inches(3.6));
     // baking at native size changes nothing
-    expect(bakeForm(f, h, d)).toEqual(f);
+    expect(fitForm(f, h, d)).toEqual(f);
   });
 });
 
@@ -104,7 +105,7 @@ describe("tubes", () => {
     }
     // about the tube's centerline length times its area
     const area = Math.PI * 0.4375 ** 2;
-    expect(s.volume / area).toBeCloseTo(tubeRun(bakeForm(f, L, W) as TubeForm).length / 64, -1);
+    expect(s.volume / area).toBeCloseTo(tubeRun(fitForm(f, L, W) as TubeForm).length / 64, -1);
   });
 
   it("loops", () => {

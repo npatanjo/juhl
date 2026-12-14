@@ -1,5 +1,5 @@
 import { curveSamples, profileSamples, tubeRun, type BentForm, type TubeForm, type TurnedForm } from "../core/forms";
-import { scaleTurned, type MadeGroup, type Station } from "../core/made";
+import { scaleTurned, type MadeGroup, type MadeKind, type Station } from "../core/made";
 import { curveSvg, printParts, profileTemplates, shadePatternSvg, templatesSvg, to3mf, toStl } from "../core/profileTemplates";
 import { manifoldLib } from "../core/shape";
 import { findTool, type Tool } from "../core/tools";
@@ -17,6 +17,31 @@ function bedOf(tools: Tool[]): [number, number] {
   return c?.maxDepth && c.maxLength ? [(c.maxDepth / 64) * 25.4, (c.maxLength / 64) * 25.4] : [180, 180];
 }
 
+type CardProps = { g: MadeGroup; tools: Tool[] };
+const Chart = ({ g }: CardProps) => <ProfileAndChart form={g.form as TurnedForm} stations={g.stations!} note={g.spunDisc ? `Spin from a ${fl(g.spunDisc)} disc.` : undefined} />;
+
+/** The numbers and drawings for each kind of made part (the compiler wants one for every kind). */
+const DETAILS: Record<MadeKind, ((p: CardProps) => React.ReactNode) | null> = {
+  "turned-wood": TurnedWood,
+  thrown: Thrown,
+  spun: Chart,
+  "turned-metal": Chart,
+  shade: Shade,
+  tube: Tube,
+  "bent-wood": Bent,
+  sling: Bent,
+  cushion: Cushion,
+  hardware: null,
+};
+
+function Details(p: CardProps) {
+  const D = DETAILS[p.g.kind];
+  return D ? <D {...p} /> : null;
+}
+
+/** "Tall and round" for turned kinds, else length by width. */
+const ROUND: Record<MadeKind, boolean> = { "turned-wood": true, thrown: true, spun: true, "turned-metal": true, shade: true, tube: false, "bent-wood": false, sling: false, cushion: false, hardware: false };
+
 /** One made part group in the plan: steps, numbers to work to, drawings and template exports. */
 export function MadeCard({ g, tools, ops }: { g: MadeGroup; tools: Tool[]; ops: React.ReactNode }) {
   const name = [...new Set(g.parts.map((p) => p.name))].join(", ");
@@ -28,19 +53,13 @@ export function MadeCard({ g, tools, ops }: { g: MadeGroup; tools: Tool[]; ops: 
           <b>{name}</b>
           {g.qty > 1 && <span className="muted"> × {g.qty}</span>}
           <div className="muted small">
-            {g.title} · {g.kind === "turned-wood" || g.kind === "thrown" || g.kind === "spun" || g.kind === "shade" ? `${fl(g.dims[0])} tall, ${fl(g.dims[2])} round` : `${fl(g.dims[0])} × ${fl(g.dims[2])}`}
+            {g.title} · {ROUND[g.kind] ? `${fl(g.dims[0])} tall, ${fl(g.dims[2])} round` : `${fl(g.dims[0])} × ${fl(g.dims[2])}`}
           </div>
         </div>
         {g.route !== "make" && <span className="badge route">{ROUTE[g.route]}</span>}
       </div>
       {ops}
-      {g.kind === "turned-wood" && <TurnedWood g={g} tools={tools} />}
-      {g.kind === "thrown" && <Thrown g={g} tools={tools} />}
-      {(g.kind === "spun" || g.kind === "turned-metal") && <ProfileAndChart form={g.form as TurnedForm} stations={g.stations!} note={g.spunDisc ? `Spin from a ${fl(g.spunDisc)} disc.` : undefined} />}
-      {g.shade && <Shade g={g} />}
-      {g.tube && <Tube g={g} />}
-      {g.bent && <Bent g={g} />}
-      {g.cushion && <Cushion g={g} />}
+      <Details g={g} tools={tools} />
     </div>
   );
 }
