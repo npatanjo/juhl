@@ -36,5 +36,5 @@ export function resolveTheme(pref: ThemePref): Theme {
 /** Colors for the 3D view in each theme. */
 export const VIEW_COLORS: Record<Theme, { background: string; cell: string; section: string; shadow: number; edge: string; edgeOpacity: number }> = {
   light: { background: "#eef0f3", cell: "#e1e4e8", section: "#bcc3cc", shadow: 0.16, edge: "#2a1d12", edgeOpacity: 0.42 },
-  dark: { background: "#1d2026", cell: "#2a2e36", section: "#3d434e", shadow: 0.32, edge: "#0d0a07", edgeOpacity: 0.6 },
+  dark: { background: "#1d2026", cell: "#3e4552", section: "#5a6475", shadow: 0.32, edge: "#0d0a07", edgeOpacity: 0.6 },
 };
