@@ -13,7 +13,7 @@ import {
   type FormKind,
   type FormOf,
 } from "../core/forms";
-import { addTubeCorner, changeMaterial, fairCurve, fitMadePart, keepProfileOrder, softMove } from "../core/madeEdit";
+import { addTubeCorner, changeMaterial, fairCurve, fairPath, fitMadePart, keepProfileOrder, softMove } from "../core/madeEdit";
 import { FOAMS, GLAZES, materialsOf, findMaterial, type MaterialKind } from "../core/materials";
 import { madeOf, partIssues, type MadeOf, type MadePart, type Part, type Project } from "../core/model";
 import { getSpecies } from "../core/species";
@@ -22,6 +22,7 @@ import { formatLength, inches, type Ticks } from "../core/units";
 import { useStore } from "../store";
 import { AngleFields, FinishSelect, InfoTip, JointList, PositionFields } from "./Inspector";
 import { LengthInput } from "./LengthInput";
+import { Icon } from "./icons";
 import { SpeciesPicker } from "./SpeciesPicker";
 
 const KIND_LABEL: Record<MadeOf, string> = { wood: "Wood", clay: "Clay", metal: "Metal", shade: "Shade", fabric: "Fabric", leather: "Leather" };
@@ -477,12 +478,17 @@ function CurveEditor(props: {
           Smooth drag
         </label>
         <button
-          className="link"
+          className="smooth-btn"
           disabled={points.length < 3}
           onClick={() => apply(fairCurve(points, turned, picked), false)}
-          title={picked !== null ? "Even out the curve around the picked dot. Click again to smooth more." : "Even out the whole curve. Click again to smooth more."}
+          title={
+            picked !== null
+              ? "Even out the curve around the picked dot. Sharp corners stay. Click again to smooth more."
+              : "Even out the whole curve. Dots marked Sharp corner stay put. Click again to smooth more."
+          }
         >
-          {picked !== null ? "Smooth around dot" : "Smooth curve"}
+          <Icon name="smooth" size={16} />
+          {picked !== null ? "Smooth around dot" : "Smooth"}
         </button>
         <p className="muted small">Dots beside the one you drag follow along. Hold Alt (⌥) to switch it for one drag.</p>
       </div>
@@ -557,6 +563,15 @@ function TubeFields({ part, form, setForm }: FieldProps<"tube">) {
         onClick={() => setForm({ ...form, path: addTubeCorner(form.path, picked) })}
       >
         Add a corner{picked !== null && picked < form.path.length ? ` after ${picked + 1}` : ""}
+      </button>{" "}
+      <button
+        className="smooth-btn"
+        disabled={form.path.length < 3}
+        onClick={() => setForm({ ...form, path: fairPath(form.path, !!form.closed, picked) })}
+        title="Even out the path so the bends flow into each other. The ends stay put. Click again to smooth more."
+      >
+        <Icon name="smooth" size={16} />
+        {picked !== null ? "Smooth around corner" : "Smooth path"}
       </button>
       <p className="muted small">{`X right, Y up, Z toward you. ${part.name} is ${formatLength(Math.round(formDims(part.form, part.length, part.width)[1]))} tall.`}</p>
     </>

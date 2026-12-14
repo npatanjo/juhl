@@ -285,6 +285,12 @@ A drawing of the face opens:
 - Double-click a point to round it into a smooth curve.
 - Type exact positions in the side panel.
 - Presets start you off with a rectangle, circle, arch or corner.
+- **Smooth curves** evens out the curved part of the outline. Only round
+  points move; sharp corners and straight edges stay where you drew them.
+  Click again to smooth more.
+- **Zoom:** scroll (or pinch) to zoom in on the spot under the pointer, or use
+  the **−** and **+** buttons. Right-drag, or Shift+drag, to pan. **Fit**
+  shows the whole face again.
 - Choose whether the shape cuts through the part or sinks in to a depth.
 
 ## Turned, thrown, bent and soft parts
@@ -319,10 +325,15 @@ Select one and the inspector shows:
     kinking at the dot. Ends and sharp corners stay put. Hold **Alt (⌥)**
     while you drag to switch it for that one drag (on if it's off, off if
     it's on). The app remembers the setting.
-  - **Smooth curve** evens out lumps and wobbles across the whole curve
-    without shrinking it. With a dot picked it reads **Smooth around dot**
-    and only evens out that dot and the two either side. Click again to
+  - **Smooth** evens out lumps and wobbles across the whole curve without
+    shrinking it. Dots marked **Sharp corner** stay exactly where they are,
+    so you can build the shape you want, mark the corners that should stay
+    crisp, then smooth the rest. With a dot picked it reads **Smooth around
+    dot** and only evens out that dot and the two either side. Click again to
     smooth more; **Ctrl/⌘+Z** undoes it.
+  - Profile templates for 3D printing (STL and 3MF, in the plan) are made
+    from the smooth curve at very fine detail, so the printed rib's edge is
+    smooth, not faceted.
 
 What else each kind has:
 
@@ -337,7 +348,8 @@ What else each kind has:
   (bell) shade gets a warning: its cover has to be made on a form.
 - **Bent tube:** a steel or aluminum frame. The **Tube** section lists each
   corner of its path; type a corner's place, add or remove corners, and set
-  the **Tube wall** and **Bend radius**.
+  the **Tube wall** and **Bend radius**. **Smooth path** evens out the
+  corners so the bends flow into each other; the ends stay put.
 - **Bent shell** and **Sling:** draw the side curve, then set the
   **Thickness** and a **Dish** (how far the middle bows across the width).
   Wood shells are glued up from thin layers over a form.

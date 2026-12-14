@@ -247,6 +247,26 @@ export function softMove(pts: CurvePoint[], i: number, a: number, b: number, tur
 }
 
 /**
+ * One Taubin smoothing round (shrink toward the neighbors' middle, then grow
+ * back out a little) over points of any number of coordinates. Only points
+ * where `free(j)` is true move. `closed` joins the last point to the first.
+ */
+function taubin(pts: number[][], free: (j: number) => boolean, closed: boolean, rounds = 1): number[][] {
+  const n = pts.length;
+  const nb = (j: number, d: number) => (closed ? (j + d + n) % n : j + d);
+  const pass = (src: number[][], f: number) =>
+    src.map((p, j) => {
+      if (!free(j)) return p;
+      const a = src[nb(j, -1)];
+      const b = src[nb(j, 1)];
+      return p.map((x, k) => x + ((a[k] + b[k]) / 2 - x) * f);
+    });
+  let cur = pts;
+  for (let r = 0; r < rounds; r++) cur = pass(pass(cur, 0.5), -0.53);
+  return cur;
+}
+
+/**
  * Even out a curve: each point that isn't an end or a sharp corner moves part
  * way toward the line through its neighbors, then back out a little, so the
  * curve gets fairer without shrinking (Taubin smoothing). `only` limits it to
@@ -254,17 +274,43 @@ export function softMove(pts: CurvePoint[], i: number, a: number, b: number, tur
  */
 export function fairCurve(pts: CurvePoint[], turned: boolean, only?: number | null): CurvePoint[] {
   const free = (j: number) => j > 0 && j < pts.length - 1 && !pts[j].sharp && (only == null || Math.abs(j - only) <= 2);
-  const pass = (src: { a: number; b: number }[], f: number) =>
-    src.map((p, j) => {
-      if (!free(j)) return p;
-      const ma = (src[j - 1].a + src[j + 1].a) / 2;
-      const mb = (src[j - 1].b + src[j + 1].b) / 2;
-      return { a: p.a + (ma - p.a) * f, b: p.b + (mb - p.b) * f };
-    });
-  let cur: { a: number; b: number }[] = pts.map((p) => ({ a: p.a, b: p.b }));
-  cur = pass(pass(cur, 0.5), -0.53);
-  const out = pts.map((p, j) => (free(j) ? { ...p, a: Math.round(cur[j].a), b: Math.round(cur[j].b) } : { ...p }));
+  const cur = taubin(
+    pts.map((p) => [p.a, p.b]),
+    free,
+    false,
+  );
+  const out = pts.map((p, j) => (free(j) ? { ...p, a: Math.round(cur[j][0]), b: Math.round(cur[j][1]) } : { ...p }));
   return turned ? keepTurned(out) : out;
+}
+
+/**
+ * Even out a tube's path: corners move toward a fairer line and the ends (of
+ * an open path) stay put. `only` limits it to one corner and two either side.
+ */
+export function fairPath(path: Vec3[], closed: boolean, only?: number | null): Vec3[] {
+  const n = path.length;
+  if (n < 3) return path;
+  const near = (j: number) => only == null || Math.min(Math.abs(j - only), closed ? n - Math.abs(j - only) : Infinity) <= 2;
+  const free = (j: number) => (closed || (j > 0 && j < n - 1)) && near(j);
+  const cur = taubin(path, free, closed);
+  return path.map((p, j) => (free(j) ? (cur[j].map((x) => Math.round(x)) as Vec3) : p));
+}
+
+/**
+ * Even out a sketched outline (closed): only round points move, so straight
+ * edges and sharp corners stay exactly where they were drawn.
+ */
+export function fairSketch<P extends { u: number; v: number; round?: boolean }>(pts: P[], only?: number | null): P[] {
+  const n = pts.length;
+  if (n < 3) return pts;
+  const near = (j: number) => only == null || Math.min(Math.abs(j - only), n - Math.abs(j - only)) <= 2;
+  const free = (j: number) => !!pts[j].round && near(j);
+  const cur = taubin(
+    pts.map((p) => [p.u, p.v]),
+    free,
+    true,
+  );
+  return pts.map((p, j) => (free(j) ? { ...p, u: Math.round(cur[j][0]), v: Math.round(cur[j][1]) } : p));
 }
 
 /** Turned profiles: heights in order bottom to top, radius never below zero. */

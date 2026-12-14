@@ -13,7 +13,7 @@
  * bottom), at the size you work to: wet size for clay.
  */
 import type { ManifoldToplevel } from "manifold-3d";
-import { profileSamples, type TurnedForm } from "./forms";
+import { fairSamples, type TurnedForm } from "./forms";
 import { TICKS_PER_INCH } from "./units";
 
 export type Outline = [number, number][];
@@ -58,10 +58,28 @@ function signedArea(o: Outline): number {
 
 const ccw = (o: Outline): Outline => (signedArea(o) < 0 ? [...o].reverse() : o);
 
+/**
+ * The profile at print resolution: a point wherever the smooth curve turns
+ * more than a quarter of a degree, and at least every 1/32" (about 0.8 mm),
+ * so a printed rib's edge is smooth to the touch, not faceted. Sharp points
+ * stay crisp corners.
+ */
+export function printProfile(f: TurnedForm): [number, number][] {
+  return fairSamples(
+    f.profile.map((p) => ({ a: p.x, b: p.r, sharp: p.sharp })),
+    PRINT_TURN_DEG,
+    TICKS_PER_INCH / 32,
+    720,
+  ).map(([x, r]) => [x, Math.max(0, r)]);
+}
+
+/** Most a printed template's edge turns between points (degrees). */
+export const PRINT_TURN_DEG = 0.25;
+
 /** Templates for a turned form at the size you work to (pass the wet-size form for clay). */
 export function profileTemplates(f: TurnedForm, opts: { margin?: number; thickness?: number } = {}): ProfileTemplates {
   const margin = opts.margin ?? 1.25;
-  const s: Outline = profileSamples(f, 16).map(([x, r]) => [r * IN, x * IN]);
+  const s: Outline = printProfile(f).map(([x, r]) => [r * IN, x * IN]);
   const H = Math.max(...s.map((p) => p[1]));
   const R = Math.max(...s.map((p) => p[0]));
   const back = R + margin;
