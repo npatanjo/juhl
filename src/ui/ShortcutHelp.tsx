@@ -9,6 +9,7 @@ const KEYS: [string, string][] = [
   ["Shift while dragging a corner", "Snap to common angles: 15°, 22.5°, 30°, 45°…"],
   ["Alt while dragging", "Move, resize or turn without snapping"],
   ["Q", "Rotate rings (any angle, snaps to the angle step)"],
+  ["Hold E", "Rotate rings while held; let go for the move arrows again"],
   ["A", "Attach face to face: click a face on the selection, then the face it sits against"],
   ["R / Shift+R / T", "Turn 90°, tip 90°, stand up"],
   ["Arrow keys", "Nudge by the snap step (Shift: 1\"). Alt+↑/↓ or Page Up/Down: up and down"],

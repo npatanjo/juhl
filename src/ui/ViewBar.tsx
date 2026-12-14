@@ -36,7 +36,7 @@ export function ViewBar() {
   return (
     <div className="float rail" role="toolbar" aria-label="View" aria-orientation="vertical" data-tip-side="left">
       {toggle(gizmo === "move", "move", "Move handles (W)", () => set({ gizmo: "move" }))}
-      {toggle(gizmo === "rotate", "rotate", "Rotate handles (Q)", () => set({ gizmo: "rotate" }))}
+      {toggle(gizmo === "rotate", "rotate", "Rotate handles (Q, or hold E)", () => set({ gizmo: "rotate" }))}
       <div className="rsep" />
       {toggle(measuring, "measure", "Tape measure (M)", () => set({ measuring: !measuring }))}
       <SectionButton />

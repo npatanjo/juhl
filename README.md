@@ -13,6 +13,9 @@ next step). The look, icons and code are Furnature's own. Smaller ideas come
 from SketchUp (box select, tape measure, hide and isolate, X-ray) and
 OpenCutList (part letters, sheet layouts, CSV export).
 
+**New here? Read the [user guide](docs/user-guide.md).** It walks through the
+app from the first board to a printed plan, with every tool and shortcut.
+
 ## What it does today
 
 ### The workspace
@@ -102,7 +105,7 @@ OpenCutList (part letters, sheet layouts, CSV export).
   card with sizes, and the removed wood highlights in orange.
 - **Move and rotate freely.** Drag arrows to move (or the squares between
   them to slide in a plane; type a number mid-drag for an exact distance),
-  dots to resize, and rings (Q) to rotate to any angle in 15° steps, or type
+  dots to resize, and rings (Q, or hold E while moving) to rotate to any angle in 15° steps, or type
   Turn, Tilt and Lean angles. Rotated groups stay exactly
   aligned. Turn, tip and stand up in 90° steps (R, Shift+R, T), mirror, drop to
   the floor, nudge with the arrow keys.

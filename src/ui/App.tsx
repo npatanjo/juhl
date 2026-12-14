@@ -104,6 +104,9 @@ export function App() {
     else setTimeout(() => void loadPlan(), 2000);
   }, []);
 
+  // Set while E is held down for the rotate rings.
+  const heldRotate = useRef(false);
+
   // Keyboard shortcuts
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -165,6 +168,13 @@ export function App() {
       } else if (k === "r") st.rotateSelection(e.shiftKey ? 0 : 1);
       else if (k === "t") st.rotateSelection(2);
       else if (k === "q") st.setViewOption({ gizmo: st.gizmo === "rotate" ? "move" : "rotate" });
+      else if (k === "e") {
+        // Hold E for the rotate rings; letting go brings the move arrows back.
+        if (!e.repeat && st.gizmo === "move" && !heldRotate.current) {
+          heldRotate.current = true;
+          st.setViewOption({ gizmo: "rotate" });
+        }
+      }
       else if (k === "g" || k === "w") st.setViewOption({ gizmo: "move" });
       else if (k === "x") st.setViewOption({ xray: !st.xray });
       else if (k === "m") st.setViewOption({ measuring: !st.measuring, attach: null });
@@ -193,8 +203,32 @@ export function App() {
         if (v) st.setView(v);
       }
     };
+    // Letting go of E (or leaving the window) puts the move arrows back, once any ring drag is done.
+    const release = () => {
+      if (!heldRotate.current) return;
+      heldRotate.current = false;
+      const back = () => {
+        const st = useStore.getState();
+        if (st.gizmo === "rotate") st.setViewOption({ gizmo: "move" });
+      };
+      if (!useStore.getState().dragging) return back();
+      const stop = useStore.subscribe((st) => {
+        if (st.dragging) return;
+        stop();
+        back();
+      });
+    };
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.key.toLowerCase() === "e") release();
+    };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    window.addEventListener("keyup", onKeyUp);
+    window.addEventListener("blur", release);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("keyup", onKeyUp);
+      window.removeEventListener("blur", release);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
