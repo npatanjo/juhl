@@ -19,7 +19,7 @@ import {
 } from "./forms";
 import { DEFAULT_MATERIAL, findMaterial, type MaterialKind } from "./materials";
 import { localSize, localToWorld, madeOf, type MadeOf, type Part } from "./model";
-import { orient } from "./templates";
+import { orient } from "./orient";
 import { inches } from "./units";
 
 const X: Vec3 = [1, 0, 0];

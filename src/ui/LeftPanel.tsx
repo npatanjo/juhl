@@ -81,7 +81,7 @@ function AddTab() {
         <Icon name="wizard" />
         <span>
           <b>Start from a template</b>
-          <span className="small muted">A cabinet, bookcase, table or drawer</span>
+          <span className="small muted">Cases, tables, lamps, chairs and wall shelving</span>
         </span>
       </button>
 

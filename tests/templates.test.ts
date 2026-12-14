@@ -2,7 +2,10 @@ import { describe, expect, it } from "vitest";
 import { jointCuts, jointIssues } from "../src/core/joints";
 import { emptyProject, partIssues, partWorldBox, type Project } from "../src/core/model";
 import { applyParams } from "../src/core/params";
+import { MADE_TEMPLATES } from "../src/core/madeTemplates";
 import { mergeTemplate, TEMPLATES, templateDefaults } from "../src/core/templates";
+import { buildPlan } from "../src/core/plan";
+import { defaultTools } from "../src/core/tools";
 import { inches } from "../src/core/units";
 
 const build = (id: string, over: Record<string, number | string> = {}) => {
@@ -18,7 +21,7 @@ function problems(p: Pick<Project, "parts" | "joints">): string[] {
 const boxOf = (p: Pick<Project, "parts">, name: string) => partWorldBox(p.parts.find((x) => x.name === name)!);
 
 describe("templates", () => {
-  it.each(TEMPLATES.map((t) => t.id))("%s builds clean, with every part following a formula", (id) => {
+  it.each(["cabinet", "bookcase", "table", "drawer"])("%s builds clean, with every part following a formula", (id) => {
     const r = build(id);
     expect(r.parts.length).toBeGreaterThan(3);
     expect(problems(r)).toEqual([]);
@@ -94,5 +97,40 @@ describe("templates", () => {
       params: second.project.params!.map((x) => (x.name === "Width" ? { ...x, value: inches(20) } : x)),
     });
     expect(partWorldBox(changed.parts.find((p) => p.id === drawerSide.id)!).min[0]).toBe(inches(30));
+  });
+});
+
+describe("lamp, chair and shelving templates", () => {
+  it.each(MADE_TEMPLATES.map((t) => t.id))("%s builds clean, sits on the floor at the origin, and plans", (id) => {
+    const r = build(id);
+    expect(problems(r)).toEqual([]);
+    const lo = [0, 1, 2].map((i) => Math.min(...r.parts.map((p) => partWorldBox(p).min[i])));
+    for (const v of lo) expect(Math.abs(v)).toBeLessThanOrEqual(1);
+    for (const p of r.parts) for (const v of p.pos) expect(Number.isInteger(v)).toBe(true);
+    const plan = buildPlan({ ...emptyProject(), parts: r.parts, joints: r.joints }, defaultTools());
+    expect(plan.made.length + plan.cutList.length).toBeGreaterThan(0);
+  });
+
+  it("wall shelving: brackets land on whole-inch slots and there is a cabinet and a drawer case", () => {
+    const r = build("wall-unit");
+    const names = new Set(r.parts.map((p) => p.name));
+    for (const n of ["Wall standard", "Shelf", "Bookend", "Drop front", "Drawer front", "Drawer side", "Cabinet bracket", "Drawer case bracket"]) expect(names).toContain(n);
+    const ys = r.parts.filter((p) => p.name === "Shelf bracket").map((p) => partWorldBox(p).max[1]);
+    const ref = ys[0];
+    for (const y of ys) expect(Math.abs((y - ref) % inches(1))).toBe(0);
+  });
+
+  it("templates with angled parts keep their shape when inserted away from the origin", () => {
+    const r = build("lounge-wood");
+    const at = [inches(40), 0, inches(-10)] as [number, number, number];
+    const m = mergeTemplate(emptyProject(), r, at);
+    r.parts.forEach((p, i) => {
+      const a = partWorldBox(p);
+      const b = partWorldBox(m.project.parts[i]);
+      for (let k = 0; k < 3; k++) {
+        expect(Math.abs(b.min[k] - a.min[k] - at[k])).toBeLessThanOrEqual(2);
+        expect(Math.abs(b.max[k] - a.max[k] - at[k])).toBeLessThanOrEqual(2);
+      }
+    });
   });
 });

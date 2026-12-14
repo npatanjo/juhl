@@ -5,7 +5,12 @@
  * the Sizes panel and the whole piece follows.
  */
 import type { SpeciesGroup } from "./catalog";
-import { apply, mul, quarterTurn, type Mat3, type Vec3 } from "./geometry";
+import type { Mat3, Vec3 } from "./geometry";
+import { orient } from "./orient";
+import { MADE_TEMPLATES } from "./madeTemplates";
+import { translateParts } from "./transform";
+
+export { orient };
 import { defaultTenon, jointGeometry, recommendCount, recommendScrew } from "./joints";
 import { emptyProject, makePart, newId, type Joint, type JointType, type Part, type Project } from "./model";
 import { applyParams, type Param, type PartField } from "./params";
@@ -44,17 +49,6 @@ export interface TemplateDef {
 const X: Vec3 = [1, 0, 0];
 const Y: Vec3 = [0, 1, 0];
 const Z: Vec3 = [0, 0, 1];
-
-/** The quarter-turn orientation sending part axes where asked: pairs of [part axis, world direction]. */
-export function orient(want: [Vec3, Vec3][]): Mat3 {
-  for (let a = 0; a < 4; a++)
-    for (let b = 0; b < 4; b++)
-      for (let c = 0; c < 4; c++) {
-        const m = mul(quarterTurn(1, c), mul(quarterTurn(0, b), quarterTurn(2, a)));
-        if (want.every(([l, w]) => apply(m, l).every((x, i) => x === w[i]))) return m;
-      }
-  throw new Error("no such orientation");
-}
 
 /** Lying flat: length left to right, width front to back. */
 const FLAT = orient([
@@ -337,7 +331,7 @@ const drawer: TemplateDef = {
   },
 };
 
-export const TEMPLATES: TemplateDef[] = [cabinet, bookcase, table, drawer];
+export const TEMPLATES: TemplateDef[] = [cabinet, bookcase, table, drawer, ...MADE_TEMPLATES];
 
 export function templateDefaults(t: TemplateDef): Record<string, number | string> {
   return Object.fromEntries(t.options.map((o) => [o.key, o.default]));
@@ -367,7 +361,9 @@ export function mergeTemplate(project: Project, res: TemplateResult, origin: Vec
           Object.entries(p.exprs).map(([k, e]) => [k, e === undefined ? e : k === "x" ? shift(e, origin[0]) : k === "y" ? shift(e, origin[1]) : k === "z" ? shift(e, origin[2]) : fix(e)]),
         ) as Part["exprs"])
       : undefined;
-    return { ...p, pos: [p.pos[0] + origin[0], p.pos[1] + origin[1], p.pos[2] + origin[2]] as Vec3, group: assemblyId, ...(exprs ? { exprs } : {}) };
+    // Parts at an angle move within their own frame.
+    const [moved] = translateParts([p], origin);
+    return { ...moved, group: assemblyId, ...(exprs ? { exprs } : {}) };
   });
   const params = res.params.map((x) => ({ ...x, name: rename.get(x.name.toLowerCase()) ?? x.name, ...(x.expr ? { expr: fix(x.expr) } : {}) }));
   const next: Project = {

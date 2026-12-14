@@ -574,7 +574,9 @@ svg.array-preview { width: 100%; height: 40px; display: block; margin: 4px 0 6px
 svg.array-preview rect.orig { fill: var(--accent); }
 svg.array-preview rect.copy { fill: rgba(224, 119, 46, 0.35); }
 .wizard { display: grid; grid-template-columns: 230px 1fr 230px; gap: 18px; align-items: start; }
-.wizard-list { display: flex; flex-direction: column; gap: 4px; }
+.wizard-list { display: flex; flex-direction: column; gap: 4px; max-height: min(62vh, 560px); overflow-y: auto; padding-right: 4px; }
+.wizard-group { font-size: 11px; text-transform: uppercase; letter-spacing: 0.07em; color: var(--faint); font-weight: 650; margin: 8px 11px 2px; }
+.wizard-group:first-child { margin-top: 0; }
 .wizard-list button { display: flex; flex-direction: column; gap: 2px; text-align: left; background: transparent; padding: 9px 11px; border-radius: 11px; }
 .wizard-list button.active { background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent-ring); }
 .wizard-list button.active b { color: var(--accent-strong); }
