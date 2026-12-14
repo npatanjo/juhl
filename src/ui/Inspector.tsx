@@ -23,6 +23,7 @@ import { AngleField, FeatureList } from "./FeatureEditor";
 import { Icon } from "./icons";
 import { joinChoices } from "./joinOptions";
 import { LengthInput } from "./LengthInput";
+import { MadePartEditor } from "./MadeEditor";
 import { SpeciesPicker } from "./SpeciesPicker";
 import { maxWidthAtThickness, restock, stockForThickness, thicknessChoices } from "../core/shapes";
 
@@ -38,7 +39,7 @@ export const JOINT_LABEL: Record<Joint["type"], string> = {
 };
 
 /** A small (i) that explains a section on hover. */
-function InfoTip({ text }: { text: string }) {
+export function InfoTip({ text }: { text: string }) {
   return (
     <span className="info-tip" title={text} aria-label={text} role="img">
       <Icon name="help" size={14} />
@@ -58,7 +59,7 @@ export function Inspector() {
   return (
     <aside className="float right-panel" key={joint ? joint.id : selected.length === 1 ? selected[0].id : "multi"}>
       {joint && <JointEditor joint={joint} parts={parts} />}
-      {!joint && selected.length === 1 && <PartEditor part={selected[0]} />}
+      {!joint && selected.length === 1 && (selected[0].form ? <MadePartEditor part={selected[0]} /> : <PartEditor part={selected[0]} />)}
       {!joint && selected.length > 1 && <MultiEditor parts={selected} />}
     </aside>
   );
@@ -195,7 +196,7 @@ function PartEditor({ part }: { part: Part }) {
 
 const FIELD = ["x", "y", "z"] as const;
 
-function PositionFields({ part }: { part: Part }) {
+export function PositionFields({ part }: { part: Part }) {
   const moveSelectionBy = useStore((s) => s.moveSelectionBy);
   const setPartExpr = useStore((s) => s.setPartExpr);
   const updatePart = useStore((s) => s.updatePart);
@@ -242,7 +243,7 @@ function PositionFields({ part }: { part: Part }) {
   );
 }
 
-function AngleFields({ part }: { part: Part }) {
+export function AngleFields({ part }: { part: Part }) {
   const setPartFrame = useStore((s) => s.setPartFrame);
   const a = qToAngles(partFrame(part));
   const set = (patch: Partial<Angles>) => setPartFrame(part.id, qFromAngles({ ...a, ...patch }));
@@ -305,7 +306,7 @@ function RotateBy() {
   );
 }
 
-function FinishSelect({ value, onChange, mixed }: { value: string | undefined; onChange: (v: string | undefined) => void; mixed?: boolean }) {
+export function FinishSelect({ value, onChange, mixed }: { value: string | undefined; onChange: (v: string | undefined) => void; mixed?: boolean }) {
   return (
     <label className="field">
       Finish

@@ -9,6 +9,7 @@ import { saveTextAs } from "../io/files";
 import { useStore } from "../store";
 import { JOINT_LABEL } from "./Inspector";
 import { FeatureNotes, ShopDrawing } from "./ShopDrawing";
+import { MadeCard } from "./MadePlan";
 
 const STATUS_LABEL: Record<OpPlan["status"], string> = {
   ok: "OK",
@@ -218,6 +219,14 @@ export function PlanView() {
                   </td>
                 </tr>
               ))}
+              {plan.materials.map((m) => (
+                <tr key={m.item}>
+                  <td className="num">{m.amount}</td>
+                  <td>{m.item}</td>
+                  <td></td>
+                  <td className="muted small">{m.note}</td>
+                </tr>
+              ))}
               {plan.finishing.length > 0 && (
                 <tr>
                   <td className="num">1</td>
@@ -230,7 +239,7 @@ export function PlanView() {
           </table>
         </section>
 
-        <section>
+        {plan.cutList.length > 0 && <section>
           <h2>Cut list</h2>
           <table className="cut-list">
             <thead>
@@ -282,7 +291,27 @@ export function PlanView() {
               ))}
             </tbody>
           </table>
-        </section>
+        </section>}
+
+        {plan.made.length > 0 && (
+          <section className="made">
+            <h2>Turned, thrown, bent and soft parts</h2>
+            {plan.made.map((g) => (
+              <MadeCard
+                key={g.key}
+                g={g}
+                tools={tools}
+                ops={
+                  <ul className="ops">
+                    {g.ops.map((op, i) => (
+                      <OpLine key={i} op={op} tools={tools} />
+                    ))}
+                  </ul>
+                }
+              />
+            ))}
+          </section>
+        )}
 
         {plan.boards.length > 0 && (
           <section className="board-layout">

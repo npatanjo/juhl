@@ -7,7 +7,7 @@ import { STOCK, getStock, type Stock } from "./catalog";
 import type { Mat3 } from "./geometry";
 import type { Part } from "./model";
 import { getSpecies, SPECIES, type Species } from "./species";
-import { orient } from "./templates";
+import { orient } from "./orient";
 import { inches, type Ticks } from "./units";
 
 export type ShapeId = "board" | "wide-board" | "strip" | "rail" | "leg" | "post" | "slab" | "panel" | "thin-panel";

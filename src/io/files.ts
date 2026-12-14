@@ -70,6 +70,21 @@ export async function saveTextAs(fileName: string, text: string, filter: { name:
   return true;
 }
 
+/** Save a binary file (STL, 3MF). Returns false if cancelled. */
+export async function saveBinaryAs(fileName: string, bytes: Uint8Array, filter: { name: string; extensions: string[] }): Promise<boolean> {
+  if (isDesktop()) {
+    const { save } = await import("@tauri-apps/plugin-dialog");
+    const { writeFile } = await import("@tauri-apps/plugin-fs");
+    let target = await save({ defaultPath: fileName, filters: [filter] });
+    if (!target) return false;
+    if (!filter.extensions.some((x) => target!.toLowerCase().endsWith(`.${x}`))) target += `.${filter.extensions[0]}`;
+    await writeFile(target, bytes);
+    return true;
+  }
+  download(new Blob([bytes as BlobPart], { type: "application/octet-stream" }), fileName);
+  return true;
+}
+
 /** Save a picture of the 3D view as a PNG. */
 export async function saveCanvasImage(canvas: HTMLCanvasElement, fileName: string): Promise<boolean> {
   const blob: Blob | null = await new Promise((r) => canvas.toBlob(r, "image/png"));

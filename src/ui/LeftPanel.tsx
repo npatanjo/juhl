@@ -3,6 +3,9 @@ import { makePart, partWorldBox, type Part } from "../core/model";
 import { ALL_WOODS, COMMON_WOODS, SHAPES, shapePart } from "../core/shapes";
 import { swatch } from "../scene/woodTextures";
 import { IsoPreview } from "./Dialogs";
+import { MADE_SHAPES, MADE_STOCK, madePart, type MadeShape } from "../core/madeEdit";
+import { bentOutline, profileSamples, type BentForm, type TubeForm, type TurnedForm } from "../core/forms";
+import { findMaterial } from "../core/materials";
 import { unionBoxes } from "../core/geometry";
 import { solveParams } from "../core/params";
 import { getSpecies, speciesSections } from "../core/species";
@@ -78,7 +81,7 @@ function AddTab() {
         <Icon name="wizard" />
         <span>
           <b>Start from a template</b>
-          <span className="small muted">A cabinet, bookcase, table or drawer</span>
+          <span className="small muted">Cases, tables, lamps, chairs and wall shelving</span>
         </span>
       </button>
 
@@ -132,8 +135,73 @@ function AddTab() {
           </button>
         ))}
       </div>
+      <h3 className="add-head">Turned, bent and soft parts</h3>
+      <div className="shape-grid">
+        {MADE_SHAPES.map((m) => (
+          <button key={m.id} className="shape-tile" title={`Add: ${m.name.toLowerCase()}`} onClick={() => addPart(MADE_STOCK, madePart(m.id, sp.type === "sheet" ? "walnut" : wood))}>
+            <span className="shape-pic">
+              <MadePreview shape={m.id} wood={sp.color} />
+            </span>
+            <b>{m.name}</b>
+            <span className="small muted">{m.hint}</span>
+          </button>
+        ))}
+      </div>
       <p className="muted small add-note">Drag the dots on a part’s ends and edges to size it, or click one and type. Which boards and sheets to buy is worked out in the plan.</p>
     </>
+  );
+}
+
+/** A small side-view drawing of a made part for its Add tile. */
+function MadePreview({ shape, wood }: { shape: MadeShape; wood: string }) {
+  const opts = useMemo(() => madePart(shape, "walnut"), [shape]);
+  const f = opts.form!;
+  const color = findMaterial(opts.materialId)?.color ?? wood;
+  let d = "";
+  let box = [0, 0, 1, 1];
+  let stroke = false;
+  if (f.kind === "turned") {
+    const s = profileSamples(f as TurnedForm, 8);
+    const right = s.map(([x, r]) => `${r.toFixed(1)},${(-x).toFixed(1)}`);
+    const left = [...s].reverse().map(([x, r]) => `${(-r).toFixed(1)},${(-x).toFixed(1)}`);
+    d = `M0,${-s[0][0]} L${right.join(" L")} L${left.join(" L")}Z`;
+    const R = Math.max(...s.map((p) => p[1]));
+    const H = Math.max(...s.map((p) => p[0]));
+    box = [-R, -H, 2 * R, H];
+  } else if (f.kind === "bent") {
+    const o = bentOutline(f as BentForm, 8);
+    d = `M${o.map(([x, y]) => `${x.toFixed(1)},${(-y).toFixed(1)}`).join(" L")}Z`;
+    const xs = o.map((p) => p[0]);
+    const ys = o.map((p) => -p[1]);
+    box = [Math.min(...xs), Math.min(...ys), Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)];
+  } else if (f.kind === "tube") {
+    const p = (f as TubeForm).path;
+    d = `M${p.map((v) => `${v[0]},${-v[1]}`).join(" L")}${(f as TubeForm).closed ? "Z" : ""}`;
+    const xs = p.map((v) => v[0]);
+    const ys = p.map((v) => -v[1]);
+    box = [Math.min(...xs), Math.min(...ys), Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)];
+    stroke = true;
+  } else if (f.kind === "cushion") {
+    d = "M2,-30 Q2,-44 20,-46 L76,-46 Q94,-44 94,-30 Q94,-16 76,-14 L20,-14 Q2,-16 2,-30Z";
+    box = [0, -50, 96, 40];
+  } else {
+    const m = (f as { model: string }).model;
+    d =
+      m === "swivel-base"
+        ? "M-40,0 L-4,-12 L-4,-40 L4,-40 L4,-12 L40,0 L36,2 L0,-8 L-36,2Z"
+        : m === "lamp-kit"
+          ? "M-5,0 L-5,-16 L-14,-16 L-2,-56 L2,-56 L14,-16 L5,-16 L5,0Z"
+          : m === "wall-standard"
+            ? "M-4,0 L-4,-80 L4,-80 L4,0Z"
+            : "M0,-24 L60,-24 L60,-20 L0,-4Z";
+    box = m === "swivel-base" ? [-42, -42, 84, 46] : m === "lamp-kit" ? [-16, -58, 32, 60] : m === "wall-standard" ? [-30, -82, 60, 84] : [-2, -40, 64, 44];
+  }
+  const pad = Math.max(box[2], box[3]) * 0.1;
+  const sw = Math.max(box[2], box[3]) * 0.05;
+  return (
+    <svg className="iso" viewBox={`${box[0] - pad} ${box[1] - pad} ${box[2] + 2 * pad} ${box[3] + 2 * pad}`} style={{ height: 46 }} aria-hidden>
+      <path d={d} fill={stroke ? "none" : color} stroke={stroke ? color : "rgba(0,0,0,.25)"} strokeWidth={stroke ? sw : sw / 4} strokeLinejoin="round" strokeLinecap="round" />
+    </svg>
   );
 }
 

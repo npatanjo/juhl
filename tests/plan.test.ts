@@ -6,7 +6,9 @@ import { recommendScrew, jointGeometry } from "../src/core/joints";
 import { quarterTurn } from "../src/core/geometry";
 import { inches } from "../src/core/units";
 
-const tools = defaultTools();
+// The kit Nate started with: these tests check how plans work around missing tools.
+const KIT = new Set(["circular-saw", "pull-saw", "recip-saw", "drill", "driver", "tape", "sandpaper"]);
+const tools = defaultTools().map((t) => ({ ...t, owned: KIT.has(t.id) || t.id.startsWith("bit-twist") }));
 
 describe("tool choice", () => {
   it("crosscuts a 2x4 with the circular saw", () => {

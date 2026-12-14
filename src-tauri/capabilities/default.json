@@ -1,11 +1,12 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Permissions for the main window: native open/save dialogs and reading and writing .furn files, images and CSV exports the user picks.",
+  "description": "Permissions for the main window: native open/save dialogs and reading and writing .furn files, images, CSV and 3D print exports the user picks, and writing the log file.",
   "windows": ["main"],
   "permissions": [
     "core:default",
     "dialog:default",
+    "log:default",
     "fs:default",
     {
       "identifier": "fs:allow-read-text-file",

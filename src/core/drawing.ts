@@ -15,6 +15,7 @@ import type { Manifold } from "manifold-3d";
 import { faceFrame, type Dims, type FaceId, type Feature } from "./features";
 import type { Vec3 } from "./geometry";
 import { buildSolid, featureBounds } from "./shape";
+import type { Form } from "./forms";
 import { TICKS_PER_INCH } from "./units";
 
 export type ViewId = "top" | "front" | "end";
@@ -250,8 +251,8 @@ export function featureView(f: Feature): ViewId {
 }
 
 /** Make a part's drawing. Returns null until the CSG engine has loaded. */
-export function partDrawing(d: Dims, features: Feature[]): PartDrawing | null {
-  const solid = buildSolid(d, features);
+export function partDrawing(d: Dims, features: Feature[], form?: Form): PartDrawing | null {
+  const solid = buildSolid(d, features, [], form);
   if (!solid) return null;
   const [L, T, W] = d.map((x) => x / TICKS_PER_INCH);
   let mesh: MeshEdges;
@@ -269,7 +270,7 @@ export function partDrawing(d: Dims, features: Feature[]): PartDrawing | null {
   const callouts: Callout[] = [];
   const stations = new Set<number>();
   features.forEach((f, i) => {
-    const b = featureBounds(d, f);
+    const b = featureBounds(d, f, form);
     if (!b) return;
     const view = featureView(f);
     const c: Vec3 = [0, 1, 2].map((k) => (Math.max(b.min[k], 0) + Math.min(b.max[k], [L, T, W][k])) / 2) as Vec3;

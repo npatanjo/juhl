@@ -14,12 +14,13 @@ import {
 import { Canvas, useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import * as THREE from "three";
+import { logLine } from "../io/log";
 import { getStock } from "../core/catalog";
 import { faceFromNormal, featuresKey, type Feature } from "../core/features";
 import { center, size, unionBoxes, type Box, type Vec3 } from "../core/geometry";
 import { partFeatures, screwPlacements } from "../core/joints";
 import { buildCutList } from "../core/plan";
-import { partWorldBox, type Joint, type Part } from "../core/model";
+import { localSize, partWorldBox, type Joint, type Part } from "../core/model";
 import { formatLength, inches, toInches } from "../core/units";
 import { useStore } from "../store";
 import { CornerHandles, MoveHandles, ResizeHandles, RotateHandles } from "./Handles";
@@ -51,6 +52,9 @@ export function Scene() {
         // Neutral tone mapping keeps wood colors true (ACES shifts warm colors toward orange and darkens them).
         gl.toneMapping = THREE.NeutralToneMapping;
         gl.toneMappingExposure = 1;
+        // A lost graphics context (out of GPU memory, a driver reset) is a common cause of a blank window: log it.
+        gl.domElement.addEventListener("webglcontextlost", () => logLine("error", "3D view: graphics context lost"));
+        gl.domElement.addEventListener("webglcontextrestored", () => logLine("info", "3D view: graphics context restored"));
       }}
     >
       <color attach="background" args={[renderMode ? "#f3efe9" : "#eef0f3"]} />
@@ -417,7 +421,7 @@ function Parts() {
       {showHandles && primary && !attach && gizmo === "move" && <MoveHandles primary={primary} />}
       {showHandles && primary && !attach && gizmo === "rotate" && <RotateHandles />}
       {showHandles && primary && !attach && selection.length === 1 && gizmo === "move" && <ResizeHandles part={primary} />}
-      {showHandles && primary && !attach && selection.length === 1 && gizmo === "move" && <CornerHandles part={primary} />}
+      {showHandles && primary && !attach && selection.length === 1 && gizmo === "move" && !primary.form && <CornerHandles part={primary} />}
       {showHandles && primary && !attach && <DimensionLabel part={primary} />}
       {attach?.step === "to" && <AttachMarker point={attach.from.point} normal={attach.from.normal} />}
     </>
@@ -494,6 +498,13 @@ function PartLabels() {
   );
 }
 
+/** "10" tall × 7" round" for a made part. */
+function madeSize(p: Part): string {
+  const d = localSize(p).map((x) => formatLength(Math.round(x)));
+  if (p.form?.kind === "turned") return `${d[0]} tall × ${d[2]} round`;
+  return `${d[0]} × ${d[2]} × ${d[1]}`;
+}
+
 function DimensionLabel({ part }: { part: Part }) {
   const dragging = useStore((s) => s.dragging);
   const selection = useStore((s) => s.selection);
@@ -517,7 +528,7 @@ function DimensionLabel({ part }: { part: Part }) {
   } else
     text = (
       <>
-        <b>{part.name}</b> · {formatLength(part.length)} × {formatLength(part.width)} × {formatLength(stock.thickness)}
+        <b>{part.name}</b> · {part.form ? `${madeSize(part)}` : `${formatLength(part.length)} × ${formatLength(part.width)} × ${formatLength(stock.thickness)}`}
       </>
     );
   return (

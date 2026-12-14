@@ -21,7 +21,8 @@ import type { Manifold } from "manifold-3d";
 import { featuresKey, type Dims, type Feature } from "./features";
 import { qconj, qFromAxisAngle, qmul, qnormalize, qrot, type Quat } from "./frame";
 import type { Vec3 } from "./geometry";
-import { localSize, partFrame, partMatrix, type Part } from "./model";
+import { formKey, type Form } from "./forms";
+import { localSize, meshKey, partFrame, partMatrix, type Part } from "./model";
 import { buildSolid, partMeshData, shapesReady } from "./shape";
 import { TICKS_PER_INCH } from "./units";
 
@@ -77,10 +78,10 @@ function boxTriangles(d: Vec3): number[] {
 }
 
 /** The triangles of a part's solid in its own coordinates (inches). */
-function localTriangles(d: Dims, features: Feature[]): ArrayLike<number> {
-  if (features.length && shapesReady()) {
+function localTriangles(d: Dims, features: Feature[], form?: Form): ArrayLike<number> {
+  if ((features.length || form) && shapesReady()) {
     // Same cache key as the 3D view, so the solid is only built once.
-    const data = partMeshData(`${d.join(",")}|${featuresKey(features)}`, d, features);
+    const data = partMeshData(meshKey(d, features, form), d, features, [], form);
     if (data) return data.positions;
   }
   return boxTriangles([d[0] * IN, d[1] * IN, d[2] * IN]);
@@ -96,7 +97,7 @@ const SHARP = Math.cos((20 * Math.PI) / 180);
 export function partShape(part: Part, features: Feature[], keep?: (local: Vec3) => boolean, dims?: Dims): SnapShape {
   // Whole parts are cached: a drag starts by describing every part, and most haven't changed since the last one.
   if (keep || dims) return buildShape(part, features, keep, dims ?? localSize(part));
-  const key = featuresKey(features);
+  const key = featuresKey(features) + formKey(part.form);
   const hit = shapeCache.get(part);
   if (hit && hit.key === key && hit.ready === shapesReady()) return hit.shape;
   const shape = buildShape(part, features, undefined, localSize(part));
@@ -107,7 +108,7 @@ export function partShape(part: Part, features: Feature[], keep?: (local: Vec3) 
 const shapeCache = new WeakMap<Part, { key: string; ready: boolean; shape: SnapShape }>();
 
 function buildShape(part: Part, features: Feature[], keep: ((local: Vec3) => boolean) | undefined, dims: Dims): SnapShape {
-  const tri = localTriangles(dims, features);
+  const tri = localTriangles(dims, features, part.form);
   const m = partMatrix(part);
   const toWorld = (x: number, y: number, z: number): Vec3 => [
     m[0] * x + m[4] * y + m[8] * z + m[12],
@@ -343,7 +344,7 @@ export function bestSnap(
 
 /** A part's solid placed in the world (inches). The caller must delete() it. */
 export function worldSolid(part: Part, features: Feature[], dims: Dims = localSize(part)): Manifold | null {
-  const s = buildSolid(dims, features);
+  const s = buildSolid(dims, features, [], part.form);
   if (!s) return null;
   const placed = s.transform(partMatrix(part) as any);
   s.delete();

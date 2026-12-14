@@ -8,6 +8,8 @@
  */
 import Module, { type Manifold, type ManifoldToplevel } from "manifold-3d";
 import { cuttersFor, type Box3, type Cutter, type Dims, type Feature } from "./features";
+import { draftDetail, formSolid } from "./formSolid";
+import type { Form } from "./forms";
 import type { Axis, Vec3 } from "./geometry";
 import { TICKS_PER_INCH } from "./units";
 
@@ -25,6 +27,8 @@ export function initShapes(wasmUrl?: string): Promise<void> {
 }
 
 export const shapesReady = () => wasm !== null;
+/** The loaded CSG library, or null until initShapes finishes. */
+export const manifoldLib = () => wasm;
 
 const IN = 1 / TICKS_PER_INCH;
 /** How far cutters reach past a surface they open onto, so faces never coincide. */
@@ -155,10 +159,10 @@ function cutterSolid(m: ManifoldToplevel, c: Cutter, d: Dims): Manifold | null {
 }
 
 /** The solid for a part (inches, the part's own coordinates). The caller must delete() it. */
-export function buildSolid(d: Dims, features: Feature[] = [], others: OtherCut[] = []): Manifold | null {
+export function buildSolid(d: Dims, features: Feature[] = [], others: OtherCut[] = [], form?: Form): Manifold | null {
   const m = wasm;
   if (!m) return null;
-  let solid = cube(m, { min: [0, 0, 0], max: d });
+  let solid = form ? formSolid(m, form, d) : cube(m, { min: [0, 0, 0], max: d });
   if (!solid) return null;
   const cutters: Manifold[] = [];
   for (const f of features)
@@ -194,8 +198,8 @@ export function buildSolid(d: Dims, features: Feature[] = [], others: OtherCut[]
 }
 
 /** Volume of a part in cubic inches (after cuts). */
-export function solidVolume(d: Dims, features: Feature[] = [], others: OtherCut[] = []): number | null {
-  const s = buildSolid(d, features, others);
+export function solidVolume(d: Dims, features: Feature[] = [], others: OtherCut[] = [], form?: Form): number | null {
+  const s = buildSolid(d, features, others, form);
   if (!s) return null;
   const v = s.volume();
   s.delete();
@@ -275,13 +279,14 @@ export function solidMesh(solid: Manifold): MeshData {
 const meshCache = new Map<string, MeshData | null>();
 
 /** Cached triangles for a part shape. Returns null until the CSG engine has loaded. */
-export function partMeshData(key: string, d: Dims, features: Feature[], others: OtherCut[] = []): MeshData | null {
+export function partMeshData(key: string, d: Dims, features: Feature[], others: OtherCut[] = [], form?: Form, draft = false): MeshData | null {
   if (!wasm) return null;
+  if (draft) key += "~draft";
   const hit = meshCache.get(key);
   if (hit !== undefined) return hit;
   let data: MeshData | null = null;
   try {
-    const s = buildSolid(d, features, others);
+    const s = draft ? draftDetail(() => buildSolid(d, features, others, form)) : buildSolid(d, features, others, form);
     if (s) {
       data = s.numTri() > 0 ? solidMesh(s) : null;
       s.delete();
@@ -295,14 +300,14 @@ export function partMeshData(key: string, d: Dims, features: Feature[], others: 
 }
 
 /** The material a set of features removes (for highlighting a cut), as mesh data. */
-export function removedMeshData(key: string, d: Dims, features: Feature[]): MeshData | null {
+export function removedMeshData(key: string, d: Dims, features: Feature[], form?: Form): MeshData | null {
   const m = wasm;
   if (!m) return null;
   const hit = meshCache.get(`removed|${key}`);
   if (hit !== undefined) return hit;
   let data: MeshData | null = null;
   try {
-    const box = cube(m, { min: [0, 0, 0], max: d });
+    const box = form ? formSolid(m, form, d) : cube(m, { min: [0, 0, 0], max: d });
     const cutters: Manifold[] = [];
     for (const f of features)
       for (const c of cuttersFor(f, d)) {
@@ -344,10 +349,10 @@ export function onShapesReady(fn: () => void): () => void {
  * Bounds of the material one feature removes, in inches (part coordinates),
  * or null when it removes nothing. Used to place callouts on drawings.
  */
-export function featureBounds(d: Dims, f: Feature): { min: Vec3; max: Vec3 } | null {
+export function featureBounds(d: Dims, f: Feature, form?: Form): { min: Vec3; max: Vec3 } | null {
   const m = wasm;
   if (!m) return null;
-  const box = cube(m, { min: [0, 0, 0], max: d });
+  const box = form ? formSolid(m, form, d) : cube(m, { min: [0, 0, 0], max: d });
   if (!box) return null;
   const cutters: Manifold[] = [];
   for (const c of cuttersFor(f, d)) {
