@@ -30,7 +30,12 @@ function Modal({ title, sub, wide, children, onClose = close }: { title: string;
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className={`modal${wide ? " wide" : ""}`} role="dialog" aria-label={title} onKeyDown={(e) => e.key === "Escape" && onClose()}>
+      <div className={`modal${wide ? " wide" : ""}`} role="dialog" aria-label={title} onKeyDown={(e) => {
+          if (e.key !== "Escape") return;
+          e.stopPropagation();
+          onClose();
+        }}
+      >
         <div className="modal-head">
           <div>
             <h2>{title}</h2>
@@ -337,7 +342,7 @@ function SketchDialog({ partId, featureId, isNew }: { partId: string; featureId:
 
   const cancel = () => {
     const st = useStore.getState();
-    if (isNew) st.removeFeature(partId, featureId);
+    if (isNew) st.discardNewFeature(partId, featureId);
     close();
   };
   const apply = () => {

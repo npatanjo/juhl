@@ -4,13 +4,50 @@ A desktop app for designing furniture you can build: lay out real lumber and
 plywood in 3D, screw the parts together, and get a cut list, shopping list and
 assembly steps that only use the tools you own.
 
-This is **phase two** of the [plan](https://claude.ai/artifact/DiAkpu7BQ6KXEXp7zozsjh):
-cuts and shaping, free rotation, hardwoods, joints that cut parts, shop
-drawings and a much fuller plan. Ideas borrowed from SketchUp (box select,
-tape measure, hide and isolate, X-ray), OpenCutList (part letters, sheet
-layouts, CSV export) and SketchList 3D (per-part drawings, finishes).
+This is **phase two** of the [plan](https://claude.ai/artifact/DiAkpu7BQ6KXEXp7zozsjh),
+reworked as a mix of two apps: the woodworking workflow of **SketchList 3D**
+(board-by-board design, assemblies, cabinet-style templates, joinery, reports)
+and the feel of **Shapr3D** (a clean full-window view, floating panels, push
+and pull with typed sizes, named sizes and formulas, a toolbar that offers the
+next step). The look, icons and code are Furnature's own. Smaller ideas come
+from SketchUp (box select, tape measure, hide and isolate, X-ray) and
+OpenCutList (part letters, sheet layouts, CSV export).
 
 ## What it does today
+
+### The workspace
+
+- **The model fills the window.** Panels float over it: *Add / Parts / Sizes /
+  Library* on the left, the selection's details on the right, view tools along
+  the top, and the **smart bar** along the bottom. The smart bar changes with
+  the selection: one part offers cuts, a sketch, turning, copies; two parts
+  offer the joints that fit how they meet (housed, half-lap, miter, mortise and
+  tenon, screws, pocket screws, dowels, glue); several offer group, align and
+  space evenly; an assembly offers edit inside, ungroup and save to library.
+- **Templates.** A cabinet (plywood box, back, shelves, overlay doors), a
+  bookcase (shelves in dados), a table (legs and aprons joined with mortise and
+  tenon under a glued-up top) and a drawer box (bottom in a groove). Pick the
+  sizes, see a preview, add it.
+- **Named sizes and formulas.** Every template's sizes show up under *Sizes*.
+  Change *Width* and the whole piece follows. Type a formula in any length
+  field (`Height - 2*t`, `Width/2 - 1/8`); the field turns blue and follows it.
+  Typing a plain number unlinks it. Arithmetic works anywhere (`24 - 3/4`).
+- **Assemblies.** Select parts and press Ctrl/⌘+G. Clicking any part picks the
+  whole assembly; double-click to edit inside it. The *Parts* tab shows the
+  tree, every joint, and the overall size.
+- **Library.** Save a selection (a drawer, a leg, a face frame) and drop it
+  into any design.
+- **Push and pull.** Drag a size cone, or click it and type the size. Start
+  typing a number mid-drag to switch to typing.
+- **Sketch.** Draw any outline on a face (click to add points, drag them,
+  double-click to round one, type exact positions) and cut it through or to a
+  depth. Presets for rectangles, circles, arches and corners.
+- **Rows of copies, align and distribute.** Copies by gap, on center, or to
+  fill a distance.
+- **Section view.** Cut the model open left to right, top to bottom or front to
+  back and slide the cut through it.
+- Camera moves glide; parts glow under the pointer; screws only show through
+  the wood for the part or joint you're looking at.
 
 ### Designing
 
@@ -28,7 +65,8 @@ layouts, CSV export) and SketchList 3D (per-part drawings, finishes).
   shown in 3D and added to the plan with quantities and steps.
 - **Cuts and shaping.** Click a selected part again on a face to put a cut
   there: miters and bevels on ends, tapers, notches, dados, grooves, rabbets,
-  mortises, holes, chamfers and round-overs, and arches. Each cut has its own
+  mortises, holes, rows of shelf-pin holes, chamfers, round-overs and coves,
+  arches and sketched shapes. Each cut has its own
   card with sizes, and the removed wood highlights in orange.
 - **Move and rotate freely.** Drag arrows to move (snaps to 1/16" and to other
   parts' faces), cones to resize, and rings (Q) to rotate to any angle in 15°
@@ -40,8 +78,9 @@ layouts, CSV export) and SketchList 3D (per-part drawings, finishes).
   paste. Press ? for every shortcut.
 - **Joints.** Select two parts and join them with screws, pocket screws, dowels,
   glue, a housing (the bigger part gets a dado, rabbet, notch or mortise cut to
-  fit) or a half-lap (each part cut halfway). You choose whether a joint cuts
-  the parts.
+  fit), a half-lap (each part cut halfway), a miter (both ends cut from the
+  outside corner to the inside corner) or a mortise and tenon (the tenon is
+  added to the part's cut length). You choose whether a joint cuts the parts.
 - **Autosave.** Work is kept in the background; if the app closes, it offers
   to restore it.
 
@@ -61,8 +100,8 @@ layouts, CSV export) and SketchList 3D (per-part drawings, finishes).
   doweling jig would make 8 steps easier).
 - **Print or PDF.** Choose *Save as PDF* in the print dialog.
 - **Save and open** `.furn` project files (JSON inside). Examples are in the
-  toolbar's *Examples* menu: a pine bookshelf, a 2x4 bench and an oak side
-  table with tapered legs and arched aprons.
+  file menu (☰) under *Examples*: a pine bookshelf, a 2x4 bench and an oak
+  side table with tapered legs and arched aprons.
 
 ## Running it
 
@@ -128,8 +167,13 @@ solid. Joint cuts are worked out from the joints each time rather than stored. T
 the design every time and never edited by hand. Tool rules are data
 (`src/core/tools.ts`), so a new tool means a new entry, not new code.
 
-The tool library is stored in the app (shared by every project), not in
-`.furn` files.
+Named sizes live in `src/core/params.ts`: a small formula evaluator, plus
+`applyParams`, which re-sizes and re-places every part that follows a formula
+whenever the design changes. Templates (`src/core/templates.ts`) are plain
+functions that build parts with formulas and work out their joints.
+
+The tool library and the parts library are stored in the app (shared by every
+project), not in `.furn` files.
 
 ## Assumptions to check
 
@@ -148,6 +192,6 @@ corrected right in the app.
 
 ## What's next (later phases)
 
-Prices, metal stock, mortise-and-tenon and box joints as one-click joints,
-hardware like hinges and slides, templates, and a photo-real render. See the
-plan for the full list.
+Prices and cost, STL and DXF export, metal stock, box joints, hardware like
+hinges and slides, more templates, and a photo-real render. See the plan for
+the full list.

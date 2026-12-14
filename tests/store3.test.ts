@@ -54,6 +54,24 @@ describe("named sizes and formulas", () => {
   });
 });
 
+describe("sketches", () => {
+  beforeEach(() => st().newProject());
+
+  it("opens the sketch editor for a new sketch, and cancelling leaves no trace", () => {
+    st().addPart("board-1x8", { length: inches(20) });
+    const id = st().selection[0];
+    const before = st().past.length;
+    st().addFeature(id, "profile");
+    const d = st().dialog;
+    expect(d?.kind).toBe("sketch");
+    if (d?.kind !== "sketch") return;
+    expect(d.isNew).toBe(true);
+    st().discardNewFeature(d.partId, d.featureId);
+    expect(part(id).features ?? []).toHaveLength(0);
+    expect(st().past.length).toBe(before);
+  });
+});
+
 describe("assemblies, arrays and templates", () => {
   beforeEach(() => st().newProject());
 

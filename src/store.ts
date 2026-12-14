@@ -190,6 +190,8 @@ interface State {
   addFeature: (partId: string, type: FeatureType) => void;
   updateFeature: (partId: string, featureId: string, patch: Partial<Feature>) => void;
   removeFeature: (partId: string, featureId: string) => void;
+  /** Take back a cut that was just added (a sketch you cancelled), leaving no trace in undo history. */
+  discardNewFeature: (partId: string, featureId: string) => void;
   selectFeature: (ref: FeatureRef | null) => void;
 
   addJoint: (type: JointType) => string | null;
@@ -532,6 +534,16 @@ export const useStore = create<State>((set, get) => ({
           : x,
       ),
     })),
+  discardNewFeature: (partId, featureId) => {
+    const { past, project } = get();
+    const prev = past[past.length - 1];
+    const has = (p: Project) => !!p.parts.find((x) => x.id === partId)?.features?.some((f) => f.id === featureId);
+    if (prev && has(project) && !has(prev)) {
+      set({ project: prev, past: past.slice(0, -1), selectedFeature: null });
+      return;
+    }
+    get().removeFeature(partId, featureId);
+  },
   removeFeature: (partId, featureId) => {
     get().commit((p) => ({
       ...p,

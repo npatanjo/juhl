@@ -194,6 +194,16 @@ export const PartMesh = forwardRef<THREE.Group, Props>(function PartMesh(
   }, [species.id, plyEdges, selected, xray, render, finish, sectioned]);
   useEffect(() => () => materials.forEach((m) => m.dispose()), [materials]);
 
+  // A soft glow under the pointer, so you can see what a click will pick.
+  const [hovered, setHovered] = useState(false);
+  useEffect(() => {
+    if (render || selected) return;
+    for (const m of new Set(materials)) {
+      m.emissive.set(hovered ? "#e0772e" : "#000000");
+      m.emissiveIntensity = hovered ? 0.07 : 0;
+    }
+  }, [hovered, materials, render, selected]);
+
   const frameQ = useMemo(() => frameQuaternion(part), [part.frame]);
   const position = useMemo(() => baseCenter(part), [part]);
   const quaternion = useMemo(() => rotQuaternion(part), [part.rot]);
@@ -208,6 +218,11 @@ export const PartMesh = forwardRef<THREE.Group, Props>(function PartMesh(
           castShadow
           receiveShadow
           onClick={onSelect}
+          onPointerOver={(e) => {
+            e.stopPropagation();
+            setHovered(true);
+          }}
+          onPointerOut={() => setHovered(false)}
           userData={{ partId: part.id }}
         >
           {!render && <Edges threshold={20} color={selected ? "#e0772e" : xray ? "#6d5236" : "#4b3725"} lineWidth={selected ? 2 : 1} />}

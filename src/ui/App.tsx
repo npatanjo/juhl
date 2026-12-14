@@ -137,7 +137,11 @@ export function App() {
         e.preventDefault();
         st.deleteSelection();
       } else if (k === "escape") {
-        if (st.dialog) st.setViewOption({ dialog: null });
+        if (st.dialog) {
+          // Escaping a sketch that was just started discards it.
+          if (st.dialog.kind === "sketch" && st.dialog.isNew) st.discardNewFeature(st.dialog.partId, st.dialog.featureId);
+          st.setViewOption({ dialog: null });
+        }
         else if (st.measuring) st.setViewOption({ measuring: false });
         else if (st.renderMode) st.setViewOption({ renderMode: false });
         else if (st.openGroup) {
