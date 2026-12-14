@@ -121,7 +121,9 @@ The tool rail has more ways to look:
   to back. A bar at the top lets you slide the cut through the model, flip
   which side shows, or close it.
 - **See-through (X)** makes parts glassy so you can see joints inside.
-- **Part letters (L)** label each part with its cut list letter.
+- **Part letters (L)** label each part with its letter in the plan: the cut
+  list letter for boards and sheets, and the made-parts letter for turned,
+  thrown, bent, soft and bought parts.
 - **Tape measure (M)** measures between any two points: click one, then the
   other. Press Esc to stop.
 - **Hide (H)** hides the selection, and **Alt+H** shows everything again.
@@ -284,9 +286,11 @@ Select one and the inspector shows:
   - Drag a dot to reshape. While you drag, the 3D view shows a quick,
     rougher version; it sharpens up when you let go. The side view holds
     still while you drag and fits itself to the new shape when you let go.
-  - On a turning, a dot can't be dragged past the dots above and below it,
-    and the piece always starts at the bottom of the part, even if you
-    raise the lowest dot.
+  - On a turning, a dot can't be dragged past the dots above and below it.
+    Raise the lowest dot and the bottom of the piece comes up where you put
+    it; the rest stays where it was.
+  - Reshaping sets the part's size (drag the top of a turning up and it gets
+    taller). Typing a new size stretches the whole shape to fit.
   - Click the outline to add a dot. Double-click a dot, or tick **Sharp
     corner**, to make a crisp corner instead of a smooth curve.
   - Pick a dot to type its exact place (for a turning: **From bottom** and
