@@ -3,6 +3,16 @@
 Furnature is a desktop furniture-design app (Tauri 2, React, react-three-fiber,
 zustand, manifold-3d). See README.md for what it does and how it's built.
 
+## Read the code map first (required)
+
+`docs/code-map.md` says what lives where, the key types and flows, and which
+files to open for common tasks. Start every piece of work by reading it, then
+open only the files you need instead of exploring the whole codebase.
+
+Keep it current: any commit that adds, removes, renames or moves a file, or
+changes a key type, flow or "where to look" answer, updates the code map in
+the same commit. Purely local changes inside a file don't need it.
+
 ## Keep the user guide current (required)
 
 `docs/user-guide.md` is the user guide. The owner wants it kept up to date with

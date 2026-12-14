@@ -1,0 +1,105 @@
+# Code map
+
+Read this first. It says where things live so you can open only the files a
+task needs. Keep it current: any change that adds, removes, renames or moves a
+file, or changes a key type or flow below, updates this map in the same commit.
+
+## Layout
+
+| Path | What's there |
+| --- | --- |
+| `src/core/` | All design logic. No UI or three.js imports. Tested in `tests/`. |
+| `src/core/forms/` | Made-part shapes (turned, tube, bent, cushion, hardware): one module per kind. |
+| `src/core/made/` | Plans for made parts: one module per kind. |
+| `src/scene/` | The 3D view (react-three-fiber): part meshes, handles, drags. |
+| `src/ui/` | Panels, bars, dialogs, plan and tools screens (React). |
+| `src/io/` | Files (.furn open/save, export) and the log file. |
+| `src/store.ts` | The zustand store: project, undo/redo, selection, view state, every edit action. |
+| `src-tauri/` | Desktop shell (Tauri 2, Rust). Rarely touched. |
+| `tests/` | Vitest suites, one per area. `golden.test.ts` snapshots every template's plan. |
+| `docs/user-guide.md` | The user guide. Update it with every visible change (see CLAUDE.md). |
+
+## Key types and rules
+
+- **Units:** every length is an integer count of 1/64" ticks (`core/units.ts`:
+  `inches()`, `toInches()`, `formatLength()`, `parseLength()`). The 3D view works
+  in inches.
+- **Project** (`core/model.ts`): `parts`, `joints`, `assemblies`, `params`.
+- **Part** = `BoardPart` | `MadePart` (`isMade(p)`; made parts have `form`).
+  `pos` (world ticks, min corner), `rot` (90° Mat3), optional `frame`
+  (quaternion about the world origin, `core/frame.ts`), `features`, `exprs`.
+  Part-local axes: x = length, y = thickness, z = width.
+  `localToWorld` / `worldToLocal` / `partMatrix` / `partWorldBox` convert.
+- **Feature** (`core/features.ts`): cuts in part-local ticks (end-cut, taper,
+  notch, dado, groove, rabbet, mortise, hole, edge-profile, arc, profile
+  sketch, part-cut). `cuttersFor()` turns them into cutter shapes;
+  `describeFeature`, `featureIssues`, `defaultFeature`, `setEdgeRound`.
+  A new feature type is a compile error until `shape.ts`, `steps.ts`,
+  `drawing.ts`, `mirror.ts`, `reshape.ts` and `joints.ts` handle it.
+- **Joint** (`core/model.ts`, logic in `core/joints.ts`): joint cuts are derived
+  from joints (`partFeatures(part, joints, byId)`), never stored on parts.
+- **Form** (`core/forms/types.ts`): `FORMS` table of `FormDef`s; shapes are
+  stored at the part's size, starting at 0. `fitMadePart` (`core/madeEdit.ts`,
+  called from the store's `reconcile`) keeps shape and size in step.
+- **Tool** (`core/tools.ts`): the tool library, saved in localStorage;
+  `DEFAULTS_VERSION` + `upgradeDefaults` turn new defaults on once;
+  `routerBitSizes`, `hasRouterBit`.
+- **Plan** (`core/plan.ts` `buildPlan`): cut list, made groups (route
+  make/buy/send), shopping, layouts, assembly, finishing, warnings. Each step
+  is an `OpPlan` with status ok / workaround / rough / missing, chosen in
+  `core/steps.ts`.
+
+## Flows
+
+- **Edits:** UI calls a store action → `commit(fn)` (one undo step) or
+  `beginDrag` / `dragUpdate(fn)` / `endDrag` (one undo step for a whole drag;
+  `cancelDrag` on Esc) → `reconcile` re-evaluates formulas (`core/params.ts`)
+  and refits made parts.
+- **Shapes:** `core/shape.ts` builds each part's solid with manifold-3d
+  (`initShapes()` first; tests call it in `beforeAll`). Curved parts get fine
+  display meshes in a worker (`scene/fineMesh.ts`, `scene/meshWorker.ts`).
+- **Snapping:** `core/snapping.ts` (`SnapSession` with a time budget, grid
+  index per shape, `worldSolid`, `overlapVolume`, `mateTransform`). Keep
+  `tests/snapIndex.test.ts` passing.
+- **3D view:** `scene/Scene.tsx` (canvas, lights, floor, which handles show,
+  pointer filter that puts drawn-on-top handles first) → `PartMesh.tsx` (one
+  mesh per part; flat colors while modeling, textures in Render) and handles.
+- **Theme:** `ui/theme.ts` (pref, `VIEW_COLORS` for viewport/grid/edges);
+  `useThemeSync` in `App.tsx` sets `html[data-theme]`; dark overrides are the
+  `[data-theme="dark"]` block in `styles.css`.
+
+## Where to look for common tasks
+
+| Task | Files |
+| --- | --- |
+| New cut type | `core/features.ts`, `core/shape.ts`, `core/steps.ts`, `core/drawing.ts`, `core/mirror.ts`, `core/reshape.ts`, `ui/FeatureEditor.tsx`, `ui/SmartBar.tsx` (Add a cut menu) |
+| New made-part kind | `core/forms/<kind>.ts` + `FORMS`, `core/made/<kind>.ts` + `MADE`, `ui/MadeEditor.tsx` `FIELDS`, `ui/MadePlan.tsx` `DETAILS` |
+| Move / resize / rotate handles | `scene/Handles.tsx` (arrows, rings, resize dots, corner squares, `OnScreen`, `useGizmoAnchor`) |
+| Drag the part body or a picked face | `scene/DirectDrag.tsx` |
+| Round edges in 3D | `scene/EdgeHandles.tsx`, `core/features.ts` `setEdgeRound` |
+| Shape dots in 3D (turned, bent, tube) | `scene/ShapeDots.tsx`; 2D editor in `ui/MadeEditor.tsx` |
+| Cut to fit (trim / notch) | `core/fitCut.ts`, part-cut in `core/features.ts`, ops in `core/steps.ts` |
+| Right-click menu | `ui/ContextMenu.tsx` (opened from `scene/Scene.tsx`) |
+| Smart bar (bottom) | `ui/SmartBar.tsx`, `ui/Popover.tsx` |
+| Left panel (Add, Parts, Sizes, Library) | `ui/LeftPanel.tsx`, starting shapes in `core/shapes.ts` |
+| Inspector (right) | `ui/Inspector.tsx`, `ui/FeatureEditor.tsx`, `ui/MadeEditor.tsx` |
+| Dialogs (array, template wizard, sketch, save to library) | `ui/Dialogs.tsx` |
+| Header, modes, keyboard shortcuts | `ui/App.tsx`; the **?** list is `ui/ShortcutHelp.tsx` |
+| Buildability check | `core/buildability.ts`, `ui/BuildCheck.tsx`, `scene/BuildMarkers.tsx` |
+| Plan screen, printing | `ui/PlanView.tsx`, `ui/ShopDrawing.tsx`, `ui/MadePlan.tsx`, `core/plan.ts`, `core/layout.ts`, `core/drawing.ts` |
+| How a step is done with your tools | `core/steps.ts` (`pickMethod`, `planSawCut`, `edgeMethods`) |
+| Tools screen | `ui/ToolsView.tsx`, `core/tools.ts` |
+| Lumber and sheets | `core/catalog.ts`, wood looks in `core/species.ts`, `scene/woodTextures.ts` |
+| Templates | `core/templates.ts` (casework), `core/madeTemplates.ts` (lamps, chairs, shelving) |
+| Curves, smoothing, print templates | `core/forms/curves.ts`, `core/madeEdit.ts` (`fairCurve`, `fairPath`, `fairSketch`), `core/profileTemplates.ts` |
+| File format, open/save | `io/files.ts`, `core/model.ts` (`serializeProject`, `parseProject`, `FILE_VERSION`) |
+| Formulas and named sizes | `core/params.ts` |
+| Icons | `ui/icons.tsx` |
+| Styles | `src/styles.css` (one file; dark overrides near the end) |
+
+## Testing in a browser
+
+`npx vite build && npx vite preview`, open `/?debug`, and use
+`window.__furnature` (`store`, `camera`, `scene`, `toScreen(x, y, z)`,
+`templates`, `templateDefaults`, `examples`; set up in `scene/Scene.tsx`) from Playwright. Headless GPU
+timings mean nothing; profile JS instead.
