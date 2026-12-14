@@ -13,6 +13,7 @@ const KEYS: [string, string][] = [
   ["I", "Isolate the selection (show only it)"],
   ["X", "X-ray (see through parts)"],
   ["M", "Tape measure"],
+  ["L", "Cut list letters on parts"],
   ["1 2 3 4", "3D, top, front and side views"],
   ["F", "Frame the design"],
   ["Esc", "Clear selection, or leave measure or render mode"],

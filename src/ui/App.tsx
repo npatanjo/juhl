@@ -41,6 +41,7 @@ export function App() {
   const canRedo = useStore((s) => s.future.length > 0);
   const gizmo = useStore((s) => s.gizmo);
   const xray = useStore((s) => s.xray);
+  const showLabels = useStore((s) => s.showLabels);
   const measuring = useStore((s) => s.measuring);
   const renderMode = useStore((s) => s.renderMode);
   const isolated = useStore((s) => s.isolated);
@@ -147,6 +148,7 @@ export function App() {
       else if (k === "g" || k === "w") st.setViewOption({ gizmo: "move" });
       else if (k === "x") st.setViewOption({ xray: !st.xray });
       else if (k === "m") st.setViewOption({ measuring: !st.measuring });
+      else if (k === "l") st.setViewOption({ showLabels: !st.showLabels });
       else if (k === "h") {
         if (e.altKey) st.showAll();
         else st.hideSelection();
@@ -235,6 +237,9 @@ export function App() {
           </button>
           <button className={xray ? "active" : ""} onClick={() => setOpt({ xray: !xray })} title="See through parts (X)">
             X-ray
+          </button>
+          <button className={showLabels ? "active" : ""} onClick={() => setOpt({ showLabels: !showLabels })} title="Show cut list letters on parts (L)">
+            Labels
           </button>
           {isolated && (
             <button className="active" onClick={() => useStore.getState().isolateSelection()} title="Show everything again (I)">

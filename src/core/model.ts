@@ -195,6 +195,10 @@ export function makePart(stockId: string, opts: Partial<Part> = {}): Part {
     width: opts.width ?? (stock.kind === "sheet" ? inches(12) : stock.width),
     pos: opts.pos ?? [0, 0, 0],
     rot: opts.rot ?? IDENTITY,
+    ...(opts.frame ? { frame: opts.frame } : {}),
+    ...(opts.features?.length ? { features: opts.features } : {}),
+    ...(opts.finishId ? { finishId: opts.finishId } : {}),
+    ...(opts.hidden ? { hidden: true } : {}),
   };
 }
 

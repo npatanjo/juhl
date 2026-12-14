@@ -317,3 +317,33 @@ export function onShapesReady(fn: () => void): () => void {
   });
   return () => readyListeners.delete(fn);
 }
+
+/**
+ * Bounds of the material one feature removes, in inches (part coordinates),
+ * or null when it removes nothing. Used to place callouts on drawings.
+ */
+export function featureBounds(d: Dims, f: Feature): { min: Vec3; max: Vec3 } | null {
+  const m = wasm;
+  if (!m) return null;
+  const box = cube(m, { min: [0, 0, 0], max: d });
+  if (!box) return null;
+  const cutters: Manifold[] = [];
+  for (const c of cuttersFor(f, d)) {
+    const s = cutterSolid(m, c, d);
+    if (s) cutters.push(s);
+  }
+  let out: { min: Vec3; max: Vec3 } | null = null;
+  if (cutters.length) {
+    const all = m.Manifold.union(cutters);
+    const r = box.intersect(all);
+    if (r.numTri() > 0) {
+      const bb = r.boundingBox();
+      out = { min: [...bb.min] as Vec3, max: [...bb.max] as Vec3 };
+    }
+    r.delete();
+    all.delete();
+  }
+  box.delete();
+  for (const c of cutters) c.delete();
+  return out;
+}

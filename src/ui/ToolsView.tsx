@@ -13,6 +13,12 @@ const OP_LABEL: Record<Operation, string> = {
   drill: "Drill holes",
   drive: "Drive screws",
   "pocket-hole": "Pocket holes",
+  "curve-cut": "Cut curves",
+  rout: "Rout dados and edges",
+  chisel: "Chop and pare",
+  plane: "Plane edges",
+  shape: "Shape curves",
+  sand: "Sand and ease edges",
 };
 
 const ACCURACY = ["", "Rough", "Good", "Fine"];
@@ -102,6 +108,21 @@ export function ToolsView() {
                                   onChange={(v) => updateCap(t.id, i, { maxDepth: v })}
                                   aria-label={`${t.name} ${OP_LABEL[c.op]} max depth`}
                                 />
+                              </label>
+                            )}
+                            {c.maxBevel !== undefined && (
+                              <label title="Steepest bevel (blade tilt)">
+                                bevel to{" "}
+                                <input
+                                  type="number"
+                                  min={0}
+                                  max={60}
+                                  style={{ width: 48 }}
+                                  value={c.maxBevel}
+                                  onKeyDown={(e) => e.stopPropagation()}
+                                  onChange={(e) => updateCap(t.id, i, { maxBevel: Math.max(0, Math.min(60, Number(e.target.value) || 0)) })}
+                                />
+                                °
                               </label>
                             )}
                             <label>
@@ -198,15 +219,25 @@ const TEMPLATES: Record<string, { kind: ToolKind; caps: Capability[] }> = {
   "Power saw (cuts boards and sheets)": {
     kind: "saw",
     caps: [
-      { op: "crosscut", maxDepth: inches(2), accuracy: 2, speed: 3, flipToDeepen: true },
-      { op: "rip", maxDepth: inches(2), accuracy: 2, speed: 3, flipToDeepen: true },
-      { op: "sheet-cut", maxDepth: inches(2), accuracy: 2, speed: 3 },
+      { op: "crosscut", maxDepth: inches(2), accuracy: 2, speed: 3, flipToDeepen: true, maxBevel: 45 },
+      { op: "rip", maxDepth: inches(2), accuracy: 2, speed: 3, flipToDeepen: true, maxBevel: 45 },
+      { op: "sheet-cut", maxDepth: inches(2), accuracy: 2, speed: 3, maxBevel: 45 },
     ],
   },
   "Crosscut-only saw (miter saw)": {
     kind: "saw",
-    caps: [{ op: "crosscut", maxDepth: inches(3.5), accuracy: 3, speed: 3 }],
+    caps: [{ op: "crosscut", maxDepth: inches(3.5), accuracy: 3, speed: 3, maxBevel: 45 }],
   },
+  "Table saw": {
+    kind: "saw",
+    caps: [
+      { op: "crosscut", maxDepth: inches(3), accuracy: 3, speed: 3, flipToDeepen: true, maxBevel: 45 },
+      { op: "rip", maxDepth: inches(3), accuracy: 3, speed: 3, flipToDeepen: true, maxBevel: 45 },
+      { op: "sheet-cut", maxDepth: inches(3), accuracy: 3, speed: 3, maxBevel: 45 },
+    ],
+  },
+  "Band saw / scroll saw (curves)": { kind: "saw", caps: [{ op: "curve-cut", maxDepth: inches(6), accuracy: 2, speed: 2 }] },
+  "Router": { kind: "saw", caps: [{ op: "rout", maxDepth: inches(3 / 4), accuracy: 3, speed: 3 }] },
   "Hand saw": {
     kind: "saw",
     caps: [

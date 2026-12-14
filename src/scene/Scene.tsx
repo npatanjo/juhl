@@ -20,6 +20,7 @@ import { faceFromNormal, type Feature } from "../core/features";
 import { qrot, qSame, type Quat } from "../core/frame";
 import { center, size, snapToFaces, unionBoxes, worldAxisOf, type Axis, type Box, type Vec3 } from "../core/geometry";
 import { partFeatures, screwPlacements } from "../core/joints";
+import { buildCutList } from "../core/plan";
 import { partBox, partFrame, partSize, partWorldBox, sizeLimits, type Part } from "../core/model";
 import { formatLength, inches, snap, toInches } from "../core/units";
 import { rotateParts, translateParts, useStore } from "../store";
@@ -55,6 +56,7 @@ export function Scene() {
       {!renderMode && <Floor />}
       <Parts />
       <Screws />
+      <PartLabels />
       <MeasureTool />
       <ViewController />
       <ViewBridge />
@@ -550,6 +552,39 @@ function ResizeHandle(props: { part: Part; axis: Axis; atMax: boolean; localAxis
           <div className="snap-hint">{label}</div>
         </Html>
       )}
+    </group>
+  );
+}
+
+/** Cut list letters floating on each part (the same letters as the plan). */
+function PartLabels() {
+  const show = useStore((s) => s.showLabels);
+  const parts = useStore((s) => s.project.parts);
+  const joints = useStore((s) => s.project.joints);
+  const tools = useStore((s) => s.tools);
+  const isolated = useStore((s) => s.isolated);
+  const dragging = useStore((s) => s.dragging);
+  const labels = useMemo(() => {
+    if (!show) return null;
+    const m = new Map<string, string>();
+    for (const g of buildCutList(parts, tools, joints)) for (const p of g.parts) m.set(p.id, g.label);
+    return m;
+  }, [show, parts, joints, tools]);
+  if (!labels || dragging) return null;
+  return (
+    <group>
+      {parts
+        .filter((p) => !p.hidden && (!isolated || isolated.includes(p.id)))
+        .map((p) => {
+          const c = center(partWorldBox(p)).map(toInches) as Vec3;
+          return (
+            <Html key={p.id} position={c} center style={{ pointerEvents: "none" }} zIndexRange={[9, 0]}>
+              <div className="part-tag" title={p.name}>
+                {labels.get(p.id)}
+              </div>
+            </Html>
+          );
+        })}
     </group>
   );
 }
