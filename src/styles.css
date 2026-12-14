@@ -795,3 +795,33 @@ button { border-radius: 8px; padding: 6px 11px; font-weight: 500; }
 .crash { max-width: 520px; margin: 12vh auto; padding: 28px; background: #fff; border-radius: 16px; box-shadow: var(--shadow-lg, 0 10px 40px rgba(0,0,0,.12)); }
 .crash h1 { font-size: 20px; margin: 0 0 8px; }
 .crash pre { background: var(--surface-sunk); padding: 10px; border-radius: 8px; white-space: pre-wrap; font-size: 12px; }
+
+/* Made parts: material swatches, curve editor, tube path */
+.swatch-row { display: flex; flex-wrap: wrap; gap: 6px; margin: 2px 0; }
+.mat-swatch { width: 26px; height: 26px; border-radius: 50%; padding: 0; border: 0; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.12); cursor: pointer; transition: transform 0.12s var(--ease), box-shadow 0.12s; }
+.mat-swatch.metal { background-image: linear-gradient(135deg, rgba(255, 255, 255, 0.7), rgba(255, 255, 255, 0) 45%, rgba(0, 0, 0, 0.18)) !important; background-blend-mode: overlay; }
+.mat-swatch:hover { transform: scale(1.08); }
+.mat-swatch.active { box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.12), 0 0 0 2px #fff, 0 0 0 3.5px var(--accent); }
+.check-row { display: flex; align-items: center; gap: 8px; font-size: 12.5px; margin: 2px 0 8px; cursor: pointer; }
+.check-row input { margin: 0; }
+.curve-editor { margin-bottom: 8px; }
+.curve-editor svg { width: 100%; height: 220px; display: block; background: var(--surface-sunk); border-radius: 10px; color: var(--muted); touch-action: none; outline: none; }
+.curve-editor svg:focus-visible { box-shadow: 0 0 0 2px var(--accent-soft); }
+.ce-axis { stroke: var(--muted); stroke-dasharray: 6 4; opacity: 0.5; vector-effect: non-scaling-stroke; stroke-width: 1 !important; }
+.ce-fill { fill: rgba(224, 119, 46, 0.12); stroke: none; }
+.ce-wall { fill: none; stroke: rgba(224, 119, 46, 0.5); stroke-dasharray: 4 3; vector-effect: non-scaling-stroke; stroke-width: 1 !important; }
+.ce-curve { fill: none; stroke: var(--accent); stroke-linecap: round; stroke-linejoin: round; cursor: copy; vector-effect: non-scaling-stroke; stroke-width: 2.5 !important; }
+.ce-curve:hover { stroke-width: 4 !important; }
+.ce-dot { fill: #fff; stroke: var(--accent); vector-effect: non-scaling-stroke; stroke-width: 2; cursor: grab; transition: fill 0.1s; }
+.ce-dot:hover, .ce-dot.picked { fill: var(--accent); }
+.ce-dot:active { cursor: grabbing; }
+.ce-point { margin-top: 8px; }
+.ce-actions { display: flex; justify-content: space-between; align-items: center; }
+.preset-row { display: flex; flex-wrap: wrap; gap: 4px; margin: 2px 0 10px; }
+.chip { padding: 4px 10px; border-radius: 999px; font-size: 12px; background: var(--surface-sunk); color: var(--text); border: 0; cursor: pointer; }
+.chip:hover { background: var(--surface-hover); }
+.path-list { display: flex; flex-direction: column; gap: 4px; margin-bottom: 6px; }
+.path-row { display: grid; grid-template-columns: 16px 1fr 1fr 1fr 22px; gap: 4px; align-items: center; }
+.path-row input { min-width: 0; font-size: 12px; }
+.path-n { font-size: 11px; color: var(--muted); text-align: center; }
+.path-row .icon-btn { width: 22px; height: 22px; font-size: 14px; }
