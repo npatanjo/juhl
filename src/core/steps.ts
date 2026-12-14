@@ -12,7 +12,7 @@ import { describeFeature, rowHoles, EDGE_BY_ID, faceFrame, type Dims, type Featu
 import type { Screw } from "./hardware";
 import type { Joint, Part } from "./model";
 import { getSpecies } from "./species";
-import { bitFor, boringBitFor, findTool, type Accuracy, type Operation, type Tool } from "./tools";
+import { bitFor, boringBitFor, findTool, hasRouterBit, routerBitSizes, type Accuracy, type Operation, type RouterProfile, type Tool } from "./tools";
 import { formatLength, inches, toInches, type Ticks } from "./units";
 
 export type OpStatus = "ok" | "workaround" | "rough" | "missing";
@@ -380,20 +380,20 @@ export function featureOps(f: Feature, d: Dims, stock: Stock, tools: Tool[]): Op
       if (longs.length && f.profile === "cove")
         ops.push(
           pickMethod(`${fl(s)} cove on ${longs.length} edge${longs.length > 1 ? "s" : ""}`, [
-            { need: ["rout"], status: "ok", how: `Rout with a ${fl(s)} cove bit, in two passes.` },
+            routMethod("cove", s, tools),
             { need: ["shape", "sand"], status: s <= inches(1 / 2) ? "workaround" : "rough", how: `Draw lines ${fl(s)} from the edge on both faces, rasp a hollow between them, and sand with paper wrapped around a dowel.` },
             { need: ["sand"], status: s <= inches(1 / 4) ? "rough" : "missing", how: "Sand a hollow with coarse paper wrapped around a dowel. Slow." },
           ], tools),
         );
       else if (longs.length)
-        ops.push(pickMethod(`${fl(s)} ${name} on ${longs.length} edge${longs.length > 1 ? "s" : ""}`, edgeMethods(f.profile === "chamfer" ? "chamfer" : "round", s), tools));
+        ops.push(pickMethod(`${fl(s)} ${name} on ${longs.length} edge${longs.length > 1 ? "s" : ""}`, edgeMethods(f.profile === "chamfer" ? "chamfer" : "round", s, tools), tools));
       if (corners.length) {
         const label = `${f.profile === "round" ? `Round ${corners.length} corner${corners.length > 1 ? "s" : ""} to a ${fl(s)} radius` : `Clip ${corners.length} corner${corners.length > 1 ? "s" : ""} ${fl(s)} at 45°`}`;
         if (f.profile === "chamfer") ops.push(planSawCut(sheet ? "sheet-cut" : "crosscut", T, Math.round(s * Math.SQRT2), tools, label));
         else
           ops.push(
             s <= inches(3 / 8)
-              ? pickMethod(label, edgeMethods("round", s), tools)
+              ? pickMethod(label, edgeMethods("round", s, tools), tools)
               : pickMethod(label, [
                   { need: ["curve-cut", "sand"], status: "ok", how: `Trace a ${fl(s * 2)} circle (a can or lid works) on each corner, cut just outside the line, and sand to it.` },
                   { need: ["rout"], status: "ok", how: "Rout with a template, or use a round-over bit for small radii." },
@@ -435,11 +435,11 @@ function clearChannel(label: string, depth: Ticks, tools: Tool[], first: Method[
   );
 }
 
-function edgeMethods(profile: "chamfer" | "round", s: Ticks): Method[] {
+function edgeMethods(profile: "chamfer" | "round", s: Ticks, tools: Tool[]): Method[] {
   const small = s <= inches(1 / 16);
   const med = s <= inches(1 / 8);
   const sandStatus: OpStatus = small ? "ok" : med ? "workaround" : s <= inches(1 / 4) ? "rough" : "missing";
-  const m: Method[] = [{ need: ["rout"], status: "ok", how: `Rout with a ${fl(s)} ${profile === "chamfer" ? "chamfer" : "round-over"} bit.` }];
+  const m: Method[] = [routMethod(profile, s, tools)];
   if (profile === "chamfer") {
     m.push({ need: ["plane"], status: "ok", how: `Draw lines ${fl(s)} from the edge on both faces and plane down to them.` });
     if (s <= inches(3 / 8)) m.push({ need: ["shape"], status: "workaround", how: `Draw lines ${fl(s)} from the edge on both faces and file down to them.` });
@@ -450,6 +450,21 @@ function edgeMethods(profile: "chamfer" | "round", s: Ticks): Method[] {
   }
   if (sandStatus !== "missing") m.push({ need: ["sand"], status: sandStatus, how: small ? "Ease the edge with 120 grit on a block." : "Sand the edge round with 80 grit on a block, then finer grits. Slow." });
   return m;
+}
+
+/** Rout a profile: fine with the right bit; with a router but no bit that size, buy the bit (or use the nearest). */
+function routMethod(profile: RouterProfile, s: Ticks, tools: Tool[]): Method {
+  const name = profile === "chamfer" ? "chamfer" : profile === "cove" ? "cove" : "round-over";
+  const set = tools.find((t) => t.routerBits?.profile === profile);
+  if (!set) return { need: ["rout"], status: "ok", how: `Rout with a ${fl(s)} ${name} bit.` };
+  if (hasRouterBit(tools, profile, s)) return { need: ["rout", set.id], status: "ok", how: `Rout with the ${fl(s)} ${name} bit${profile === "cove" ? ", in two passes" : ""}.` };
+  const sizes = routerBitSizes(tools, profile);
+  const near = sizes.length ? sizes.reduce((a, b) => (Math.abs(b - s) < Math.abs(a - s) ? b : a)) : null;
+  return {
+    need: ["rout", set.id],
+    status: "workaround",
+    how: `There's no ${fl(s)} ${name} bit in your set${near !== null ? `: buy one, or change the size to ${fl(near)} to use the bit you have` : ""}.`,
+  };
 }
 
 // ---------------------------------------------------------------------------

@@ -518,6 +518,12 @@ sending it out (to a machine shop, a potter or an upholsterer), and lists the
 tool under **tools that would help**. Tools you've already changed keep your
 settings.
 
+**Router and router bits** has its own section: the router, plus sets of
+round-over bits (1/8" to 1/2"), a 45° chamfer bit, cove bits and straight bits.
+Edit a set's sizes to match yours. When you round an edge, the sizes snap to
+the round-over bits you own, and if a cut needs a bit you don't have, the plan
+says so and offers the nearest size you do have.
+
 ## Files, pictures and autosave
 
 The file menu (☰, top left) has:

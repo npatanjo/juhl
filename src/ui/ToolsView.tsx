@@ -39,6 +39,7 @@ const SPEED = ["", "Slow", "Medium", "Fast"];
 
 const SECTIONS: { title: string; kinds: ToolKind[] }[] = [
   { title: "Saws and power tools", kinds: ["saw", "drill", "driver"] },
+  { title: "Router and router bits", kinds: ["router"] },
   { title: "Lathe, wheel, kiln and other machines", kinds: ["machine"] },
   { title: "Jigs, clamps and hand tools", kinds: ["jig", "clamp", "hand", "measure"] },
   { title: "Drill bits", kinds: ["bit"] },
@@ -251,7 +252,7 @@ const TEMPLATES: Record<string, { kind: ToolKind; caps: Capability[] }> = {
     ],
   },
   "Band saw / scroll saw (curves)": { kind: "saw", caps: [{ op: "curve-cut", maxDepth: inches(6), accuracy: 2, speed: 2 }] },
-  "Router": { kind: "saw", caps: [{ op: "rout", maxDepth: inches(3 / 4), accuracy: 3, speed: 3 }] },
+  "Router": { kind: "router", caps: [{ op: "rout", maxDepth: inches(3 / 4), accuracy: 3, speed: 3 }] },
   "Hand saw": {
     kind: "saw",
     caps: [
