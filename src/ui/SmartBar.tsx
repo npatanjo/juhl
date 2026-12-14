@@ -1,0 +1,318 @@
+import type { ReactNode } from "react";
+import { FACE_LABEL, FEATURE_MENU } from "../core/features";
+import type { Axis } from "../core/geometry";
+import type { Part } from "../core/model";
+import { useStore } from "../store";
+import { Icon, type IconName } from "./icons";
+import { JOINT_LABEL } from "./Inspector";
+import { joinChoices } from "./joinOptions";
+import { MenuButton } from "./Popover";
+
+/**
+ * The bar at the bottom of the viewport. It offers the next things you're
+ * likely to do with whatever is selected, so the common moves are one click
+ * away and the panels can stay quiet.
+ */
+export function SmartBar() {
+  const parts = useStore((s) => s.project.parts);
+  const assemblies = useStore((s) => s.project.assemblies);
+  const selection = useStore((s) => s.selection);
+  const selectedJoint = useStore((s) => s.selectedJoint);
+  const openGroup = useStore((s) => s.openGroup);
+  const measuring = useStore((s) => s.measuring);
+  const isolated = useStore((s) => s.isolated);
+  if (!parts.length || measuring) return null;
+  const selected = parts.filter((p) => selection.includes(p.id));
+
+  let body: ReactNode;
+  if (selectedJoint) body = <JointBar />;
+  else if (!selected.length) body = <IdleBar isolated={!!isolated} />;
+  else {
+    const groups = new Set(selected.map((p) => p.group));
+    const asm =
+      !openGroup && groups.size === 1 && selected[0].group
+        ? assemblies?.find((a) => a.id === selected[0].group && parts.filter((p) => p.group === a.id && !p.hidden).every((p) => selection.includes(p.id)))
+        : undefined;
+    if (asm) body = <AssemblyBar id={asm.id} name={asm.name} count={selected.length} />;
+    else if (selected.length === 1) body = <PartBar part={selected[0]} />;
+    else body = <ManyBar parts={selected} />;
+  }
+  return (
+    <div className="float smartbar" role="toolbar" aria-label="Actions">
+      {body}
+    </div>
+  );
+}
+
+function Sb({ icon, label, title, onClick, primary, danger, disabled }: { icon?: IconName; label?: string; title?: string; onClick: () => void; primary?: boolean; danger?: boolean; disabled?: boolean }) {
+  return (
+    <button className={`sb${primary ? " primary" : ""}${danger ? " danger" : ""}${label ? "" : " icon-only"}`} title={title ?? label} onClick={onClick} disabled={disabled}>
+      {icon && <Icon name={icon} />}
+      {label && <span>{label}</span>}
+    </button>
+  );
+}
+
+const Sep = () => <div className="sb-sep" />;
+
+function IdleBar({ isolated }: { isolated: boolean }) {
+  const set = useStore((s) => s.setViewOption);
+  return (
+    <>
+      <span className="sb-tip">Click a part to select it. Drag across empty space to select several.</span>
+      <Sep />
+      <Sb
+        icon="board"
+        label="Add a board"
+        onClick={() => set({ leftTab: "add", leftOpen: true })}
+      />
+      <Sb icon="wizard" label="Template" onClick={() => set({ dialog: { kind: "wizard" } })} />
+      {isolated && <Sb icon="eye" label="Show everything" onClick={() => useStore.getState().isolateSelection()} />}
+    </>
+  );
+}
+
+function JointBar() {
+  const joint = useStore((s) => s.project.joints.find((j) => j.id === s.selectedJoint));
+  if (!joint) return null;
+  return (
+    <>
+      <span className="sb-title">{JOINT_LABEL[joint.type]}</span>
+      <Sep />
+      <Sb icon="trash" title="Delete the joint" danger onClick={() => useStore.getState().deleteJoint(joint.id)} />
+      <Sb icon="check" label="Done" primary onClick={() => useStore.getState().selectJoint(null)} />
+    </>
+  );
+}
+
+function AddCutMenu({ part }: { part: Part }) {
+  const picked = useStore((s) => (s.pickedFace?.partId === part.id ? s.pickedFace.face : null));
+  return (
+    <MenuButton
+      className="sb primary"
+      title="Cut a joint, shape or hole into this part"
+      button={() => (
+        <>
+          <Icon name="cut" />
+          <span>{picked ? `Cut on ${FACE_LABEL[picked]}` : "Add a cut"}</span>
+          <Icon name="chevronDown" size={14} />
+        </>
+      )}
+    >
+      {(close) => (
+        <>
+          <div className="menu-label">{picked ? `On ${FACE_LABEL[picked]} (the face you clicked)` : "Click the part again to choose a face"}</div>
+          {FEATURE_MENU.map((m) => (
+            <button
+              key={m.type}
+              title={m.hint}
+              onClick={() => {
+                useStore.getState().addFeature(part.id, m.type);
+                close();
+              }}
+            >
+              {m.label}
+            </button>
+          ))}
+        </>
+      )}
+    </MenuButton>
+  );
+}
+
+function TurnMenu() {
+  const s = useStore.getState();
+  return (
+    <MenuButton
+      className="sb"
+      title="Turn, tip or stand it up"
+      button={() => (
+        <>
+          <Icon name="rotate" />
+          <span>Turn</span>
+        </>
+      )}
+    >
+      {(close) => (
+        <>
+          {(
+            [
+              ["Turn 90° around the vertical", () => s.rotateSelection(1), "R"],
+              ["Tip 90° forward", () => s.rotateSelection(0), "⇧R"],
+              ["Stand up or lay down", () => s.rotateSelection(2), "T"],
+              ["Set down on the floor", () => s.dropSelectionToFloor(), ""],
+              ["Free rotate with handles", () => s.setViewOption({ gizmo: "rotate" }), "Q"],
+            ] as const
+          ).map(([label, fn, key]) => (
+            <button
+              key={label}
+              onClick={() => {
+                fn();
+                close();
+              }}
+            >
+              {label}
+              {key && <span className="kbd-hint">{key}</span>}
+            </button>
+          ))}
+        </>
+      )}
+    </MenuButton>
+  );
+}
+
+function MirrorMenu({ multi }: { multi: boolean }) {
+  return (
+    <MenuButton className="sb icon-only" title={multi ? "Mirror the selection" : "Mirror this part's cuts"} button={() => <Icon name="mirror" />}>
+      {(close) =>
+        (
+          [
+            [0, "Left to right"],
+            [2, "Front to back"],
+            [1, "Top to bottom"],
+          ] as [Axis, string][]
+        ).map(([axis, label]) => (
+          <button
+            key={axis}
+            onClick={() => {
+              useStore.getState().mirrorSelection(axis);
+              close();
+            }}
+          >
+            Mirror {label.toLowerCase()}
+          </button>
+        ))
+      }
+    </MenuButton>
+  );
+}
+
+const AXES: [Axis, string][] = [
+  [0, "Left to right"],
+  [1, "Bottom to top"],
+  [2, "Back to front"],
+];
+
+function AlignMenu({ distribute }: { distribute: boolean }) {
+  return (
+    <MenuButton
+      className="sb"
+      title="Line parts up"
+      button={() => (
+        <>
+          <Icon name="align" />
+          <span>Align</span>
+        </>
+      )}
+    >
+      {(close) => {
+        const s = useStore.getState();
+        const run = (fn: () => void) => () => {
+          fn();
+          close();
+        };
+        return (
+          <>
+            <div className="menu-label">Line up</div>
+            <button onClick={run(() => s.alignSelection(0, "min"))}>Left sides</button>
+            <button onClick={run(() => s.alignSelection(0, "center"))}>Centers, left to right</button>
+            <button onClick={run(() => s.alignSelection(0, "max"))}>Right sides</button>
+            <button onClick={run(() => s.alignSelection(1, "min"))}>Bottoms</button>
+            <button onClick={run(() => s.alignSelection(1, "max"))}>Tops</button>
+            <button onClick={run(() => s.alignSelection(2, "min"))}>Backs</button>
+            <button onClick={run(() => s.alignSelection(2, "max"))}>Fronts</button>
+            {distribute && (
+              <>
+                <hr />
+                <div className="menu-label">Space evenly</div>
+                {AXES.map(([axis, label]) => (
+                  <button key={axis} onClick={run(() => s.distributeSelection(axis))}>
+                    {label}
+                  </button>
+                ))}
+              </>
+            )}
+          </>
+        );
+      }}
+    </MenuButton>
+  );
+}
+
+function CommonTail({ multi }: { multi: boolean }) {
+  const s = useStore.getState();
+  return (
+    <>
+      <Sb icon="array" title="Make a row of copies" onClick={() => s.setViewOption({ dialog: { kind: "array" } })} />
+      <Sb icon="duplicate" title="Duplicate (⌘D)" onClick={() => s.duplicateSelection()} />
+      <MirrorMenu multi={multi} />
+      <Sep />
+      <Sb icon="isolate" title="Show only this (I)" onClick={() => s.isolateSelection()} />
+      <Sb icon="hide" title="Hide (H)" onClick={() => s.hideSelection()} />
+      <Sb icon="trash" title="Delete (Del)" danger onClick={() => s.deleteSelection()} />
+    </>
+  );
+}
+
+function PartBar({ part }: { part: Part }) {
+  return (
+    <>
+      <span className="sb-title" title={part.name}>
+        {part.name}
+      </span>
+      <AddCutMenu part={part} />
+      <Sb icon="sketch" label="Sketch" title="Draw a shape on a face and cut it out" onClick={() => useStore.getState().addFeature(part.id, "profile")} />
+      <Sep />
+      <TurnMenu />
+      <CommonTail multi={false} />
+    </>
+  );
+}
+
+function ManyBar({ parts }: { parts: Part[] }) {
+  const s = useStore.getState();
+  const join = parts.length === 2 ? joinChoices(parts[0], parts[1]) : null;
+  return (
+    <>
+      <span className="sb-title">{parts.length} parts</span>
+      {join && join.kind !== "apart" && (
+        <>
+          {join.options.slice(0, 4).map((o) => (
+            <Sb key={o.type} icon={o === join.options[0] ? "join" : undefined} label={o.label} title={o.title} primary={o.primary} onClick={() => s.addJoint(o.type)} />
+          ))}
+          <Sep />
+        </>
+      )}
+      {join?.kind === "apart" && <span className="sb-tip">Touch or overlap them to join.</span>}
+      <Sb icon="group" label="Group" title="Make an assembly (⌘G)" onClick={() => s.makeAssembly()} />
+      <AlignMenu distribute={parts.length > 2} />
+      <TurnMenu />
+      <CommonTail multi />
+    </>
+  );
+}
+
+function AssemblyBar({ id, name, count }: { id: string; name: string; count: number }) {
+  const s = useStore.getState();
+  return (
+    <>
+      <span className="sb-title" title={`${name}, ${count} parts`}>
+        <Icon name="group" size={15} /> {name}
+      </span>
+      <Sb
+        icon="cube"
+        label="Edit inside"
+        title="Pick single parts in this assembly (or double-click it)"
+        onClick={() => {
+          s.select(null);
+          s.setViewOption({ openGroup: id });
+        }}
+      />
+      <Sb icon="ungroup" title="Ungroup (⇧⌘G)" onClick={() => s.ungroupSelection()} />
+      <Sb icon="library" title="Save to your library" onClick={() => s.setViewOption({ dialog: { kind: "save-library" } })} />
+      <Sep />
+      <TurnMenu />
+      <CommonTail multi />
+    </>
+  );
+}

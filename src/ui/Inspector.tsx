@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { Fragment, useMemo } from "react";
 import { STOCK, getStock } from "../core/catalog";
 import { FINISHES, findFinish } from "../core/finishes";
 import { qFromAngles, qToAngles, type Angles } from "../core/frame";
@@ -9,8 +9,6 @@ import {
   jointCuts,
   jointGeometry,
   jointIssues,
-  miterCut,
-  overlapBox,
   recommendCount,
   recommendScrew,
   tenonGeometry,
@@ -18,8 +16,10 @@ import {
 import { partFrame, partIssues, partWorldBox, sizeLimits, type Joint, type Part } from "../core/model";
 import { getSpecies, speciesFor, SPECIES } from "../core/species";
 import { formatLength, inches } from "../core/units";
+import type { Axis } from "../core/geometry";
 import { useStore } from "../store";
 import { AngleField, FeatureList } from "./FeatureEditor";
+import { joinChoices } from "./joinOptions";
 import { LengthInput } from "./LengthInput";
 import { SpeciesPicker } from "./SpeciesPicker";
 
@@ -42,55 +42,14 @@ export function Inspector() {
   const selected = parts.filter((p) => selection.includes(p.id));
   const joint = joints.find((j) => j.id === selectedJoint);
 
+  if (!joint && !selected.length) return null;
   return (
-    <aside className="panel right">
+    <aside className="float right-panel" key={joint ? joint.id : selected.length === 1 ? selected[0].id : "multi"}>
       {joint && <JointEditor joint={joint} parts={parts} />}
       {!joint && selected.length === 1 && <PartEditor part={selected[0]} />}
       {!joint && selected.length > 1 && <MultiEditor parts={selected} />}
-      {!joint && selected.length === 0 && <Overview />}
     </aside>
   );
-}
-
-function Overview() {
-  const parts = useStore((s) => s.project.parts);
-  const joints = useStore((s) => s.project.joints);
-  const box = parts.length ? unionWorld(parts) : null;
-  const hidden = parts.filter((p) => p.hidden).length;
-  return (
-    <>
-      <h2>Design</h2>
-      <p className="muted">
-        {parts.length} part{parts.length === 1 ? "" : "s"}, {joints.length} joint{joints.length === 1 ? "" : "s"}.
-        {hidden > 0 && (
-          <>
-            {" "}
-            {hidden} hidden.{" "}
-            <button className="link" onClick={() => useStore.getState().showAll()}>
-              Show all
-            </button>
-          </>
-        )}
-      </p>
-      {box && (
-        <p className="muted small">
-          Overall {formatLength(Math.round(box[0]))} wide × {formatLength(Math.round(box[1]))} tall ×{" "}
-          {formatLength(Math.round(box[2]))} deep.
-        </p>
-      )}
-      <p className="muted small">
-        Click a part to edit it. Click it again on a face to put cuts there. Shift+click or Shift+drag to select several,
-        then join them.
-      </p>
-      <JointList joints={joints} />
-    </>
-  );
-}
-
-function unionWorld(parts: Part[]): [number, number, number] {
-  const bs = parts.map(partWorldBox);
-  const size = [0, 1, 2].map((i) => Math.max(...bs.map((b) => b.max[i])) - Math.min(...bs.map((b) => b.min[i])));
-  return size as [number, number, number];
 }
 
 function jointText(j: Joint): string {
@@ -100,7 +59,7 @@ function jointText(j: Joint): string {
   return `${j.count} × ${getScrew(j.screwId).name}`;
 }
 
-function JointList({ joints }: { joints: Joint[] }) {
+export function JointList({ joints }: { joints: Joint[] }) {
   const parts = useStore((s) => s.project.parts);
   const selectJoint = useStore((s) => s.selectJoint);
   const byId = new Map(parts.map((p) => [p.id, p]));
@@ -128,6 +87,7 @@ function JointList({ joints }: { joints: Joint[] }) {
 
 function PartEditor({ part }: { part: Part }) {
   const updatePart = useStore((s) => s.updatePart);
+  const setPartExpr = useStore((s) => s.setPartExpr);
   const allJoints = useStore((s) => s.project.joints);
   const parts = useStore((s) => s.project.parts);
   const joints = allJoints.filter((j) => j.a === part.id || j.b === part.id);
@@ -152,11 +112,16 @@ function PartEditor({ part }: { part: Part }) {
 
   return (
     <>
-      <h2>Part</h2>
-      <label className="field">
-        Name
-        <input value={part.name} onChange={(e) => updatePart(part.id, { name: e.target.value })} onKeyDown={(e) => e.stopPropagation()} />
-      </label>
+      <input
+        className="title-input"
+        value={part.name}
+        aria-label="Part name"
+        onChange={(e) => updatePart(part.id, { name: e.target.value })}
+        onKeyDown={(e) => e.stopPropagation()}
+      />
+      <p className="muted small sub-title">
+        {formatLength(stock.thickness)} × {formatLength(part.width)} × {formatLength(part.length)} {getSpecies(part.speciesId).name.toLowerCase()}
+      </p>
       <label className="field">
         Stock
         <select value={part.stockId} onChange={(e) => changeStock(e.target.value)}>
@@ -178,11 +143,27 @@ function PartEditor({ part }: { part: Part }) {
       <div className="field-row">
         <label className="field">
           Length
-          <LengthInput value={part.length} min={inches(1 / 4)} max={limits.length} onChange={(length) => updatePart(part.id, { length })} aria-label="Length" />
+          <LengthInput
+            value={part.length}
+            min={inches(1 / 4)}
+            max={limits.length}
+            expr={part.exprs?.length}
+            onExpr={(e) => setPartExpr(part.id, "length", e)}
+            onChange={(length) => updatePart(part.id, { length })}
+            aria-label="Length"
+          />
         </label>
         <label className="field">
           Width
-          <LengthInput value={part.width} min={inches(1 / 4)} max={limits.width} onChange={(width) => updatePart(part.id, { width })} aria-label="Width" />
+          <LengthInput
+            value={part.width}
+            min={inches(1 / 4)}
+            max={limits.width}
+            expr={part.exprs?.width}
+            onExpr={(e) => setPartExpr(part.id, "width", e)}
+            onChange={(width) => updatePart(part.id, { width })}
+            aria-label="Width"
+          />
         </label>
       </div>
       <p className="muted small">
@@ -200,7 +181,6 @@ function PartEditor({ part }: { part: Part }) {
       <PositionFields part={part} />
       <AngleFields part={part} />
 
-      <Actions />
       {issues.length > 0 && (
         <ul className="issues">
           {issues.map((i) => (
@@ -209,13 +189,18 @@ function PartEditor({ part }: { part: Part }) {
         </ul>
       )}
       {joints.length > 0 && <JointList joints={joints} />}
-      <p className="muted small hint-block">Shift+click another part that touches or overlaps this one to join them.</p>
+      <p className="muted small hint-block">
+        Type a formula like <code>Height - 2*t</code> in any size to follow a named size. Shift+click another part to join them.
+      </p>
     </>
   );
 }
 
+const FIELD = ["x", "y", "z"] as const;
+
 function PositionFields({ part }: { part: Part }) {
   const moveSelectionBy = useStore((s) => s.moveSelectionBy);
+  const setPartExpr = useStore((s) => s.setPartExpr);
   const updatePart = useStore((s) => s.updatePart);
   const box = partWorldBox(part);
   const size = [0, 1, 2].map((i) => box.max[i] - box.min[i]);
@@ -229,6 +214,8 @@ function PositionFields({ part }: { part: Part }) {
             {label}
             <LengthInput
               value={Math.round(box.min[i])}
+              expr={part.frame ? undefined : part.exprs?.[FIELD[i]]}
+              onExpr={part.frame ? undefined : (e) => setPartExpr(part.id, FIELD[i], e)}
               onChange={(v) => {
                 if (!part.frame) {
                   const pos = [...part.pos] as Part["pos"];
@@ -286,48 +273,34 @@ function RotateBy() {
   const setOpt = useStore((s) => s.setViewOption);
   const s = useStore.getState();
   const step = angleStep || 15;
-  return (
-    <div className="rotate-by">
-      <span className="muted small">Rotate by</span>
-      <select value={angleStep} onChange={(e) => setOpt({ angleStep: Number(e.target.value) })} aria-label="Rotation step">
-        {[1, 5, 7.5, 10, 15, 22.5, 30, 45].map((d) => (
-          <option key={d} value={d}>
-            {d}°
-          </option>
-        ))}
-      </select>
-      <button onClick={() => s.rotateSelectionBy(1, step)} title="Turn left around the vertical">⟲ Turn</button>
-      <button onClick={() => s.rotateSelectionBy(1, -step)} title="Turn right around the vertical">⟳</button>
-      <button onClick={() => s.rotateSelectionBy(0, step)} title="Tilt back">Tilt</button>
-      <button onClick={() => s.rotateSelectionBy(0, -step)} title="Tilt forward">↺</button>
-      <button onClick={() => s.rotateSelectionBy(2, step)} title="Lean left">Lean</button>
-      <button onClick={() => s.rotateSelectionBy(2, -step)} title="Lean right">↻</button>
-    </div>
-  );
-}
-
-function Actions({ multi = false }: { multi?: boolean }) {
-  const s = useStore.getState();
+  const rows: [string, Axis, string][] = [
+    ["Turn", 1, "around the vertical"],
+    ["Tilt", 0, "forward or back"],
+    ["Lean", 2, "to the side"],
+  ];
   return (
     <>
-      <h3>Arrange</h3>
-      <div className="btn-row">
-        <button onClick={() => s.rotateSelection(1)} title="Rotate 90° around the vertical axis (R)">Turn 90°</button>
-        <button onClick={() => s.rotateSelection(0)} title="Tip 90° forward (Shift+R)">Tip 90°</button>
-        <button onClick={() => s.rotateSelection(2)} title="Stand up / lay down sideways (T)">Stand up</button>
+      <div className="rotate-grid">
+        {rows.map(([label, axis, how]) => (
+          <Fragment key={label}>
+            <span className="rlabel" title={`${label} ${how}`}>
+              {label}
+            </span>
+            <button onClick={() => s.rotateSelectionBy(axis, step)}>−{step}°</button>
+            <button onClick={() => s.rotateSelectionBy(axis, -step)}>+{step}°</button>
+          </Fragment>
+        ))}
       </div>
-      <RotateBy />
-      <div className="btn-row">
-        <button onClick={() => s.duplicateSelection()} title="Duplicate (Ctrl/⌘+D)">Duplicate</button>
-        <button onClick={() => s.mirrorSelection(0)} title={multi ? "Flip the selection left to right" : "Flip this part's cuts left to right"}>Mirror ↔</button>
-        <button onClick={() => s.mirrorSelection(2)} title={multi ? "Flip the selection front to back" : "Flip this part's cuts front to back"}>Mirror ⤢</button>
-        <button onClick={() => s.dropSelectionToFloor()} title="Set it down on the floor">To floor</button>
-      </div>
-      <div className="btn-row">
-        <button onClick={() => s.isolateSelection()} title="Show only the selection (I)">Isolate</button>
-        <button onClick={() => s.hideSelection()} title="Hide (H)">Hide</button>
-        <button className="danger" onClick={() => s.deleteSelection()} title="Delete (Del)">Delete</button>
-      </div>
+      <label className="field inline-field">
+        Step
+        <select value={angleStep} onChange={(e) => setOpt({ angleStep: Number(e.target.value) })} aria-label="Rotation step">
+          {[1, 5, 7.5, 10, 15, 22.5, 30, 45, 90].map((d) => (
+            <option key={d} value={d}>
+              {d}°
+            </option>
+          ))}
+        </select>
+      </label>
     </>
   );
 }
@@ -354,18 +327,34 @@ const CONTACT_JOINTS: Joint["type"][] = ["screw", "pocket-screw", "glue", "dowel
 function MultiEditor({ parts }: { parts: Part[] }) {
   const updateParts = useStore((s) => s.updateParts);
   const addJoint = useStore((s) => s.addJoint);
+  const assemblies = useStore((s) => s.project.assemblies);
+  const allParts = useStore((s) => s.project.parts);
+  const openGroup = useStore((s) => s.openGroup);
   const groups = new Set(parts.map((p) => getStock(p.stockId).speciesGroup));
   const commonSpecies = SPECIES.filter((s) => [...groups].every((g) => s.groups.includes(g)));
   const sameSpecies = parts.every((p) => p.speciesId === parts[0].speciesId) ? parts[0].speciesId : "";
   const sameFinish = parts.every((p) => p.finishId === parts[0].finishId);
-  const pair = parts.length === 2 ? jointGeometry(parts[0], parts[1]) : null;
-  const overlap = parts.length === 2 ? overlapBox(parts[0], parts[1]) : null;
-  const miterOk = !!overlap && !!miterCut(parts[0], parts[1], overlap, "") && !!miterCut(parts[1], parts[0], overlap, "");
-  const probe = (x: Part, y: Part) => !!tenonGeometry(x, y, { id: "", type: "mortise-tenon", a: x.id, b: y.id, screwId: "", count: 0, modifiesParts: true });
-  const tenonOk = parts.length === 2 && !overlap && (probe(parts[0], parts[1]) || probe(parts[1], parts[0]));
+  const join = parts.length === 2 ? joinChoices(parts[0], parts[1]) : null;
+  const asm =
+    !openGroup && parts[0].group && parts.every((p) => p.group === parts[0].group)
+      ? assemblies?.find((a) => a.id === parts[0].group && allParts.filter((p) => p.group === a.id && !p.hidden).length === parts.length)
+      : undefined;
   return (
     <>
-      <h2>{parts.length} parts selected</h2>
+      {asm ? (
+        <>
+          <input
+            className="title-input"
+            value={asm.name}
+            aria-label="Assembly name"
+            onChange={(e) => useStore.getState().renameAssembly(asm.id, e.target.value)}
+            onKeyDown={(e) => e.stopPropagation()}
+          />
+          <p className="muted small sub-title">Assembly of {parts.length} parts. Double-click it in the view to edit inside.</p>
+        </>
+      ) : (
+        <h2>{parts.length} parts</h2>
+      )}
       {commonSpecies.length > 0 && (
         <label className="field">
           Species
@@ -384,57 +373,31 @@ function MultiEditor({ parts }: { parts: Part[] }) {
         mixed={!sameFinish}
         onChange={(finishId) => updateParts(parts.map((p) => p.id), { finishId })}
       />
-      {parts.length === 2 && (
+      {join && (
         <>
           <h3>Join</h3>
-          {overlap ? (
-            <>
-              <p className="muted small">
-                These parts overlap. Cut a joint where they meet: a housing cuts a dado, rabbet, notch or mortise in the
-                bigger part; a half-lap cuts both halfway.
-              </p>
-              <div className="btn-row">
-                <button className="primary" onClick={() => addJoint("housing")}>
-                  Housed joint
-                </button>
-                <button onClick={() => addJoint("half-lap")}>Half-lap</button>
-                {miterOk && (
-                  <button onClick={() => addJoint("miter")} title="Both parts cut at an angle so the corner shows no end grain">
-                    Miter
-                  </button>
-                )}
-              </div>
-            </>
-          ) : pair ? (
-            <>
-              {Math.min(pair.throughDepth, pair.biteDepth) > inches(3) && (
-                <p className="note small">
-                  These parts meet end to end or through a thick part ({formatLength(Math.min(pair.throughDepth, pair.biteDepth))}),
-                  too far for a screw to reach. Use dowels or glue, or overlap them for a joint cut.
-                </p>
-              )}
-              <p className="muted small">Screws go through the thinner part. Swap direction on the joint to screw from the other side.</p>
-              <div className="btn-row">
-                {tenonOk && (
-                  <button onClick={() => addJoint("mortise-tenon")} title="A tenon on the end of one part fits a mortise in the other">
-                    Mortise and tenon
-                  </button>
-                )}
-                {CONTACT_JOINTS.map((t) => (
-                  <button key={t} className={t === "screw" ? "primary" : ""} onClick={() => addJoint(t)}>
-                    {t === "screw" ? "Screw together" : t === "pocket-screw" ? "Pocket screws" : t === "glue" ? "Glue" : "Dowels"}
-                  </button>
-                ))}
-              </div>
-            </>
-          ) : (
-            <p className="note small">
-              These parts don't touch. Move them face to face to screw, glue or dowel them, or overlap them to cut a joint.
+          {join.kind === "overlap" && (
+            <p className="muted small">
+              These parts overlap. A housed joint cuts a dado, rabbet, notch or mortise in the bigger part; a half-lap cuts both halfway.
             </p>
+          )}
+          {join.kind === "touch" && <p className="muted small">Screws go through the thinner part. Swap direction on the joint to screw from the other side.</p>}
+          {join.note && <p className="note small">{join.note}</p>}
+          {join.kind === "apart" ? (
+            <p className="note small">These parts don't touch. Move them face to face to screw, glue or dowel them, or overlap them to cut a joint.</p>
+          ) : (
+            <div className="btn-row">
+              {join.options.map((o) => (
+                <button key={o.type} className={o.primary ? "primary" : ""} title={o.title} onClick={() => addJoint(o.type)}>
+                  {o.label}
+                </button>
+              ))}
+            </div>
           )}
         </>
       )}
-      <Actions multi />
+      <h3>Rotate</h3>
+      <RotateBy />
     </>
   );
 }

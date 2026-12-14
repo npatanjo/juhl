@@ -28,11 +28,14 @@ import {
   normalizePart,
   partFrame,
   partWorldBox,
+  type Assembly,
   type Joint,
   type JointType,
   type Part,
   type Project,
 } from "./core/model";
+import { applyParams, evaluateTicks, hasNames, PART_FIELDS, paramUsed, renameParam, setPartField, solveParams, type Param, type PartField } from "./core/params";
+import { mergeTemplate, type TemplateResult } from "./core/templates";
 import { loadTools, saveTools, type Tool } from "./core/tools";
 import { inches } from "./core/units";
 
@@ -41,6 +44,70 @@ export type Screen = "design" | "plan" | "tools";
 export type GizmoMode = "move" | "rotate";
 
 const HISTORY_LIMIT = 200;
+
+export type LeftTab = "add" | "parts" | "params" | "library";
+export type Dialog = { kind: "array" } | { kind: "wizard"; wizard?: string } | { kind: "sketch"; partId: string; featureId: string; isNew?: boolean } | { kind: "save-library" };
+
+export interface LibraryItem {
+  id: string;
+  name: string;
+  savedAt: number;
+  parts: Part[];
+  joints: Joint[];
+  params?: Param[];
+}
+
+const LIBRARY_KEY = "furnature.library.v1";
+function loadLibrary(): LibraryItem[] {
+  try {
+    const raw = typeof localStorage !== "undefined" ? localStorage.getItem(LIBRARY_KEY) : null;
+    const list = raw ? JSON.parse(raw) : [];
+    return Array.isArray(list) ? list.filter((x) => x && typeof x.id === "string" && Array.isArray(x.parts)) : [];
+  } catch {
+    return [];
+  }
+}
+function saveLibrary(items: LibraryItem[]) {
+  try {
+    localStorage.setItem(LIBRARY_KEY, JSON.stringify(items));
+  } catch {
+    /* storage full or unavailable: the library just isn't kept */
+  }
+}
+
+/**
+ * Keep formulas honest: when an edit changes a field directly (dragging,
+ * typing a plain number), that field stops following its formula. Then bring
+ * every formula up to date.
+ */
+export function reconcile(prev: Project, next: Project): Project {
+  if (prev === next) return next;
+  const before = new Map(prev.parts.map((p) => [p.id, p]));
+  let parts = next.parts;
+  let changed = false;
+  parts = parts.map((p) => {
+    if (!p.exprs) return p;
+    const old = before.get(p.id);
+    if (!old) return p;
+    let exprs = p.exprs;
+    for (const f of PART_FIELDS) {
+      if (!exprs[f] || old.exprs?.[f] !== exprs[f]) continue;
+      if (fieldValue(old, f) !== fieldValue(p, f)) {
+        const { [f]: _gone, ...rest } = exprs;
+        exprs = rest;
+      }
+    }
+    if (exprs === p.exprs) return p;
+    changed = true;
+    return Object.keys(exprs).length ? { ...p, exprs } : (({ exprs: _e, ...rest }) => rest)(p);
+  });
+  return applyParams(changed ? { ...next, parts } : next);
+}
+
+export function fieldValue(p: Part, f: PartField): number {
+  if (f === "length" || f === "width") return p[f];
+  return Math.round(partWorldBox(p).min[f === "x" ? 0 : f === "y" ? 1 : 2]);
+}
 
 export interface FeatureRef {
   partId: string;
@@ -80,7 +147,17 @@ interface State {
   isolated: string[] | null;
   renderMode: boolean;
   measuring: boolean;
-  clipboard: { parts: Part[]; joints: Joint[] } | null;
+  clipboard: { parts: Part[]; joints: Joint[]; assemblies: Assembly[] } | null;
+  /** The assembly opened for editing (clicks then pick single parts in it). */
+  openGroup: string | null;
+  /** Which tab the left panel shows. */
+  leftTab: LeftTab;
+  leftOpen: boolean;
+  /** Cut the view open along an axis, showing what's below `at` (ticks). */
+  section: { axis: Axis; at: number; flip: boolean } | null;
+  /** A dialog over the design. */
+  dialog: Dialog | null;
+  library: LibraryItem[];
 
   // design edits
   commit: (fn: (p: Project) => Project) => void;
@@ -125,7 +202,35 @@ interface State {
   selectJoint: (id: string | null) => void;
   setView: (v: ViewName) => void;
   setScreen: (s: Screen) => void;
-  setViewOption: (patch: Partial<Pick<State, "gizmo" | "angleStep" | "xray" | "showLabels" | "renderMode" | "measuring" | "pickedFace" | "hoverFace">>) => void;
+  setViewOption: (
+    patch: Partial<
+      Pick<State, "gizmo" | "angleStep" | "xray" | "showLabels" | "renderMode" | "measuring" | "pickedFace" | "hoverFace" | "leftTab" | "leftOpen" | "section" | "dialog" | "openGroup">
+    >,
+  ) => void;
+
+  // assemblies
+  makeAssembly: (name?: string) => string | null;
+  ungroupSelection: () => void;
+  renameAssembly: (id: string, name: string) => void;
+  selectAssembly: (id: string, additive?: boolean) => void;
+  saveSelectionToLibrary: (name: string) => void;
+  insertFromLibrary: (id: string) => void;
+  removeFromLibrary: (id: string) => void;
+
+  // parameters and formulas
+  addParam: (name: string, value: number) => string | null;
+  updateParam: (id: string, patch: { name?: string; value?: number; expr?: string | null }) => string | null;
+  removeParam: (id: string) => void;
+  /** Set (or clear, with null) the formula behind a part's field. Returns an error message or null. */
+  setPartExpr: (id: string, field: PartField, expr: string | null) => string | null;
+
+  /** Add a template (cabinet, table...) beside the design, as one assembly, and select it. */
+  insertTemplate: (res: TemplateResult) => void;
+
+  // layout
+  arraySelection: (axis: Axis, count: number, step: number) => void;
+  alignSelection: (axis: Axis, to: "min" | "center" | "max") => void;
+  distributeSelection: (axis: Axis) => void;
 
   newProject: () => void;
   loadProject: (p: Project, path: string | null) => void;
@@ -208,10 +313,16 @@ export const useStore = create<State>((set, get) => ({
   renderMode: false,
   measuring: false,
   clipboard: null,
+  openGroup: null,
+  leftTab: "add",
+  leftOpen: true,
+  section: null,
+  dialog: null,
+  library: loadLibrary(),
 
   commit: (fn) => {
     const { project, past } = get();
-    const next = fn(project);
+    const next = reconcile(project, fn(project));
     if (next === project) return;
     set({ project: next, past: [...past, project].slice(-HISTORY_LIMIT), future: [], dirty: true });
   },
@@ -219,7 +330,10 @@ export const useStore = create<State>((set, get) => ({
     const { project, past } = get();
     set({ dragging: true, past: [...past, project].slice(-HISTORY_LIMIT), future: [] });
   },
-  dragUpdate: (fn) => set({ project: fn(get().project), dirty: true }),
+  dragUpdate: (fn) => {
+    const prev = get().project;
+    set({ project: reconcile(prev, fn(prev)), dirty: true });
+  },
   endDrag: () => {
     const { past, project } = get();
     // Drop the history entry if nothing actually moved.
@@ -274,11 +388,13 @@ export const useStore = create<State>((set, get) => ({
     }
     if (!selection.length) return;
     const ids = new Set(selection);
-    get().commit((p) => ({
-      ...p,
-      parts: p.parts.filter((x) => !ids.has(x.id)),
-      joints: p.joints.filter((j) => !ids.has(j.a) && !ids.has(j.b)),
-    }));
+    get().commit((p) =>
+      pruneAssemblies({
+        ...p,
+        parts: p.parts.filter((x) => !ids.has(x.id)),
+        joints: p.joints.filter((j) => !ids.has(j.a) && !ids.has(j.b)),
+      }),
+    );
     set({ selection: [], selectedFeature: null });
   },
   duplicateSelection: () => {
@@ -288,8 +404,8 @@ export const useStore = create<State>((set, get) => ({
     const box = unionBoxes(parts.map(partWorldBox))!;
     // Copy beside the originals, along X, with a 2" gap.
     const dx = Math.round(box.max[0] - box.min[0]) + inches(2);
-    const { parts: copies, joints } = cloneParts(parts, project.joints, [dx, 0, 0]);
-    get().commit((p) => ({ ...p, parts: [...p.parts, ...copies], joints: [...p.joints, ...joints] }));
+    const { parts: copies, joints, assemblies } = cloneParts(parts, project.joints, [dx, 0, 0], project.assemblies);
+    get().commit((p) => ({ ...p, parts: [...p.parts, ...copies], joints: [...p.joints, ...joints], ...withAssemblies(p, assemblies) }));
     set({ selection: copies.map((c) => c.id) });
   },
   copySelection: () => {
@@ -297,7 +413,14 @@ export const useStore = create<State>((set, get) => ({
     if (!selection.length) return;
     const parts = selectedParts(project, selection);
     const ids = new Set(selection);
-    set({ clipboard: { parts, joints: project.joints.filter((j) => ids.has(j.a) && ids.has(j.b)) } });
+    const groups = new Set(parts.map((x) => x.group).filter(Boolean));
+    set({
+      clipboard: {
+        parts,
+        joints: project.joints.filter((j) => ids.has(j.a) && ids.has(j.b)),
+        assemblies: (project.assemblies ?? []).filter((a) => groups.has(a.id)),
+      },
+    });
   },
   paste: () => {
     const { clipboard, project } = get();
@@ -306,8 +429,8 @@ export const useStore = create<State>((set, get) => ({
     const box = unionBoxes(clipboard.parts.map(partWorldBox))!;
     const spot = freeSpot(project);
     const delta: Vec3 = [spot[0] - Math.round(box.min[0]), -Math.round(box.min[1]), spot[2] - Math.round(box.min[2])];
-    const { parts, joints } = cloneParts(clipboard.parts, clipboard.joints, delta);
-    get().commit((p) => ({ ...p, parts: [...p.parts, ...parts], joints: [...p.joints, ...joints] }));
+    const { parts, joints, assemblies } = cloneParts(clipboard.parts, clipboard.joints, delta, clipboard.assemblies);
+    get().commit((p) => ({ ...p, parts: [...p.parts, ...parts], joints: [...p.joints, ...joints], ...withAssemblies(p, assemblies) }));
     set({ selection: parts.map((c) => c.id), selectedJoint: null });
   },
   rotateSelection: (axis) => {
@@ -395,7 +518,10 @@ export const useStore = create<State>((set, get) => ({
       ...p,
       parts: p.parts.map((x) => (x.id === partId ? { ...x, features: [...(x.features ?? []), f] } : x)),
     }));
-    set({ selectedFeature: { partId, featureId: f.id } });
+    set({
+      selectedFeature: { partId, featureId: f.id },
+      ...(type === "profile" ? { dialog: { kind: "sketch" as const, partId, featureId: f.id, isNew: true } } : {}),
+    });
   },
   updateFeature: (partId, featureId, patch) =>
     get().commit((p) => ({
@@ -477,8 +603,19 @@ export const useStore = create<State>((set, get) => ({
   },
 
   select: (id, additive = false) => {
-    if (id === null) return set({ selection: [], selectedJoint: null, selectedFeature: null, pickedFace: null });
-    const sel = get().selection;
+    if (id === null) return set({ selection: [], selectedJoint: null, selectedFeature: null, pickedFace: null, openGroup: null });
+    const { selection: sel, project, openGroup } = get();
+    const part = project.parts.find((p) => p.id === id);
+    // A part in a closed assembly selects the whole assembly.
+    if (part?.group && part.group !== openGroup) {
+      const ids = project.parts.filter((p) => p.group === part.group && !p.hidden).map((p) => p.id);
+      if (additive) {
+        const all = ids.every((x) => sel.includes(x));
+        set({ selection: all ? sel.filter((x) => !ids.includes(x)) : [...new Set([...sel, ...ids])] });
+      } else set({ selection: ids, selectedJoint: null, selectedFeature: null, pickedFace: null });
+      return;
+    }
+    if (openGroup && part?.group !== openGroup && !additive) set({ openGroup: null });
     if (additive) set({ selection: sel.includes(id) ? sel.filter((x) => x !== id) : [...sel, id] });
     else if (sel.length !== 1 || sel[0] !== id) set({ selection: [id], selectedJoint: null, selectedFeature: null });
   },
@@ -492,6 +629,246 @@ export const useStore = create<State>((set, get) => ({
   setScreen: (screen) => set({ screen }),
   setViewOption: (patch) => set(patch),
 
+  makeAssembly: (name) => {
+    const { selection, project } = get();
+    if (!selection.length) return null;
+    const id = newId("asm");
+    const n = (project.assemblies?.length ?? 0) + 1;
+    const ids = new Set(selection);
+    get().commit((p) =>
+      pruneAssemblies({
+        ...p,
+        assemblies: [...(p.assemblies ?? []), { id, name: name?.trim() || `Assembly ${n}` }],
+        parts: p.parts.map((x) => (ids.has(x.id) ? { ...x, group: id } : x)),
+      }),
+    );
+    set({ openGroup: null });
+    return id;
+  },
+  ungroupSelection: () => {
+    const { selection } = get();
+    const ids = new Set(selection);
+    get().commit((p) =>
+      pruneAssemblies({ ...p, parts: p.parts.map((x) => (ids.has(x.id) && x.group ? (({ group: _g, ...rest }) => rest)(x) : x)) }),
+    );
+    set({ openGroup: null });
+  },
+  renameAssembly: (id, name) =>
+    get().commit((p) => ({ ...p, assemblies: (p.assemblies ?? []).map((a) => (a.id === id ? { ...a, name } : a)) })),
+  selectAssembly: (id, additive = false) => {
+    const ids = get().project.parts.filter((p) => p.group === id && !p.hidden).map((p) => p.id);
+    get().selectMany(ids, additive);
+    set({ openGroup: null });
+  },
+  saveSelectionToLibrary: (name) => {
+    const { selection, project, library } = get();
+    if (!selection.length) return;
+    const parts = selectedParts(project, selection);
+    const ids = new Set(selection);
+    const box = unionBoxes(parts.map(partWorldBox))!;
+    // Store at the origin, on the floor.
+    const moved = translateParts(parts, [-Math.round(box.min[0]), -Math.round(box.min[1]), -Math.round(box.min[2])]).map(
+      ({ group: _g, hidden: _h, ...x }) => x,
+    );
+    const used = new Set(parts.flatMap((p) => Object.values(p.exprs ?? {}).flatMap((e) => (e ? e.match(/[A-Za-z][A-Za-z0-9_]*/g) ?? [] : []))));
+    const params = (project.params ?? []).filter((x) => used.has(x.name));
+    const item: LibraryItem = {
+      id: newId("lib"),
+      name: name.trim() || "Saved parts",
+      savedAt: Date.now(),
+      parts: moved,
+      joints: project.joints.filter((j) => ids.has(j.a) && ids.has(j.b)),
+      ...(params.length ? { params } : {}),
+    };
+    const next = [item, ...library];
+    saveLibrary(next);
+    set({ library: next });
+  },
+  insertFromLibrary: (id) => {
+    const { library, project } = get();
+    const item = library.find((x) => x.id === id);
+    if (!item) return;
+    const spot = freeSpot(project);
+    const asm: Assembly = { id: newId("asm"), name: item.name };
+    const { parts, joints } = cloneParts(item.parts, item.joints, spot);
+    const grouped = parts.map((p) => ({ ...p, group: item.parts.length > 1 ? asm.id : undefined }));
+    get().commit((p) => {
+      const have = new Set((p.params ?? []).map((x) => x.name.toLowerCase()));
+      const params = [...(p.params ?? []), ...(item.params ?? []).filter((x) => !have.has(x.name.toLowerCase())).map((x) => ({ ...x, id: newId("param") }))];
+      return {
+        ...p,
+        parts: [...p.parts, ...grouped],
+        joints: [...p.joints, ...joints],
+        ...(item.parts.length > 1 ? { assemblies: [...(p.assemblies ?? []), asm] } : {}),
+        ...(params.length ? { params } : {}),
+      };
+    });
+    set({ selection: grouped.map((x) => x.id), selectedJoint: null, openGroup: null });
+  },
+  removeFromLibrary: (id) => {
+    const next = get().library.filter((x) => x.id !== id);
+    saveLibrary(next);
+    set({ library: next });
+  },
+
+  addParam: (name, value) => {
+    const n = name.trim();
+    if (!/^[A-Za-z][A-Za-z0-9_]*$/.test(n)) return "Names start with a letter and use only letters, numbers and _.";
+    if ((get().project.params ?? []).some((x) => x.name.toLowerCase() === n.toLowerCase())) return `There's already a "${n}".`;
+    get().commit((p) => ({ ...p, params: [...(p.params ?? []), { id: newId("param"), name: n, value: Math.round(value) }] }));
+    return null;
+  },
+  updateParam: (id, patch) => {
+    const { project } = get();
+    const cur = (project.params ?? []).find((x) => x.id === id);
+    if (!cur) return null;
+    if (patch.name !== undefined && patch.name !== cur.name) {
+      const n = patch.name.trim();
+      if (!/^[A-Za-z][A-Za-z0-9_]*$/.test(n)) return "Names start with a letter and use only letters, numbers and _.";
+      if ((project.params ?? []).some((x) => x.id !== id && x.name.toLowerCase() === n.toLowerCase())) return `There's already a "${n}".`;
+      get().commit((p) => renameParam(p, cur.name, n));
+      return null;
+    }
+    if (patch.expr !== undefined) {
+      if (patch.expr === null) {
+        get().commit((p) => ({ ...p, params: p.params!.map((x) => (x.id === id ? (({ expr: _e, ...rest }) => rest)(x) : x)) }));
+        return null;
+      }
+      const trial = (project.params ?? []).map((x) => (x.id === id ? { ...x, expr: patch.expr! } : x));
+      const { errors } = solveParams(trial);
+      if (errors.get(id)) return errors.get(id)!;
+      get().commit((p) => ({ ...p, params: trial }));
+      return null;
+    }
+    if (patch.value !== undefined)
+      get().commit((p) => ({ ...p, params: p.params!.map((x) => (x.id === id ? (({ expr: _e, ...rest }) => ({ ...rest, value: Math.round(patch.value!) }))(x) : x)) }));
+    return null;
+  },
+  removeParam: (id) => {
+    const { project } = get();
+    const cur = (project.params ?? []).find((x) => x.id === id);
+    if (!cur) return;
+    if (paramUsed(project, cur.name)) {
+      // Freeze every formula that used it at its current value.
+      get().commit((p) => {
+        const params = (p.params ?? []).filter((x) => x.id !== id);
+        const n = cur.name.toLowerCase();
+        const uses = (e?: string) => !!e && (e.match(/[A-Za-z][A-Za-z0-9_]*/g) ?? []).some((x) => x.toLowerCase() === n);
+        return {
+          ...p,
+          params: params.map((x) => (uses(x.expr) ? (({ expr: _e, ...rest }) => rest)(x) : x)),
+          parts: p.parts.map((x) => {
+            if (!x.exprs) return x;
+            const exprs = Object.fromEntries(Object.entries(x.exprs).filter(([, e]) => !uses(e)));
+            return Object.keys(exprs).length ? { ...x, exprs } : (({ exprs: _e, ...rest }) => rest)(x);
+          }),
+        };
+      });
+    } else get().commit((p) => ({ ...p, params: (p.params ?? []).filter((x) => x.id !== id) }));
+  },
+  setPartExpr: (id, field, expr) => {
+    const { project } = get();
+    const part = project.parts.find((p) => p.id === id);
+    if (!part) return null;
+    if (expr === null || !expr.trim()) {
+      if (!part.exprs?.[field]) return null;
+      const { [field]: _gone, ...rest } = part.exprs;
+      get().commit((p) => ({
+        ...p,
+        parts: p.parts.map((x) => (x.id === id ? (Object.keys(rest).length ? { ...x, exprs: rest } : (({ exprs: _e, ...r }) => r)(x)) : x)),
+      }));
+      return null;
+    }
+    let v: number;
+    try {
+      v = evaluateTicks(expr, project.params);
+    } catch (e) {
+      return (e as Error).message;
+    }
+    if ((field === "length" || field === "width") && v <= 0) return "That works out to zero or less.";
+    if (!hasNames(expr)) {
+      // Plain arithmetic: just a value, nothing to follow.
+      get().commit((p) => ({
+        ...p,
+        parts: p.parts.map((x) => {
+          if (x.id !== id) return x;
+          const moved = setPartField(x, field, v);
+          if (!moved.exprs?.[field]) return moved;
+          const { [field]: _gone, ...rest } = moved.exprs;
+          return Object.keys(rest).length ? { ...moved, exprs: rest } : (({ exprs: _e, ...r }) => r)(moved);
+        }),
+      }));
+      return null;
+    }
+    get().commit((p) => ({
+      ...p,
+      parts: p.parts.map((x) => (x.id === id ? { ...setPartField(x, field, v), exprs: { ...(x.exprs ?? {}), [field]: expr.trim() } } : x)),
+    }));
+    return null;
+  },
+
+  insertTemplate: (res) => {
+    const { project } = get();
+    const origin = project.parts.length ? freeSpot(project) : ([0, 0, 0] as Vec3);
+    const merged = mergeTemplate(project, res, origin);
+    get().commit(() => merged.project);
+    set({ selection: merged.ids, selectedJoint: null, selectedFeature: null, openGroup: null, dialog: null, isolated: null });
+    get().setView(get().view);
+  },
+  arraySelection: (axis, count, step) => {
+    const { selection, project } = get();
+    if (!selection.length || count < 2 || !step) return;
+    const parts = selectedParts(project, selection);
+    const all: Part[] = [];
+    const allJoints: Joint[] = [];
+    const allAsm: Assembly[] = [];
+    for (let i = 1; i < count; i++) {
+      const d: Vec3 = [0, 0, 0];
+      d[axis] = Math.round(step * i);
+      const c = cloneParts(parts, project.joints, d, project.assemblies);
+      all.push(...c.parts);
+      allJoints.push(...c.joints);
+      allAsm.push(...c.assemblies);
+    }
+    get().commit((p) => ({ ...p, parts: [...p.parts, ...all], joints: [...p.joints, ...allJoints], ...withAssemblies(p, allAsm) }));
+    set({ selection: [...selection, ...all.map((x) => x.id)] });
+  },
+  alignSelection: (axis, to) => {
+    const { selection, project } = get();
+    const parts = selectedParts(project, selection);
+    if (parts.length < 2) return;
+    const box = unionBoxes(parts.map(partWorldBox))!;
+    const units = groupUnits(parts);
+    const moved = units.flatMap((u) => {
+      const b = unionBoxes(u.map(partWorldBox))!;
+      const target = to === "min" ? box.min[axis] : to === "max" ? box.max[axis] : (box.min[axis] + box.max[axis]) / 2;
+      const cur = to === "min" ? b.min[axis] : to === "max" ? b.max[axis] : (b.min[axis] + b.max[axis]) / 2;
+      const d: Vec3 = [0, 0, 0];
+      d[axis] = Math.round(target - cur);
+      return translateParts(u, d);
+    });
+    get().commit((p) => replaceParts(p, moved));
+  },
+  distributeSelection: (axis) => {
+    const { selection, project } = get();
+    const units = groupUnits(selectedParts(project, selection));
+    if (units.length < 3) return;
+    const boxes = units.map((u) => ({ u, b: unionBoxes(u.map(partWorldBox))! })).sort((a, b) => a.b.min[axis] - b.b.min[axis]);
+    const first = boxes[0].b;
+    const last = boxes[boxes.length - 1].b;
+    const sizes = boxes.reduce((s, x) => s + (x.b.max[axis] - x.b.min[axis]), 0);
+    const gap = (last.max[axis] - first.min[axis] - sizes) / (boxes.length - 1);
+    let at = first.min[axis];
+    const moved: Part[] = [];
+    for (const x of boxes) {
+      const d: Vec3 = [0, 0, 0];
+      d[axis] = Math.round(at - x.b.min[axis]);
+      moved.push(...translateParts(x.u, d));
+      at += x.b.max[axis] - x.b.min[axis] + gap;
+    }
+    get().commit((p) => replaceParts(p, moved));
+  },
+
   newProject: () =>
     set({
       project: emptyProject(),
@@ -503,6 +880,9 @@ export const useStore = create<State>((set, get) => ({
       selectedJoint: null,
       selectedFeature: null,
       isolated: null,
+      openGroup: null,
+      section: null,
+      dialog: null,
     }),
   loadProject: (project, filePath) =>
     set({
@@ -515,6 +895,9 @@ export const useStore = create<State>((set, get) => ({
       selectedJoint: null,
       selectedFeature: null,
       isolated: null,
+      openGroup: null,
+      section: null,
+      dialog: null,
       viewNonce: get().viewNonce + 1,
     }),
   markSaved: (filePath) => set({ filePath, dirty: false }),
@@ -527,19 +910,84 @@ export const useStore = create<State>((set, get) => ({
   },
 }));
 
-/** Copies of parts (and the joints among them), moved by `delta` (world ticks). */
-function cloneParts(parts: Part[], joints: Joint[], delta: Vec3): { parts: Part[]; joints: Joint[] } {
+/**
+ * Copies of parts (and the joints among them), moved by `delta` (world ticks).
+ * Parts copied from an assembly land in a new assembly of their own.
+ */
+function cloneParts(
+  parts: Part[],
+  joints: Joint[],
+  delta: Vec3,
+  assemblies: Assembly[] = [],
+): { parts: Part[]; joints: Joint[]; assemblies: Assembly[] } {
   const idMap = new Map<string, string>();
+  const groupMap = new Map<string, Assembly>();
   const moved = translateParts(parts, delta);
   const copies = moved.map((x) => {
     const id = newId("part");
     idMap.set(x.id, id);
-    return { ...x, id, hidden: undefined };
+    let group: string | undefined;
+    if (x.group) {
+      let g = groupMap.get(x.group);
+      if (!g) {
+        const src = assemblies.find((a) => a.id === x.group);
+        g = { id: newId("asm"), name: src ? copyName(src.name) : "Assembly" };
+        groupMap.set(x.group, g);
+      }
+      group = g.id;
+    }
+    const { hidden: _h, group: _g, ...rest } = x;
+    return { ...rest, id, ...(group ? { group } : {}) };
   });
   const js = joints
     .filter((j) => idMap.has(j.a) && idMap.has(j.b))
     .map((j) => ({ ...j, id: newId("joint"), a: idMap.get(j.a)!, b: idMap.get(j.b)! }));
-  return { parts: copies, joints: js };
+  return { parts: copies, joints: js, assemblies: [...groupMap.values()] };
+}
+
+/** "Drawer" -> "Drawer 2" -> "Drawer 3". */
+function copyName(name: string): string {
+  const m = name.match(/^(.*?)\s+(\d+)$/);
+  return m ? `${m[1]} ${Number(m[2]) + 1}` : `${name} 2`;
+}
+
+const withAssemblies = (p: Project, add: Assembly[]) => (add.length ? { assemblies: [...(p.assemblies ?? []), ...add] } : {});
+
+/** Drop assemblies with fewer than two parts left. */
+function pruneAssemblies(p: Project): Project {
+  if (!p.assemblies?.length) return p;
+  const count = new Map<string, number>();
+  for (const x of p.parts) if (x.group) count.set(x.group, (count.get(x.group) ?? 0) + 1);
+  const keep = p.assemblies.filter((a) => (count.get(a.id) ?? 0) >= 2);
+  if (keep.length === p.assemblies.length) return p;
+  const ids = new Set(keep.map((a) => a.id));
+  const out: Project = {
+    ...p,
+    parts: p.parts.map((x) => (x.group && !ids.has(x.group) ? (({ group: _g, ...rest }) => rest)(x) : x)),
+  };
+  if (keep.length) out.assemblies = keep;
+  else delete out.assemblies;
+  return out;
+}
+
+/** Selected parts bundled so an assembly moves as one unit (for align and distribute). */
+function groupUnits(parts: Part[]): Part[][] {
+  const by = new Map<string, Part[]>();
+  const out: Part[][] = [];
+  for (const p of parts) {
+    if (!p.group) {
+      out.push([p]);
+      continue;
+    }
+    const list = by.get(p.group);
+    if (list) list.push(p);
+    else {
+      const l = [p];
+      by.set(p.group, l);
+      out.push(l);
+    }
+  }
+  return out;
 }
 
 /** Point a new feature at the face the person clicked, if that kind of cut can go there. */

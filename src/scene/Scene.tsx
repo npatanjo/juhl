@@ -12,8 +12,8 @@ import {
   RandomizedLight,
   TransformControls,
 } from "@react-three/drei";
-import { Canvas, useThree, type ThreeEvent } from "@react-three/fiber";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Canvas, useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import * as THREE from "three";
 import { getStock } from "../core/catalog";
 import { faceFromNormal, type Feature } from "../core/features";
@@ -21,8 +21,9 @@ import { qrot, qSame, type Quat } from "../core/frame";
 import { center, size, snapToFaces, unionBoxes, worldAxisOf, type Axis, type Box, type Vec3 } from "../core/geometry";
 import { partFeatures, screwPlacements } from "../core/joints";
 import { buildCutList } from "../core/plan";
-import { partBox, partFrame, partSize, partWorldBox, sizeLimits, type Part } from "../core/model";
-import { formatLength, inches, snap, toInches } from "../core/units";
+import { partBox, partFrame, partSize, partWorldBox, sizeLimits, type Part, type Project } from "../core/model";
+import { evaluateTicks } from "../core/params";
+import { formatLength, inches, parseLength, snap, toInches, type Ticks } from "../core/units";
 import { rotateParts, translateParts, useStore } from "../store";
 import { frameQuaternion, PartMesh } from "./PartMesh";
 
@@ -47,9 +48,9 @@ export function Scene() {
       onPointerMissed={(e) => {
         if (e.type === "click" && !e.shiftKey && !useStore.getState().measuring) select(null);
       }}
-      gl={{ preserveDrawingBuffer: true, antialias: true }}
+      gl={{ preserveDrawingBuffer: true, antialias: true, alpha: true }}
     >
-      <color attach="background" args={[renderMode ? "#f3efe9" : "#eef0f3"]} />
+      {renderMode && <color attach="background" args={["#f3efe9"]} />}
       <PerspectiveCamera makeDefault={view === "3d"} position={[60, 50, 80]} fov={40} near={0.5} far={5000} />
       <OrthographicCamera makeDefault={view !== "3d"} position={[0, 200, 0]} zoom={6} near={-5000} far={5000} />
       {renderMode ? <RenderLighting /> : <WorkLighting />}
@@ -59,8 +60,9 @@ export function Scene() {
       <PartLabels />
       <MeasureTool />
       <ViewController />
+      <SectionPlane />
       <ViewBridge />
-      <OrbitControls makeDefault enableRotate={view === "3d"} enableDamping={false} />
+      <OrbitControls makeDefault enableRotate={view === "3d"} enableDamping dampingFactor={0.14} rotateSpeed={0.8} zoomSpeed={0.9} />
       {!renderMode && (
         <GizmoHelper alignment="bottom-right" margin={[70, 70]}>
           <GizmoViewport labelColor="white" axisHeadScale={0.9} />
@@ -131,11 +133,11 @@ function Floor() {
         args={[600, 600]}
         cellSize={1}
         cellThickness={0.5}
-        cellColor="#c9ced6"
+        cellColor="#d3d8de"
         sectionSize={12}
         sectionThickness={1}
-        sectionColor="#9aa3b0"
-        fadeDistance={500}
+        sectionColor="#adb5c0"
+        fadeDistance={420}
         fadeStrength={1.5}
         infiniteGrid
         position={[0, -0.01, 0]}
@@ -148,11 +150,23 @@ function Floor() {
   );
 }
 
-/** Moves the camera when a view button is pressed, framing the whole design. */
+/** Moves the camera when a view button is pressed, framing the design, with a short eased glide. */
 function ViewController() {
   const view = useStore((s) => s.view);
   const nonce = useStore((s) => s.viewNonce);
   const { camera, controls, size: viewport } = useThree() as any;
+  const anim = useRef<{
+    camera: THREE.Camera;
+    p0: THREE.Vector3;
+    p1: THREE.Vector3;
+    t0v: THREE.Vector3;
+    t1v: THREE.Vector3;
+    z0: number;
+    z1: number;
+    start: number;
+  } | null>(null);
+  const lastCamera = useRef<THREE.Camera | null>(null);
+
   useEffect(() => {
     const st = useStore.getState();
     const sel = st.selection.length ? st.project.parts.filter((p) => st.selection.includes(p.id)) : [];
@@ -170,25 +184,105 @@ function ViewController() {
           : view === "side"
             ? new THREE.Vector3(1, 0, 0)
             : new THREE.Vector3(0.75, 0.6, 1).normalize();
+    let pos: THREE.Vector3;
+    let zoom = (camera as THREE.OrthographicCamera).zoom ?? 1;
     if (camera instanceof THREE.PerspectiveCamera) {
-      const dist = (radius / Math.sin(THREE.MathUtils.degToRad(camera.fov / 2))) * 1.15;
-      camera.position.copy(target.clone().add(dir.multiplyScalar(dist)));
-    } else if (camera instanceof THREE.OrthographicCamera) {
-      camera.position.copy(target.clone().add(dir.multiplyScalar(1000)));
+      const dist = (radius / Math.sin(THREE.MathUtils.degToRad(camera.fov / 2))) * 1.3;
+      pos = target.clone().add(dir.multiplyScalar(dist));
+    } else {
+      pos = target.clone().add(dir.multiplyScalar(1000));
       const [w, h] =
         view === "top" ? [s[0], s[2]] : view === "front" ? [s[0], s[1]] : view === "side" ? [s[2], s[1]] : [s[0], s[1]];
-      camera.zoom = Math.min(viewport.width / Math.max(w, 12), viewport.height / Math.max(h, 12)) * 0.75;
+      zoom = Math.min(viewport.width / Math.max(w, 12), viewport.height / Math.max(h, 12)) * 0.68;
     }
-    camera.up.set(0, 1, 0);
-    camera.lookAt(target);
-    camera.updateProjectionMatrix();
-    if (controls) {
-      controls.target.copy(target);
-      controls.update();
+    const sameCamera = lastCamera.current === camera;
+    lastCamera.current = camera;
+    const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    if (!sameCamera || reduced || !controls) {
+      // A different camera (3D <-> flat views) jumps straight there.
+      anim.current = null;
+      camera.position.copy(pos);
+      if (camera instanceof THREE.OrthographicCamera) camera.zoom = zoom;
+      camera.up.set(0, 1, 0);
+      camera.lookAt(target);
+      camera.updateProjectionMatrix();
+      if (controls) {
+        controls.target.copy(target);
+        controls.update();
+      }
+      return;
     }
+    anim.current = {
+      camera,
+      p0: camera.position.clone(),
+      p1: pos,
+      t0v: controls.target.clone(),
+      t1v: target,
+      z0: (camera as THREE.OrthographicCamera).zoom ?? 1,
+      z1: zoom,
+      start: performance.now(),
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [view, nonce, camera, controls]);
+
+  // Grabbing the view stops the glide.
+  useEffect(() => {
+    if (!controls) return;
+    const stop = () => (anim.current = null);
+    controls.addEventListener("start", stop);
+    return () => controls.removeEventListener("start", stop);
+  }, [controls]);
+
+  useFrame(() => {
+    const a = anim.current;
+    if (!a || a.camera !== camera || !controls) return;
+    const t = Math.min(1, (performance.now() - a.start) / 420);
+    const k = 1 - Math.pow(1 - t, 3);
+    camera.position.lerpVectors(a.p0, a.p1, k);
+    controls.target.lerpVectors(a.t0v, a.t1v, k);
+    if (camera instanceof THREE.OrthographicCamera) camera.zoom = a.z0 + (a.z1 - a.z0) * k;
+    camera.up.set(0, 1, 0);
+    camera.lookAt(controls.target);
+    camera.updateProjectionMatrix();
+    controls.update();
+    if (t >= 1) anim.current = null;
+  });
   return null;
+}
+
+/** Section view: clip everything past a plane, and show the plane faintly. */
+function SectionPlane() {
+  const section = useStore((s) => s.section);
+  const parts = useStore((s) => s.project.parts);
+  const gl = useThree((s) => s.gl);
+  useEffect(() => {
+    if (!section) {
+      gl.clippingPlanes = [];
+      return;
+    }
+    const n = new THREE.Vector3();
+    n.setComponent(section.axis, section.flip ? 1 : -1);
+    const at = toInches(section.at);
+    gl.clippingPlanes = [new THREE.Plane(n, section.flip ? -at : at)];
+    return () => {
+      gl.clippingPlanes = [];
+    };
+  }, [section, gl]);
+  const box = useMemo(() => unionBoxes(parts.filter((p) => !p.hidden).map(partWorldBox)), [parts]);
+  if (!section || !box) return null;
+  const s = size(box).map(toInches);
+  const c = center(box).map(toInches) as Vec3;
+  const pad = 2;
+  const dims: [number, number, number] = [s[0] + pad * 2, s[1] + pad * 2, s[2] + pad * 2];
+  dims[section.axis] = 0.01;
+  const pos = [...c] as Vec3;
+  pos[section.axis] = toInches(section.at) + (section.flip ? 0.02 : -0.02);
+  return (
+    <mesh position={pos} renderOrder={3}>
+      <boxGeometry args={dims} />
+      <meshBasicMaterial color="#e0772e" transparent opacity={0.07} depthWrite={false} side={THREE.DoubleSide} />
+    </mesh>
+  );
 }
 
 function Parts() {
@@ -213,6 +307,13 @@ function Parts() {
     const st = useStore.getState();
     if (st.measuring) return;
     const additive = e.shiftKey || e.metaKey || e.ctrlKey;
+    // Double-click a part in a closed assembly: open the assembly and pick that part.
+    const part = st.project.parts.find((p) => p.id === id);
+    if (e.nativeEvent.detail >= 2 && part?.group && st.openGroup !== part.group && !additive) {
+      st.selectMany([id]);
+      st.setViewOption({ openGroup: part.group, pickedFace: null });
+      return;
+    }
     // Clicking the part that's already selected picks the face that was clicked (for adding cuts).
     if (!additive && st.selection.length === 1 && st.selection[0] === id && e.face) {
       const n = e.face.normal;
@@ -443,8 +544,42 @@ function ResizeHandle(props: { part: Part; axis: Axis; atMax: boolean; localAxis
   const { part, axis, atMax, localAxis, position, maxExtent } = props;
   const { camera, controls, raycaster } = useThree() as any;
   const [hover, setHover] = useState(false);
-  const drag = useRef<{ box: Box; others: Box[] } | null>(null);
+  const drag = useRef<{ box: Box; others: Box[]; moved: boolean; x: number; y: number } | null>(null);
   const [label, setLabel] = useState<string | null>(null);
+  /** Typing a size: open after a click on the handle, or when a digit is typed mid-drag. */
+  const [typing, setTyping] = useState<string | null>(null);
+  const extentNow = localAxis === 0 ? part.length : part.width;
+
+  /** Set the size along this handle, keeping the opposite face where it is. */
+  const resizeTo = (extent: Ticks, live: boolean) => {
+    const box = drag.current?.box ?? partBox(part);
+    const fixed = atMax ? box.min[axis] : box.max[axis];
+    const e = Math.max(inches(1 / 4), Math.min(maxExtent, extent));
+    const pos = [...box.min] as Vec3;
+    if (!atMax) pos[axis] = fixed - e;
+    const patch = localAxis === 0 ? { length: e } : { width: e };
+    const fn = (p: Project) => ({ ...p, parts: p.parts.map((x) => (x.id === part.id ? { ...x, ...patch, pos } : x)) });
+    if (live) useStore.getState().dragUpdate(fn);
+    else useStore.getState().commit(fn);
+    return e;
+  };
+
+  // While dragging, typing a number switches to typing the size.
+  useEffect(() => {
+    if (!label) return;
+    const key = (ev: KeyboardEvent) => {
+      if (!/^[0-9.]$/.test(ev.key) || !drag.current) return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      drag.current = null;
+      setLabel(null);
+      if (controls) controls.enabled = true;
+      useStore.getState().endDrag();
+      setTyping(ev.key);
+    };
+    window.addEventListener("keydown", key, true);
+    return () => window.removeEventListener("keydown", key, true);
+  }, [label, controls]);
 
   const axisDir = useMemo(() => {
     const v = new THREE.Vector3();
@@ -479,7 +614,11 @@ function ResizeHandle(props: { part: Part; axis: Axis; atMax: boolean; localAxis
     drag.current = {
       box: partBox(part),
       others: st.project.parts.filter((p) => p.id !== part.id && !p.hidden && qSame(partFrame(p), f, 1e-9)).map(partBox),
+      moved: false,
+      x: e.nativeEvent.clientX,
+      y: e.nativeEvent.clientY,
     };
+    setTyping(null);
     st.beginDrag();
   };
   const onMove = (e: ThreeEvent<PointerEvent>) => {
@@ -498,22 +637,22 @@ function ResizeHandle(props: { part: Part; axis: Axis; atMax: boolean; localAxis
           face = f;
         }
     const fixed = atMax ? box.min[axis] : box.max[axis];
-    let extent = atMax ? face - fixed : fixed - face;
-    extent = Math.max(inches(1 / 4), Math.min(maxExtent, extent));
-    const pos = [...box.min] as Vec3;
-    if (!atMax) pos[axis] = fixed - extent;
-    const patch = localAxis === 0 ? { length: extent } : { width: extent };
-    setLabel(formatLength(extent));
-    st.dragUpdate((p) => ({ ...p, parts: p.parts.map((x) => (x.id === part.id ? { ...x, ...patch, pos } : x)) }));
+    const extent = atMax ? face - fixed : fixed - face;
+    if (!drag.current.moved && Math.hypot(e.nativeEvent.clientX - drag.current.x, e.nativeEvent.clientY - drag.current.y) < 4) return;
+    drag.current.moved = true;
+    setLabel(formatLength(resizeTo(extent, true)));
   };
   const onUp = (e: ThreeEvent<PointerEvent>) => {
     if (!drag.current) return;
     e.stopPropagation();
     (e.target as any).releasePointerCapture?.(e.pointerId);
+    const clicked = !drag.current.moved;
     drag.current = null;
     setLabel(null);
     if (controls) controls.enabled = true;
     useStore.getState().endDrag();
+    // A click without dragging: type the size instead.
+    if (clicked) setTyping("");
   };
 
   const rot = useMemo(
@@ -549,10 +688,81 @@ function ResizeHandle(props: { part: Part; axis: Axis; atMax: boolean; localAxis
       </mesh>
       {label && (
         <Html center style={{ pointerEvents: "none" }} position={[0, 3, 0]}>
-          <div className="snap-hint">{label}</div>
+          <div className="snap-hint">
+            {label} <span className="hint-sub">type to enter</span>
+          </div>
+        </Html>
+      )}
+      {typing !== null && (
+        <Html center position={[0, 3.4, 0]} zIndexRange={[30, 20]}>
+          <TypedSize
+            label={localAxis === 0 ? "Length" : "Width"}
+            value={extentNow}
+            initial={typing}
+            max={maxExtent}
+            onDone={(v) => {
+              setTyping(null);
+              if (v !== null && v !== extentNow) resizeTo(v, false);
+            }}
+          />
         </Html>
       )}
     </group>
+  );
+}
+
+/** The little box for typing a size at a handle (push and pull by numbers). */
+function TypedSize({ label, value, initial, max, onDone }: { label: string; value: Ticks; initial: string; max: Ticks; onDone: (v: Ticks | null) => void }) {
+  const [text, setText] = useState(initial || formatLength(value));
+  const [bad, setBad] = useState(false);
+  const ref = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.focus();
+    if (!initial) el.select();
+    else el.setSelectionRange(el.value.length, el.value.length);
+  }, [initial]);
+  const apply = () => {
+    let v = parseLength(text);
+    if (v === null) {
+      try {
+        v = evaluateTicks(text.replace(/^=\s*/, ""), useStore.getState().project.params);
+      } catch {
+        v = null;
+      }
+    }
+    if (v === null || v < inches(1 / 4) || v > max) {
+      setBad(true);
+      return false;
+    }
+    onDone(v);
+    return true;
+  };
+  return (
+    <div className="drag-input" onPointerDown={(e) => e.stopPropagation()}>
+      {label}
+      <input
+        ref={ref}
+        className={bad ? "bad" : ""}
+        value={text}
+        aria-label={label}
+        spellCheck={false}
+        title={bad ? `Enter a length up to ${formatLength(max)}` : "Enter to apply, Esc to cancel"}
+        onChange={(e) => {
+          setText(e.target.value);
+          setBad(false);
+        }}
+        onKeyDown={(e) => {
+          e.stopPropagation();
+          if (e.key === "Enter") apply();
+          if (e.key === "Escape") onDone(null);
+        }}
+        onBlur={() => {
+          if (!apply()) onDone(null);
+        }}
+      />
+    </div>
   );
 }
 
@@ -591,16 +801,33 @@ function PartLabels() {
 
 function DimensionLabel({ part }: { part: Part }) {
   const dragging = useStore((s) => s.dragging);
+  const selection = useStore((s) => s.selection);
+  const parts = useStore((s) => s.project.parts);
+  const assemblies = useStore((s) => s.project.assemblies);
   const stock = getStock(part.stockId);
-  const box = partWorldBox(part);
+  if (dragging) return null;
+  const many = selection.length > 1 ? parts.filter((p) => selection.includes(p.id)) : null;
+  const box = many ? unionBoxes(many.map(partWorldBox))! : partWorldBox(part);
   const c = center(box).map(toInches);
   const top = toInches(box.max[1]);
-  if (dragging) return null;
+  let text: ReactNode;
+  if (many) {
+    const sz = size(box).map((x) => formatLength(Math.round(x)));
+    const g = many[0].group && many.every((p) => p.group === many[0].group) ? assemblies?.find((a) => a.id === many[0].group) : undefined;
+    text = (
+      <>
+        <b>{g ? g.name : `${many.length} parts`}</b> · {sz[0]} W × {sz[1]} H × {sz[2]} D
+      </>
+    );
+  } else
+    text = (
+      <>
+        <b>{part.name}</b> · {formatLength(part.length)} × {formatLength(part.width)} × {formatLength(stock.thickness)}
+      </>
+    );
   return (
     <Html position={[c[0], top + 2, c[2]]} center style={{ pointerEvents: "none" }} zIndexRange={[10, 0]}>
-      <div className="dim-label">
-        <b>{part.name}</b> · {formatLength(part.length)} × {formatLength(part.width)} × {formatLength(stock.thickness)}
-      </div>
+      <div className="dim-label">{text}</div>
     </Html>
   );
 }
@@ -612,6 +839,8 @@ function Screws() {
   const selectJoint = useStore((s) => s.selectJoint);
   const isolated = useStore((s) => s.isolated);
   const renderMode = useStore((s) => s.renderMode);
+  const xray = useStore((s) => s.xray);
+  const selection = useStore((s) => s.selection);
   const byId = useMemo(() => new Map(parts.map((p) => [p.id, p])), [parts]);
   const up = new THREE.Vector3(0, 1, 0);
   if (renderMode) return null;
@@ -623,6 +852,9 @@ function Screws() {
         const b = byId.get(j.b);
         if (!a || !b || !shown(a) || !shown(b)) return null;
         const selected = selectedJoint === j.id;
+        // Screws show through the wood only when you're looking at them: the joint or one of its parts is
+        // selected, or X-ray is on. Otherwise only the heads show, like the real thing.
+        const through = selected || xray || (selection.length === 1 && (selection[0] === a.id || selection[0] === b.id));
         return screwPlacements(j, a, b).map((s, i) => {
           const len = toInches(s.length);
           const r = toInches(s.diameter) / 2;
@@ -630,7 +862,7 @@ function Screws() {
           const head = new THREE.Vector3(...s.head.map(toInches));
           const mid = head.clone().add(dir.clone().multiplyScalar(len / 2));
           const q = new THREE.Quaternion().setFromUnitVectors(up, dir);
-          const color = selected ? "#ff7a00" : s.dowel ? "#d9b98a" : s.pocket ? "#6b5a2a" : "#8a8f98";
+          const color = selected ? "#e0772e" : s.dowel ? "#d9b98a" : s.pocket ? "#6b5a2a" : "#8a8f98";
           return (
             <group key={`${j.id}-${i}`} position={mid} quaternion={q}>
               <mesh
@@ -640,12 +872,12 @@ function Screws() {
                 }}
               >
                 <cylinderGeometry args={[s.dowel ? r : r * 0.4, r, len, 10]} />
-                <meshStandardMaterial color={color} metalness={s.dowel ? 0 : 0.7} roughness={s.dowel ? 0.8 : 0.35} depthTest={false} transparent opacity={0.95} />
+                <meshStandardMaterial color={color} metalness={s.dowel ? 0 : 0.7} roughness={s.dowel ? 0.8 : 0.35} depthTest={!through} transparent opacity={0.95} />
               </mesh>
               {!s.dowel && (
                 <mesh position={[0, -len / 2, 0]}>
                   <cylinderGeometry args={[r * 2.2, r * 2.2, 0.06, 16]} />
-                  <meshStandardMaterial color={selected ? "#ff7a00" : "#6d727a"} metalness={0.7} roughness={0.35} depthTest={false} transparent />
+                  <meshStandardMaterial color={selected ? "#e0772e" : "#6d727a"} metalness={0.7} roughness={0.35} depthTest={!through} transparent />
                 </mesh>
               )}
             </group>

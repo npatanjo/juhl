@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from "react";
-import { SNAP_STEPS } from "../core/units";
 import { EXAMPLES } from "../examples";
 import {
   clearAutosave,
@@ -12,21 +11,21 @@ import {
 } from "../io/files";
 import { Scene, viewRef } from "../scene/Scene";
 import { useStore, type ViewName } from "../store";
-import { Catalog } from "./Catalog";
+import { Dialogs } from "./Dialogs";
+import { BrandMark, FileMenu } from "./FileMenu";
+import { Icon } from "./icons";
+import { LeftPanel } from "./LeftPanel";
+import { SmartBar } from "./SmartBar";
+import { ViewBar } from "./ViewBar";
 import { Inspector } from "./Inspector";
 import { Marquee } from "./Marquee";
 import { PlanView } from "./PlanView";
 import { ShortcutHelp } from "./ShortcutHelp";
 import { ToolsView } from "./ToolsView";
 
-const VIEWS: { id: ViewName; label: string; key: string }[] = [
-  { id: "3d", label: "3D", key: "1" },
-  { id: "top", label: "Top", key: "2" },
-  { id: "front", label: "Front", key: "3" },
-  { id: "side", label: "Side", key: "4" },
-];
+const VIEW_KEYS: Record<string, ViewName> = { "1": "3d", "2": "top", "3": "front", "4": "side" };
 
-function confirmDiscard(): boolean {
+export function confirmDiscard(): boolean {
   return !useStore.getState().dirty || window.confirm("You have unsaved changes. Discard them?");
 }
 
@@ -35,16 +34,11 @@ export function App() {
   const setScreen = useStore((s) => s.setScreen);
   const project = useStore((s) => s.project);
   const dirty = useStore((s) => s.dirty);
-  const view = useStore((s) => s.view);
-  const setView = useStore((s) => s.setView);
   const canUndo = useStore((s) => s.past.length > 0);
   const canRedo = useStore((s) => s.future.length > 0);
-  const gizmo = useStore((s) => s.gizmo);
-  const xray = useStore((s) => s.xray);
-  const showLabels = useStore((s) => s.showLabels);
   const measuring = useStore((s) => s.measuring);
   const renderMode = useStore((s) => s.renderMode);
-  const isolated = useStore((s) => s.isolated);
+  const openGroup = useStore((s) => s.openGroup);
   const setOpt = useStore((s) => s.setViewOption);
   const [error, setError] = useState<string | null>(null);
   const [restore, setRestore] = useState(() => {
@@ -133,15 +127,24 @@ export function App() {
         e.preventDefault();
         st.setScreen("plan");
         setTimeout(() => window.print(), 100);
+      } else if (mod && k === "g") {
+        e.preventDefault();
+        if (e.shiftKey) st.ungroupSelection();
+        else st.makeAssembly();
       } else if (mod) return;
       else if (st.screen !== "design") return;
       else if (k === "delete" || k === "backspace") {
         e.preventDefault();
         st.deleteSelection();
       } else if (k === "escape") {
-        if (st.measuring) st.setViewOption({ measuring: false });
+        if (st.dialog) st.setViewOption({ dialog: null });
+        else if (st.measuring) st.setViewOption({ measuring: false });
         else if (st.renderMode) st.setViewOption({ renderMode: false });
-        else st.select(null);
+        else if (st.openGroup) {
+          const g = st.openGroup;
+          st.select(null);
+          st.selectAssembly(g);
+        } else st.select(null);
       } else if (k === "r") st.rotateSelection(e.shiftKey ? 0 : 1);
       else if (k === "t") st.rotateSelection(2);
       else if (k === "q") st.setViewOption({ gizmo: st.gizmo === "rotate" ? "move" : "rotate" });
@@ -168,8 +171,8 @@ export function App() {
         if (k === "pagedown") d[1] = -step;
         st.moveSelectionBy(d);
       } else {
-        const v = VIEWS.find((x) => x.key === k);
-        if (v) st.setView(v.id);
+        const v = VIEW_KEYS[k];
+        if (v) st.setView(v);
       }
     };
     window.addEventListener("keydown", onKey);
@@ -183,100 +186,58 @@ export function App() {
 
   return (
     <div className="app">
-      <header className="toolbar">
-        <div className="brand">Furnature</div>
-        <div className="group">
-          <button onClick={doNew} title="New project">New</button>
-          <button onClick={doOpen} title="Open a .furn file (Ctrl/⌘+O)">Open</button>
-          <button onClick={() => doSave(false)} title="Save (Ctrl/⌘+S)">Save</button>
-          <button onClick={() => doSave(true)} title="Save as (Shift+Ctrl/⌘+S)">Save as</button>
-          <select
-            value=""
-            aria-label="Open an example"
-            onChange={(e) => {
-              const ex = EXAMPLES.find((x) => x.name === e.target.value);
-              if (ex && confirmDiscard()) useStore.getState().loadProject(ex.make(), null);
-            }}
-          >
-            <option value="">Examples…</option>
-            {EXAMPLES.map((x) => (
-              <option key={x.name}>{x.name}</option>
-            ))}
-          </select>
+      <header className="topbar">
+        <div className="left">
+          <div className="brand">
+            <BrandMark />
+            Furnature
+          </div>
+          <FileMenu onNew={doNew} onOpen={doOpen} onSave={() => doSave(false)} onSaveAs={() => doSave(true)} onImage={doImage} />
+          <input
+            className="project-name"
+            value={project.name}
+            aria-label="Project name"
+            onChange={(e) => useStore.getState().renameProject(e.target.value)}
+          />
+          {dirty && <span className="dirty-dot" title="Unsaved changes" />}
         </div>
-        <div className="group">
-          <button onClick={() => useStore.getState().undo()} disabled={!canUndo} title="Undo (Ctrl/⌘+Z)">Undo</button>
-          <button onClick={() => useStore.getState().redo()} disabled={!canRedo} title="Redo (Shift+Ctrl/⌘+Z)">Redo</button>
-        </div>
-        <input
-          className="project-name"
-          value={project.name}
-          aria-label="Project name"
-          onChange={(e) => useStore.getState().renameProject(e.target.value)}
-        />
-        {dirty && <span className="dirty" title="Unsaved changes">●</span>}
-        <div className="spacer" />
-        <nav className="group segmented tabs">
-          <button className={screen === "design" ? "active" : ""} onClick={() => setScreen("design")}>Design</button>
-          <button className={screen === "plan" ? "active" : ""} onClick={() => setScreen("plan")}>Cut list &amp; plan</button>
-          <button className={screen === "tools" ? "active" : ""} onClick={() => setScreen("tools")}>My tools</button>
+        <nav className="tabs">
+          <button className={screen === "design" ? "active" : ""} onClick={() => setScreen("design")}>
+            <Icon name="cube" size={16} /> Design
+          </button>
+          <button className={screen === "plan" ? "active" : ""} onClick={() => setScreen("plan")}>
+            <Icon name="plan" size={16} /> Plan
+          </button>
+          <button className={screen === "tools" ? "active" : ""} onClick={() => setScreen("tools")}>
+            <Icon name="wrench" size={16} /> My tools
+          </button>
         </nav>
-      </header>
-      {screen === "design" && (
-        <div className="subbar">
-          <div className="group segmented">
-            <button className={gizmo === "move" ? "active" : ""} onClick={() => setOpt({ gizmo: "move" })} title="Move and resize (G)">
-              ✥ Move
-            </button>
-            <button className={gizmo === "rotate" ? "active" : ""} onClick={() => setOpt({ gizmo: "rotate" })} title="Rotate to any angle (Q)">
-              ⟳ Rotate
-            </button>
-          </div>
-          <button className={measuring ? "active" : ""} onClick={() => setOpt({ measuring: !measuring })} title="Tape measure: click two points (M)">
-            📏 Measure
+        <div className="right">
+          <button className="icon-btn" onClick={() => useStore.getState().undo()} disabled={!canUndo} title="Undo (Ctrl/⌘+Z)">
+            <Icon name="undo" />
           </button>
-          <button className={xray ? "active" : ""} onClick={() => setOpt({ xray: !xray })} title="See through parts (X)">
-            X-ray
+          <button className="icon-btn" onClick={() => useStore.getState().redo()} disabled={!canRedo} title="Redo (Shift+Ctrl/⌘+Z)">
+            <Icon name="redo" />
           </button>
-          <button className={showLabels ? "active" : ""} onClick={() => setOpt({ showLabels: !showLabels })} title="Show cut list letters on parts (L)">
-            Labels
-          </button>
-          {isolated && (
-            <button className="active" onClick={() => useStore.getState().isolateSelection()} title="Show everything again (I)">
-              Showing {isolated.length} isolated · show all
-            </button>
-          )}
-          <div className="sep" />
-          <div className="group segmented">
-            {VIEWS.map((v) => (
-              <button key={v.id} className={view === v.id ? "active" : ""} onClick={() => setView(v.id)} title={`${v.label} view (${v.key})`}>
-                {v.label}
+          {screen === "design" && (
+            <>
+              <div className="tsep" />
+              <button
+                className={`icon-btn${renderMode ? " active" : ""}`}
+                onClick={() => setOpt({ renderMode: !renderMode, measuring: false })}
+                title="Render: studio lighting and soft shadows"
+              >
+                <Icon name="render" />
               </button>
-            ))}
-          </div>
-          <label className="snap">
-            Snap
-            <select
-              value={project.settings.snap}
-              onChange={(e) => useStore.getState().commit((p) => ({ ...p, settings: { ...p.settings, snap: Number(e.target.value) } }))}
-            >
-              {SNAP_STEPS.map((s) => (
-                <option key={s.ticks} value={s.ticks}>
-                  {s.label}
-                </option>
-              ))}
-            </select>
-          </label>
-          <div className="spacer" />
-          <button className={renderMode ? "active" : ""} onClick={() => setOpt({ renderMode: !renderMode, measuring: false })} title="Realistic render with soft shadows">
-            ✨ Render
-          </button>
-          {renderMode && <button onClick={doImage}>Save picture</button>}
-          <button onClick={() => setShowKeys(true)} title="Keyboard shortcuts (?)">?</button>
+              <button className="icon-btn" onClick={() => setShowKeys(true)} title="Keyboard shortcuts (?)">
+                <Icon name="help" />
+              </button>
+            </>
+          )}
         </div>
-      )}
+      </header>
       {restore && (
-        <div className="restore-bar" role="alert">
+        <div className="banner restore-bar" role="alert">
           Furnature kept a copy of “{restore.project.name}” with changes that weren't saved (
           {new Date(restore.savedAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}).
           <button
@@ -301,30 +262,55 @@ export function App() {
         </div>
       )}
       {error && (
-        <div className="error-bar" role="alert">
+        <div className="banner error-bar" role="alert">
           {error} <button onClick={() => setError(null)}>Dismiss</button>
         </div>
       )}
       <main className={`screen-${screen}`}>
-        <div className="design" hidden={screen !== "design"}>
-          <Catalog />
+        <div className="stage" hidden={screen !== "design"}>
           <div className={`viewport${measuring ? " measuring" : ""}`}>
             <Scene />
             <Marquee />
-            {project.parts.length === 0 && (
-              <div className="empty-hint">
-                <p>Add a board or sheet from the list on the left, or open an example from the toolbar.</p>
-              </div>
-            )}
-            {measuring && <div className="mode-hint">Tape measure: click two points on parts. Esc to stop.</div>}
-            {!renderMode && (
-              <div className="help">
-                Drag arrows to move · cones to resize · Q rotate · Shift+drag to box-select · click a selected part's face to
-                cut there · ? for all keys
-              </div>
-            )}
           </div>
+          {!renderMode && <LeftPanel />}
+          {!renderMode && <ViewBar />}
           {!renderMode && <Inspector />}
+          {!renderMode && <SmartBar />}
+          {renderMode && (
+            <div className="float smartbar">
+              <span className="sb-tip">Render view. Drag to orbit.</span>
+              <button className="sb" onClick={doImage}>
+                <Icon name="file" />
+                Save picture
+              </button>
+              <button className="sb" onClick={() => setOpt({ renderMode: false })}>
+                <Icon name="close" />
+                Done
+              </button>
+            </div>
+          )}
+          {project.parts.length === 0 && !renderMode && (
+            <div className="empty-hint">
+              <div className="empty-card">
+                <BrandMark size={34} />
+                <h2>Start a design</h2>
+                <p>Add a board from the panel on the left, build a cabinet or table from a template, or open an example.</p>
+                <div className="btn-row">
+                  <button className="primary" onClick={() => setOpt({ dialog: { kind: "wizard" } })}>
+                    Start from a template
+                  </button>
+                  <button onClick={() => useStore.getState().loadProject(EXAMPLES[2].make(), null)}>Open the oak table</button>
+                </div>
+              </div>
+            </div>
+          )}
+          {measuring && <div className="mode-hint">Tape measure: click two points. Esc to stop.</div>}
+          {openGroup && !measuring && (
+            <div className="mode-hint">
+              Editing “{project.assemblies?.find((a) => a.id === openGroup)?.name}”. Click outside or press Esc to close it.
+            </div>
+          )}
+          <Dialogs />
         </div>
         {screen === "plan" && <PlanView />}
         {screen === "tools" && <ToolsView />}

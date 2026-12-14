@@ -10,6 +10,7 @@ import { featuresKey } from "../core/features";
 import { onShapesReady, partMeshData, removedMeshData, type MeshData } from "../core/shape";
 import { getSpecies } from "../core/species";
 import { toInches } from "../core/units";
+import { useStore } from "../store";
 import { END_TEX_INCHES, FACE_TEX_INCHES, hashString, woodTexture } from "./woodTextures";
 
 /** True once the CSG engine has loaded (cut parts are boxes until then). */
@@ -164,17 +165,20 @@ export const PartMesh = forwardRef<THREE.Group, Props>(function PartMesh(
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hKey, ready, L, T, W]);
 
+  const sectioned = useStore((s) => !!s.section);
   const materials = useMemo(() => {
     const mk = (map: THREE.Texture) => {
       const mat = new THREE.MeshStandardMaterial({
         map,
+        // With a section cut open, show the inside faces instead of a hollow shell.
+        side: sectioned ? THREE.DoubleSide : THREE.FrontSide,
         roughness: finish?.roughness ?? 0.78,
         metalness: 0,
         transparent: !!xray,
         opacity: xray ? 0.3 : 1,
         depthWrite: !xray,
-        emissive: new THREE.Color(selected && !render ? "#ff8a00" : "#000000"),
-        emissiveIntensity: selected && !render ? 0.12 : 0,
+        emissive: new THREE.Color(selected && !render ? "#e0772e" : "#000000"),
+        emissiveIntensity: selected && !render ? 0.14 : 0,
       });
       if (finish?.tint) mat.color = new THREE.Color(finish.tint);
       if (finish?.paint) {
@@ -187,7 +191,7 @@ export const PartMesh = forwardRef<THREE.Group, Props>(function PartMesh(
     const end = mk(woodTexture(species.id, plyEdges ? "ply" : "end"));
     const edge = plyEdges ? mk(woodTexture(species.id, "ply")) : faceMat;
     return [end, end, faceMat, faceMat, edge, edge];
-  }, [species.id, plyEdges, selected, xray, render, finish]);
+  }, [species.id, plyEdges, selected, xray, render, finish, sectioned]);
   useEffect(() => () => materials.forEach((m) => m.dispose()), [materials]);
 
   const frameQ = useMemo(() => frameQuaternion(part), [part.frame]);
@@ -206,7 +210,7 @@ export const PartMesh = forwardRef<THREE.Group, Props>(function PartMesh(
           onClick={onSelect}
           userData={{ partId: part.id }}
         >
-          {!render && <Edges threshold={20} color={selected ? "#ff7a00" : xray ? "#6d5236" : "#5a3d22"} lineWidth={selected ? 2 : 1} />}
+          {!render && <Edges threshold={20} color={selected ? "#e0772e" : xray ? "#6d5236" : "#4b3725"} lineWidth={selected ? 2 : 1} />}
           {removed && (
             <mesh geometry={removed} renderOrder={5}>
               <meshBasicMaterial color="#ff7a00" transparent opacity={0.45} depthTest={false} depthWrite={false} />

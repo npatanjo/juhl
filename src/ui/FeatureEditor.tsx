@@ -15,7 +15,7 @@ import {
   type Feature,
 } from "../core/features";
 import { localSize, type Part } from "../core/model";
-import { inches, type Ticks } from "../core/units";
+import { formatLength, inches, type Ticks } from "../core/units";
 import { useStore } from "../store";
 import { LengthInput } from "./LengthInput";
 
@@ -102,6 +102,7 @@ function FeatureFields({ part, feature: f, dims }: { part: Part; feature: Featur
   const update = useStore((s) => s.updateFeature);
   const remove = useStore((s) => s.removeFeature);
   const set = (patch: Partial<Feature>) => update(part.id, f.id, patch);
+  const setOpt = useStore((s) => s.setViewOption);
   const [L, T] = dims;
   return (
     <div className="feature-fields">
@@ -236,6 +237,79 @@ function FeatureFields({ part, feature: f, dims }: { part: Part; feature: Featur
         </>
       )}
       {f.type === "edge-profile" && <EdgePicker f={f} set={set} />}
+      {f.type === "hole-row" && (
+        <>
+          <SideSelect label="Drill into" value={f.face} options={["face1", "face2", "edge1", "edge2", "end1", "end2"]} part={part} onChange={(face) => {
+            const fr = faceFrame(face, dims);
+            set({ face, u: Math.min(f.u, fr.su), v: Math.min(f.v, fr.sv), depth: Math.min(f.depth, fr.maxDepth) });
+          }} />
+          <div className="field-row">
+            <Len label={`First from ${faceFrame(f.face, dims).uFrom}`} value={f.u} min={0} onChange={(u) => set({ u })} />
+            <Len label={`First from ${faceFrame(f.face, dims).vFrom}`} value={f.v} min={0} onChange={(v) => set({ v })} />
+          </div>
+          <div className="field-row three">
+            <label className="field">
+              How many
+              <input
+                type="number"
+                min={1}
+                max={200}
+                value={f.count}
+                onKeyDown={(e) => e.stopPropagation()}
+                onChange={(e) => set({ count: Math.max(1, Math.min(200, Math.round(Number(e.target.value) || 1))) })}
+              />
+            </label>
+            <Len label="Apart" value={f.spacing} min={1} onChange={(spacing) => set({ spacing })} />
+            <label className="field">
+              Running
+              <select value={f.along} onChange={(e) => set({ along: e.target.value as "u" | "v" })}>
+                <option value="u">Along {faceFrame(f.face, dims).uFrom === "End 1" ? "the length" : "the width"}</option>
+                <option value="v">Across</option>
+              </select>
+            </label>
+          </div>
+          <div className="field-row">
+            <Len label="Diameter" value={f.diameter} min={1} onChange={(diameter) => set({ diameter })} />
+            {f.through ? (
+              <label className="field">
+                Depth
+                <button onClick={() => set({ through: false })}>Through</button>
+              </label>
+            ) : (
+              <Len label="How deep" value={f.depth} min={1} onChange={(depth) => set({ depth })} />
+            )}
+          </div>
+          <div className="btn-row compact">
+            <button
+              onClick={() => {
+                const fr = faceFrame(f.face, dims);
+                const span = f.along === "u" ? fr.su : fr.sv;
+                const room = span - 2 * inches(2);
+                const count = Math.max(2, Math.floor(room / f.spacing) + 1);
+                const start = Math.round((span - (count - 1) * f.spacing) / 2);
+                set(f.along === "u" ? { count, u: start } : { count, v: start });
+              }}
+              title="As many as fit with 2 inches clear at each end, centered"
+            >
+              Fill and center
+            </button>
+            <button onClick={() => set({ diameter: inches(1 / 4), spacing: inches(1.25), depth: inches(3 / 8), through: false })}>Shelf pins</button>
+            {!f.through && <button onClick={() => set({ through: true })}>Through</button>}
+          </div>
+        </>
+      )}
+      {f.type === "profile" && (
+        <>
+          <p className="muted small">
+            {f.points.length} points on {FACE_LABEL[f.face]}, {f.through ? "cut all the way through" : `${formatLength(f.depth)} deep`}.
+          </p>
+          <div className="btn-row">
+            <button className="primary" onClick={() => setOpt({ dialog: { kind: "sketch", partId: part.id, featureId: f.id } })}>
+              Edit the sketch
+            </button>
+          </div>
+        </>
+      )}
       {f.type === "arc" && (
         <>
           <SideSelect label="Cut into" value={f.side} options={["edge1", "edge2", "end1", "end2"]} part={part} onChange={(side) => {
@@ -293,12 +367,13 @@ function EdgePicker({ f, set }: { f: Extract<Feature, { type: "edge-profile" }>;
       <div className="field-row">
         <label className="field">
           Profile
-          <select value={f.profile} onChange={(e) => set({ profile: e.target.value as "chamfer" | "round" })}>
+          <select value={f.profile} onChange={(e) => set({ profile: e.target.value as "chamfer" | "round" | "cove" })}>
             <option value="round">Round-over</option>
             <option value="chamfer">Chamfer (45°)</option>
+            <option value="cove">Cove (hollow)</option>
           </select>
         </label>
-        <Len label={f.profile === "round" ? "Radius" : "Size"} value={f.size} min={1} onChange={(size) => set({ size })} />
+        <Len label={f.profile === "chamfer" ? "Size" : "Radius"} value={f.size} min={1} onChange={(size) => set({ size })} />
       </div>
       <div className="btn-row compact">
         {[1 / 16, 1 / 8, 1 / 4, 3 / 8, 1 / 2].map((x) => (
