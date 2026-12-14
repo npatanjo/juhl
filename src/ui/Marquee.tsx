@@ -11,12 +11,21 @@ import { useStore } from "../store";
 export function Marquee() {
   const [rect, setRect] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(null);
   const start = useRef<{ x: number; y: number; active: boolean } | null>(null);
+  /** The view controls were switched off for a modifier click. */
+  const held = useRef(false);
 
   useEffect(() => {
     const host = viewRef.canvas?.parentElement?.parentElement ?? document.querySelector(".viewport");
     if (!host) return;
     const onDown = (e: PointerEvent) => {
-      if (!e.shiftKey || e.button !== 0 || useStore.getState().measuring) return;
+      if (e.button !== 0) return;
+      // Shift, Ctrl and Cmd clicks pick parts. The view's own controls would
+      // read them as a pan and slide the view, so they sit out this press.
+      if ((e.shiftKey || e.metaKey || e.ctrlKey) && viewRef.controls) {
+        viewRef.controls.enabled = false;
+        held.current = true;
+      }
+      if (!e.shiftKey || useStore.getState().measuring) return;
       start.current = { x: e.clientX, y: e.clientY, active: false };
     };
     const onMove = (e: PointerEvent) => {
@@ -33,7 +42,8 @@ export function Marquee() {
     const onUp = (e: PointerEvent) => {
       const s = start.current;
       start.current = null;
-      if (viewRef.controls) viewRef.controls.enabled = true;
+      if (viewRef.controls && (held.current || s)) viewRef.controls.enabled = true;
+      held.current = false;
       if (!s?.active) return;
       e.stopPropagation();
       setRect(null);
