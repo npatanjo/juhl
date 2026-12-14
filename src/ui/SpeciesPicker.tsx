@@ -1,15 +1,15 @@
 import type { SpeciesGroup } from "../core/catalog";
-import { getSpecies, SOURCE_LABEL, speciesFor, speciesSections } from "../core/species";
+import { getSpecies, SOURCE_LABEL, SPECIES, speciesFor, speciesSections } from "../core/species";
 import { swatch } from "../scene/woodTextures";
 
 /** Species dropdown grouped by kind, with a grain swatch, hardness and notes. */
-export function SpeciesPicker({ group, value, onChange }: { group: SpeciesGroup; value: string; onChange: (id: string) => void }) {
+export function SpeciesPicker({ group, value, onChange, all }: { group: SpeciesGroup; value: string; onChange: (id: string) => void; all?: boolean }) {
   const sp = getSpecies(value);
-  const sections = speciesSections(speciesFor(group));
+  const sections = speciesSections(all ? SPECIES : speciesFor(group));
   return (
     <div className="species-picker">
       <label className="field">
-        Species
+        Wood
         <div className="species-row">
           <img className="species-swatch" src={swatch(sp.id)} alt="" />
           <select value={value} onChange={(e) => onChange(e.target.value)}>

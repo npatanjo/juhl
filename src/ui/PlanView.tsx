@@ -1,3 +1,4 @@
+import { stockChoices } from "../core/shapes";
 import { useMemo, useState } from "react";
 import { localSize } from "../core/model";
 import type { SheetLayout } from "../core/layout";
@@ -237,7 +238,7 @@ export function PlanView() {
                 <th></th>
                 <th>Qty</th>
                 <th>Part</th>
-                <th>Stock</th>
+                <th>Cut from</th>
                 <th className="num">Length</th>
                 <th className="num">Width</th>
                 <th className="num">Thick</th>
@@ -260,7 +261,7 @@ export function PlanView() {
                     )}
                   </td>
                   <td>
-                    {g.stock.name}
+                    <StockCell g={g} />
                     <div className="muted small">{g.species.name}</div>
                   </td>
                   <td className="num">{formatLength(g.length)}</td>
@@ -432,5 +433,29 @@ export function PlanView() {
         )}
       </article>
     </div>
+  );
+}
+
+/** Which board or sheet a cut list line is cut from. Change it here; every part in the line follows. */
+function StockCell({ g }: { g: CutGroup }) {
+  const choices = stockChoices({ stockId: g.stock.id, speciesId: g.species.id, width: g.width, length: g.parts[0].length });
+  if (choices.length < 2) return <>{g.stock.name}</>;
+  return (
+    <>
+      <select
+        className="stock-select no-print"
+        aria-label={`Cut ${g.label} from`}
+        value={g.stock.id}
+        onChange={(e) => useStore.getState().updateParts(g.parts.map((p) => p.id), { stockId: e.target.value })}
+      >
+        {choices.map((s) => (
+          <option key={s.id} value={s.id}>
+            {s.name}
+            {s.width > g.width && s.kind === "board" ? `, rip to ${formatLength(g.width)}` : ""}
+          </option>
+        ))}
+      </select>
+      <span className="print-only">{g.stock.name}</span>
+    </>
   );
 }

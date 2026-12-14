@@ -254,6 +254,18 @@ function CommonTail({ multi }: { multi: boolean }) {
   );
 }
 
+/** Attach face to face: pick a face on the selection, then the face it should sit on. */
+function AttachButton() {
+  return (
+    <Sb
+      icon="attach"
+      label="Attach"
+      title="Attach face to face: click a face here, then the face it should sit against, even an angled cut (A)"
+      onClick={() => useStore.getState().setViewOption({ attach: { step: "from" }, measuring: false })}
+    />
+  );
+}
+
 function PartBar({ part }: { part: Part }) {
   return (
     <>
@@ -263,6 +275,7 @@ function PartBar({ part }: { part: Part }) {
       <AddCutMenu part={part} />
       <Sb icon="sketch" label="Sketch" title="Draw a shape on a face and cut it out" onClick={() => useStore.getState().addFeature(part.id, "profile")} />
       <Sep />
+      <AttachButton />
       <TurnMenu />
       <CommonTail multi={false} />
     </>
@@ -286,6 +299,7 @@ function ManyBar({ parts }: { parts: Part[] }) {
       {join?.kind === "apart" && <span className="sb-tip">Touch or overlap them to join.</span>}
       <Sb icon="group" label="Group" title="Make an assembly (⌘G)" onClick={() => s.makeAssembly()} />
       <AlignMenu distribute={parts.length > 2} />
+      <AttachButton />
       <TurnMenu />
       <CommonTail multi />
     </>
@@ -311,6 +325,7 @@ function AssemblyBar({ id, name, count }: { id: string; name: string; count: num
       <Sb icon="ungroup" title="Ungroup (⇧⌘G)" onClick={() => s.ungroupSelection()} />
       <Sb icon="library" title="Save to your library" onClick={() => s.setViewOption({ dialog: { kind: "save-library" } })} />
       <Sep />
+      <AttachButton />
       <TurnMenu />
       <CommonTail multi />
     </>

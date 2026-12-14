@@ -602,3 +602,34 @@ svg.iso polygon { stroke-width: 1; }
 .float.right-panel { max-height: calc(100% - 172px); }
 .feature-head .summary { white-space: normal; overflow-wrap: anywhere; }
 .feature-head { white-space: normal; }
+.print-only { display: none; }
+@media print { .print-only { display: inline; } }
+.stock-select { height: 26px; font-size: 12.5px; padding: 2px 24px 2px 6px; max-width: 170px; }
+
+/* Crisp bars: center without fractional transforms (which blur text), near-solid surfaces. */
+.float.viewbar, .float.smartbar {
+  left: 0; right: 0; margin-left: auto; margin-right: auto; width: max-content; transform: none;
+  background: rgba(255, 255, 255, 0.97); backdrop-filter: none; -webkit-backdrop-filter: none;
+  box-shadow: 0 0 0 1px rgba(17, 24, 39, 0.07), 0 1px 2px rgba(17, 24, 39, 0.05), 0 8px 24px rgba(17, 24, 39, 0.08);
+}
+.float.smartbar { animation: rise-y 0.2s var(--ease); padding: 6px; gap: 4px; border-radius: 14px; }
+.smartbar .sb-sep { height: 22px; margin: 0 2px; background: rgba(17, 24, 39, 0.09); }
+.smartbar button.sb, .smartbar .menu-wrap > button.sb { color: #2b303a; border-radius: 9px; }
+.smartbar button.sb:hover:not(:disabled), .smartbar .menu-wrap > button.sb:hover:not(:disabled) { background: rgba(17, 24, 39, 0.055); }
+.smartbar button.sb.primary, .smartbar .menu-wrap > button.sb.primary { color: #fff; background: var(--accent); box-shadow: none; }
+.smartbar button.sb.primary:hover:not(:disabled), .smartbar .menu-wrap > button.sb.primary:hover:not(:disabled) { background: var(--accent-strong); }
+.smartbar .sb-title { font-size: 13px; color: var(--text); padding: 0 8px 0 8px; }
+.smartbar button.sb:active:not(:disabled) { transform: none; }
+.mode-hint { left: 0; right: 0; margin: 0 auto; width: max-content; transform: none; }
+@keyframes rise-y { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+
+/* Tooltips */
+.tooltip-anchor { position: fixed; width: 0; height: 0; display: flex; justify-content: center; z-index: 100; pointer-events: none; }
+.tooltip {
+  position: absolute; top: 0; white-space: nowrap; background: #1f232b; color: #fff; font-size: 12px; font-weight: 500;
+  padding: 5px 9px; border-radius: 7px; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18); display: flex; align-items: center; gap: 7px;
+  animation: tip-in 0.12s var(--ease); max-width: 320px;
+}
+.tooltip-anchor.above .tooltip { top: auto; bottom: 0; }
+.tooltip kbd { background: rgba(255, 255, 255, 0.14); color: #fff; border: 0; box-shadow: none; font-size: 11px; padding: 0 5px; border-radius: 4px; line-height: 17px; }
+@keyframes tip-in { from { opacity: 0; } to { opacity: 1; } }

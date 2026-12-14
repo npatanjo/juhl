@@ -22,6 +22,7 @@ import { Marquee } from "./Marquee";
 import { PlanView } from "./PlanView";
 import { ShortcutHelp } from "./ShortcutHelp";
 import { ToolsView } from "./ToolsView";
+import { Tooltips } from "./Tooltip";
 
 const VIEW_KEYS: Record<string, ViewName> = { "1": "3d", "2": "top", "3": "front", "4": "side" };
 
@@ -37,6 +38,7 @@ export function App() {
   const canUndo = useStore((s) => s.past.length > 0);
   const canRedo = useStore((s) => s.future.length > 0);
   const measuring = useStore((s) => s.measuring);
+  const attach = useStore((s) => s.attach);
   const renderMode = useStore((s) => s.renderMode);
   const openGroup = useStore((s) => s.openGroup);
   const setOpt = useStore((s) => s.setViewOption);
@@ -142,6 +144,7 @@ export function App() {
           if (st.dialog.kind === "sketch" && st.dialog.isNew) st.discardNewFeature(st.dialog.partId, st.dialog.featureId);
           st.setViewOption({ dialog: null });
         }
+        else if (st.attach) st.setViewOption({ attach: null });
         else if (st.measuring) st.setViewOption({ measuring: false });
         else if (st.renderMode) st.setViewOption({ renderMode: false });
         else if (st.openGroup) {
@@ -154,7 +157,8 @@ export function App() {
       else if (k === "q") st.setViewOption({ gizmo: st.gizmo === "rotate" ? "move" : "rotate" });
       else if (k === "g" || k === "w") st.setViewOption({ gizmo: "move" });
       else if (k === "x") st.setViewOption({ xray: !st.xray });
-      else if (k === "m") st.setViewOption({ measuring: !st.measuring });
+      else if (k === "m") st.setViewOption({ measuring: !st.measuring, attach: null });
+      else if (k === "a" && st.selection.length) st.setViewOption({ attach: st.attach ? null : { step: "from" }, measuring: false });
       else if (k === "l") st.setViewOption({ showLabels: !st.showLabels });
       else if (k === "h") {
         if (e.altKey) st.showAll();
@@ -309,7 +313,15 @@ export function App() {
             </div>
           )}
           {measuring && <div className="mode-hint">Tape measure: click two points. Esc to stop.</div>}
-          {openGroup && !measuring && (
+          {attach && (
+            <div className="mode-hint">
+              {attach.step === "from"
+                ? "Attach: click the face of the selected part that should touch."
+                : "Now click the face it should sit against. It can be an angled cut."}{" "}
+              Esc to stop.
+            </div>
+          )}
+          {openGroup && !measuring && !attach && (
             <div className="mode-hint">
               Editing “{project.assemblies?.find((a) => a.id === openGroup)?.name}”. Click outside or press Esc to close it.
             </div>
@@ -320,6 +332,7 @@ export function App() {
         {screen === "tools" && <ToolsView />}
       </main>
       {showKeys && <ShortcutHelp onClose={() => setShowKeys(false)} />}
+      <Tooltips />
       {!isDesktop() && (
         <div className="web-badge" title="Running in a browser. Files download and upload instead of using native dialogs.">
           browser preview

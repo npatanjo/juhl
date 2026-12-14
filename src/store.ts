@@ -23,11 +23,13 @@ import { mirrorFeatures } from "./core/mirror";
 import {
   emptyProject,
   localSize,
+  localToWorld,
   makePart,
   newId,
   normalizePart,
   partFrame,
   partWorldBox,
+  worldToLocal,
   type Assembly,
   type Joint,
   type JointType,
@@ -36,6 +38,9 @@ import {
 } from "./core/model";
 import { applyParams, evaluateTicks, hasNames, PART_FIELDS, paramUsed, renameParam, setPartField, solveParams, type Param, type PartField } from "./core/params";
 import { mergeTemplate, type TemplateResult } from "./core/templates";
+import { stockForWidth } from "./core/shapes";
+import { mateTransform, roundedContactMove, type FacePick } from "./core/snapping";
+export type { FacePick };
 import { loadTools, saveTools, type Tool } from "./core/tools";
 import { inches } from "./core/units";
 
@@ -101,7 +106,16 @@ export function reconcile(prev: Project, next: Project): Project {
     changed = true;
     return Object.keys(exprs).length ? { ...p, exprs } : (({ exprs: _e, ...rest }) => rest)(p);
   });
-  return applyParams(changed ? { ...next, parts } : next);
+  return fitStocks(applyParams(changed ? { ...next, parts } : next));
+}
+
+/** A part made wider than its board moves to a wider board of the same thickness (the plan can change it). */
+function fitStocks(p: Project): Project {
+  if (!p.parts.some((x) => x.width > getStock(x.stockId).width)) return p;
+  return {
+    ...p,
+    parts: p.parts.map((x) => (x.width > getStock(x.stockId).width ? { ...x, stockId: stockForWidth(x, x.width) } : x)),
+  };
 }
 
 export function fieldValue(p: Part, f: PartField): number {
@@ -158,12 +172,23 @@ interface State {
   /** A dialog over the design. */
   dialog: Dialog | null;
   library: LibraryItem[];
+  /** The wood new parts are made of (picked in the Add panel). */
+  addWood: string;
+  /**
+   * Attach face to face: "from" waits for a face on the selection, then
+   * "to" (holding that pick) waits for a face on another part.
+   */
+  attach: { step: "from" } | { step: "to"; partId: string; from: FacePick } | null;
 
   // design edits
   commit: (fn: (p: Project) => Project) => void;
   beginDrag: () => void;
   dragUpdate: (fn: (p: Project) => Project) => void;
   endDrag: () => void;
+  /** Put everything back as it was before the drag. */
+  cancelDrag: () => void;
+  /** Finish attaching: move the selection so its picked face meets `to` (on another part). */
+  attachFaces: (to: FacePick) => void;
   undo: () => void;
   redo: () => void;
 
@@ -206,7 +231,7 @@ interface State {
   setScreen: (s: Screen) => void;
   setViewOption: (
     patch: Partial<
-      Pick<State, "gizmo" | "angleStep" | "xray" | "showLabels" | "renderMode" | "measuring" | "pickedFace" | "hoverFace" | "leftTab" | "leftOpen" | "section" | "dialog" | "openGroup">
+      Pick<State, "gizmo" | "angleStep" | "xray" | "showLabels" | "renderMode" | "measuring" | "pickedFace" | "hoverFace" | "leftTab" | "leftOpen" | "section" | "dialog" | "openGroup" | "addWood" | "attach">
     >,
   ) => void;
 
@@ -286,6 +311,27 @@ export function mirrorParts(parts: Part[], axis: Axis, pivot: Vec3): Part[] {
   return rotateParts(reflected, qFromAxisAngle(axisVec, 180), pivot);
 }
 
+/**
+ * Attach face to face: turn and move `parts` so the face picked on `primary`
+ * lies flat against the target face, the picked points meeting. Picks are in
+ * world inches. The parts end up touching, never overlapping (whole-tick
+ * positions round away from the target face).
+ */
+export function mateParts(parts: Part[], primaryId: string, from: FacePick, to: FacePick): Part[] {
+  const prim = parts.find((p) => p.id === primaryId);
+  if (!prim) return parts;
+  const { q, pivot } = mateTransform(from, to);
+  const T = 64;
+  const pickLocal = worldToLocal(prim, [from.point[0] * T, from.point[1] * T, from.point[2] * T]);
+  const turned = rotateParts(parts, q, [pivot[0] * T, pivot[1] * T, pivot[2] * T]);
+  const prim2 = turned.find((p) => p.id === primaryId)!;
+  // Where the picked point went (rotation rounds positions to whole ticks).
+  const now = localToWorld(prim2, pickLocal);
+  const delta: Vec3 = [to.point[0] - now[0] / T, to.point[1] - now[1] / T, to.point[2] - now[2] / T];
+  const move = roundedContactMove(delta, partFrame(prim2), to.normal);
+  return translateParts(turned, move);
+}
+
 const replaceParts = (p: Project, next: Part[]): Project => {
   const byId = new Map(next.map((x) => [x.id, x]));
   return { ...p, parts: p.parts.map((x) => byId.get(x.id) ?? x) };
@@ -321,6 +367,8 @@ export const useStore = create<State>((set, get) => ({
   section: null,
   dialog: null,
   library: loadLibrary(),
+  addWood: "pine",
+  attach: null,
 
   commit: (fn) => {
     const { project, past } = get();
@@ -341,6 +389,20 @@ export const useStore = create<State>((set, get) => ({
     // Drop the history entry if nothing actually moved.
     if (past.length && past[past.length - 1] === project) set({ past: past.slice(0, -1) });
     set({ dragging: false });
+  },
+  cancelDrag: () => {
+    const { past, dragging } = get();
+    if (!dragging || !past.length) return set({ dragging: false });
+    set({ project: past[past.length - 1], past: past.slice(0, -1), dragging: false });
+  },
+  attachFaces: (to) => {
+    const { attach, selection, project } = get();
+    if (!attach || attach.step !== "to") return;
+    const ids = new Set(selection.includes(attach.partId) ? selection : [attach.partId]);
+    const moving = project.parts.filter((p) => ids.has(p.id));
+    const moved = mateParts(moving, attach.partId, attach.from, to);
+    set({ attach: null });
+    get().commit((p) => replaceParts(p, moved));
   },
   undo: () => {
     const { past, project, future } = get();

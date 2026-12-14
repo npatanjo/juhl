@@ -1,9 +1,11 @@
 import { useMemo, useState } from "react";
-import { STOCK, type SpeciesGroup, type Stock } from "../core/catalog";
-import { partWorldBox, type Part } from "../core/model";
+import { makePart, partWorldBox, type Part } from "../core/model";
+import { ALL_WOODS, COMMON_WOODS, SHAPES, shapePart } from "../core/shapes";
+import { swatch } from "../scene/woodTextures";
+import { IsoPreview } from "./Dialogs";
 import { unionBoxes } from "../core/geometry";
 import { solveParams } from "../core/params";
-import { defaultSpecies, getSpecies, speciesFor, speciesSections } from "../core/species";
+import { getSpecies, speciesSections } from "../core/species";
 import { formatLength, inches } from "../core/units";
 import { useStore, type LeftTab } from "../store";
 import { Icon, type IconName } from "./icons";
@@ -56,75 +58,88 @@ export function LeftPanel() {
 // ---------------------------------------------------------------------------
 // Add
 
-const SECTIONS: { title: string; filter: (s: Stock) => boolean; group: SpeciesGroup }[] = [
-  { title: "Boards, 3/4\"", filter: (s) => s.kind === "board" && s.nominal.startsWith("1x"), group: "board" },
-  { title: "5/4 boards, 1\"", filter: (s) => s.nominal.startsWith("5/4"), group: "board" },
-  { title: "Thick hardwood", filter: (s) => s.speciesGroup === "hardwood", group: "hardwood" },
-  { title: "Framing lumber", filter: (s) => s.speciesGroup === "softwood-dimensional", group: "softwood-dimensional" },
-  { title: "Plywood, 4' x 8'", filter: (s) => s.speciesGroup === "plywood", group: "plywood" },
-  { title: "MDF, 4' x 8'", filter: (s) => s.speciesGroup === "mdf", group: "mdf" },
-];
-
 function AddTab() {
   const addPart = useStore((s) => s.addPart);
   const set = useStore((s) => s.setViewOption);
-  const [species, setSpecies] = useState<Record<string, string>>({});
+  const wood = useStore((s) => s.addWood);
+  const sp = getSpecies(wood);
+  const common = COMMON_WOODS.map(getSpecies);
+  const previews = useMemo(
+    () =>
+      SHAPES.map((shape) => {
+        const made = shapePart(shape, wood);
+        return { shape, made, part: made ? makePart(made.stockId, made.opts) : null };
+      }),
+    [wood],
+  );
   return (
     <>
       <button className="template-cta" onClick={() => set({ dialog: { kind: "wizard" } })}>
         <Icon name="wizard" />
         <span>
           <b>Start from a template</b>
-          <span className="small muted">Cabinet, drawer, table or bookcase, sized to your numbers</span>
+          <span className="small muted">A cabinet, bookcase, table or drawer</span>
         </span>
       </button>
-      <p className="muted small">Actual sizes: a 2x4 is 1-1/2" x 3-1/2".</p>
-      {SECTIONS.map((sec, i) => {
-        const options = speciesFor(sec.group);
-        const key = `${sec.group}${i}`;
-        const chosen = species[key] ?? defaultSpecies(sec.group);
-        return (
-          <section key={sec.title} className="catalog-section">
-            <div className="catalog-head">
-              <h3>{sec.title}</h3>
-              {options.length > 1 && (
-                <select
-                  aria-label={`Species for ${sec.title}`}
-                  value={chosen}
-                  onChange={(e) => setSpecies({ ...species, [key]: e.target.value })}
-                >
-                  {speciesSections(options).map((g) => (
-                    <optgroup key={g.title} label={g.title}>
-                      {g.items.map((o) => (
-                        <option key={o.id} value={o.id}>
-                          {o.name}
-                        </option>
-                      ))}
-                    </optgroup>
-                  ))}
-                </select>
-              )}
-            </div>
-            <div className="stock-grid">
-              {STOCK.filter(sec.filter).map((s) => (
-                <button
-                  key={s.id}
-                  className="stock-btn"
-                  title={`${s.name}: ${formatLength(s.thickness)} x ${formatLength(s.width)} actual${
-                    s.kind === "sheet" ? ", 48\" x 96\" sheet" : `, sold in ${s.lengths.map((l) => `${l / 768}'`).join(", ")}`
-                  }. Adds ${getSpecies(chosen).name}.`}
-                  onClick={() => addPart(s.id, { speciesId: chosen })}
-                >
-                  <span className="swatch" style={{ background: getSpecies(chosen).color }} />
-                  {s.kind === "sheet" ? s.nominal : s.name}
-                </button>
-              ))}
-            </div>
-          </section>
-        );
-      })}
+
+      <h3 className="add-head">Wood</h3>
+      <div className="wood-grid" role="radiogroup" aria-label="Wood">
+        {common.map((w) => (
+          <button
+            key={w.id}
+            role="radio"
+            aria-checked={w.id === wood}
+            className={`wood-chip${w.id === wood ? " active" : ""}`}
+            onClick={() => set({ addWood: w.id })}
+            title={w.name}
+          >
+            <img src={swatch(w.id)} alt="" />
+            <span>{shortName(w.name)}</span>
+          </button>
+        ))}
+      </div>
+      <select
+        className="more-woods"
+        aria-label="More woods"
+        value={COMMON_WOODS.includes(wood) ? "" : wood}
+        onChange={(e) => e.target.value && set({ addWood: e.target.value })}
+      >
+        <option value="">{COMMON_WOODS.includes(wood) ? "More woods…" : sp.name}</option>
+        {speciesSections(ALL_WOODS).map((g) => (
+          <optgroup key={g.title} label={g.title}>
+            {g.items.map((o) => (
+              <option key={o.id} value={o.id}>
+                {o.name}
+              </option>
+            ))}
+          </optgroup>
+        ))}
+      </select>
+
+      <h3 className="add-head">Shapes</h3>
+      <div className="shape-grid">
+        {previews.map(({ shape, made, part }) => (
+          <button
+            key={shape.id}
+            className="shape-tile"
+            disabled={!made}
+            title={made ? `Add a ${shape.name.toLowerCase()} in ${getSpecies(made.opts.speciesId!).name.toLowerCase()}` : `Not sold in ${sp.name.toLowerCase()}. Pick another wood.`}
+            onClick={() => made && addPart(made.stockId, made.opts)}
+          >
+            <span className="shape-pic">{part && <IsoPreview parts={[part]} height={46} />}</span>
+            <b>{shape.name}</b>
+            <span className="small muted">{made ? shape.hint : `Not in ${shortName(sp.name).toLowerCase()}`}</span>
+          </button>
+        ))}
+      </div>
+      <p className="muted small add-note">Drag the arrows to size a part, or click one and type. Which boards and sheets to buy is worked out in the plan.</p>
     </>
   );
+}
+
+/** "Pine (common board)" -> "Pine", "Southern yellow pine" stays. */
+function shortName(n: string): string {
+  return n.replace(/\s*\(.*\)\s*$/, "").replace(/^Black walnut$/, "Walnut").replace(/^Hard maple$/, "Maple").replace(/^White ash$/, "Ash").replace(/^Yellow birch$/, "Birch").replace(/^Western red cedar$/, "Cedar");
 }
 
 // ---------------------------------------------------------------------------

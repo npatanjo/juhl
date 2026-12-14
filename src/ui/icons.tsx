@@ -27,6 +27,13 @@ const P: Record<string, ReactNode> = {
       <circle cx="7" cy="14" r="2" />
     </>
   ),
+  attach: (
+    <>
+      <rect x="2.5" y="11" width="15" height="5.5" rx="1.2" />
+      <path d="M6 3.5 13.5 6 12 10.5 4.5 8z" />
+      <path d="M8 10v1M12 10.5v.5" />
+    </>
+  ),
   move: <path d="M10 2.5v15M2.5 10h15M10 2.5 7.8 4.7M10 2.5l2.2 2.2M10 17.5l-2.2-2.2M10 17.5l2.2-2.2M2.5 10l2.2-2.2M2.5 10l2.2 2.2M17.5 10l-2.2-2.2M17.5 10l-2.2 2.2" />,
   rotate: (
     <>

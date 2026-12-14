@@ -1,5 +1,5 @@
 import { Fragment, useMemo } from "react";
-import { STOCK, getStock } from "../core/catalog";
+import { getStock } from "../core/catalog";
 import { FINISHES, findFinish } from "../core/finishes";
 import { qFromAngles, qToAngles, type Angles } from "../core/frame";
 import { SCREWS, getScrew } from "../core/hardware";
@@ -14,7 +14,7 @@ import {
   tenonGeometry,
 } from "../core/joints";
 import { partFrame, partIssues, partWorldBox, sizeLimits, type Joint, type Part } from "../core/model";
-import { getSpecies, speciesFor, SPECIES } from "../core/species";
+import { getSpecies, SPECIES } from "../core/species";
 import { formatLength, inches } from "../core/units";
 import type { Axis } from "../core/geometry";
 import { useStore } from "../store";
@@ -22,6 +22,7 @@ import { AngleField, FeatureList } from "./FeatureEditor";
 import { joinChoices } from "./joinOptions";
 import { LengthInput } from "./LengthInput";
 import { SpeciesPicker } from "./SpeciesPicker";
+import { maxWidthAtThickness, restock, stockForThickness, thicknessChoices } from "../core/shapes";
 
 export const JOINT_LABEL: Record<Joint["type"], string> = {
   screw: "Screws through the face",
@@ -96,19 +97,8 @@ function PartEditor({ part }: { part: Part }) {
   const stock = getStock(part.stockId);
   const limits = sizeLimits(stock);
   const issues = partIssues(part);
-  const sameKind = STOCK.filter((s) => s.kind === stock.kind);
-
-  const changeStock = (id: string) => {
-    const s = getStock(id);
-    const sp = getSpecies(part.speciesId).groups.includes(s.speciesGroup) ? part.speciesId : speciesFor(s.speciesGroup)[0].id;
-    const nextWidth = s.kind === "board" && part.width === stock.width ? s.width : Math.min(part.width, s.width);
-    updatePart(part.id, {
-      stockId: id,
-      speciesId: sp,
-      width: nextWidth,
-      name: part.name === stock.name ? s.name : part.name,
-    });
-  };
+  const thicknesses = thicknessChoices(part);
+  const maxWidth = maxWidthAtThickness(part);
 
   return (
     <>
@@ -122,21 +112,7 @@ function PartEditor({ part }: { part: Part }) {
       <p className="muted small sub-title">
         {formatLength(stock.thickness)} × {formatLength(part.width)} × {formatLength(part.length)} {getSpecies(part.speciesId).name.toLowerCase()}
       </p>
-      <label className="field">
-        Stock
-        <select value={part.stockId} onChange={(e) => changeStock(e.target.value)}>
-          {sameKind.map((s) => (
-            <option key={s.id} value={s.id}>
-              {s.name} ({formatLength(s.thickness)} x {formatLength(s.width)})
-            </option>
-          ))}
-        </select>
-      </label>
-      <SpeciesPicker
-        group={stock.speciesGroup}
-        value={part.speciesId}
-        onChange={(speciesId) => updatePart(part.id, { speciesId })}
-      />
+      <SpeciesPicker group={stock.speciesGroup} all value={part.speciesId} onChange={(wood) => updatePart(part.id, restock(part, wood))} />
       <FinishSelect value={part.finishId} onChange={(finishId) => updatePart(part.id, { finishId })} />
 
       <h3>Size</h3>
@@ -158,7 +134,7 @@ function PartEditor({ part }: { part: Part }) {
           <LengthInput
             value={part.width}
             min={inches(1 / 4)}
-            max={limits.width}
+            max={maxWidth}
             expr={part.exprs?.width}
             onExpr={(e) => setPartExpr(part.id, "width", e)}
             onChange={(width) => updatePart(part.id, { width })}
@@ -166,14 +142,24 @@ function PartEditor({ part }: { part: Part }) {
           />
         </label>
       </div>
+      <label className="field inline-field">
+        Thickness
+        <select
+          value={stock.thickness}
+          onChange={(e) => {
+            const s2 = stockForThickness(part, Number(e.target.value));
+            if (s2) updatePart(part.id, { stockId: s2.id, width: Math.min(part.width, s2.width) });
+          }}
+        >
+          {thicknesses.map((t) => (
+            <option key={t} value={t}>
+              {formatLength(t)}
+            </option>
+          ))}
+        </select>
+      </label>
       <p className="muted small">
-        Thickness {formatLength(stock.thickness)} (set by the stock).{" "}
-        {stock.kind === "board" && part.width < stock.width && `Ripped from ${formatLength(stock.width)}.`}
-        {stock.kind === "board" && part.width < stock.width && (
-          <button className="link" onClick={() => updatePart(part.id, { width: stock.width })}>
-            Full width
-          </button>
-        )}
+        Cut from {stock.kind === "sheet" ? `a ${stock.name} sheet` : `${/^[aeiou8]/i.test(stock.name) ? "an" : "a"} ${stock.name}`}. You can choose different lumber in the plan.
       </p>
 
       <FeatureList part={part} jointCuts={cuts} />
