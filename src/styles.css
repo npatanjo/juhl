@@ -196,6 +196,8 @@ svg.shop-drawing .stations line.ext { stroke-dasharray: 2 2; stroke-width: 0.6; 
 svg.shop-drawing .stations .station-note { font-size: 9.5px; fill: #6b7a90; }
 svg.shop-drawing .view-name { font-size: 9.5px; letter-spacing: 0.06em; fill: #6b645c; }
 svg.shop-drawing .callout circle { fill: #fff; stroke: #d06a1b; stroke-width: 1.4; }
+svg.shop-drawing .callout line { stroke: #d06a1b; stroke-width: 0.9; }
+svg.shop-drawing .callout .dot { fill: #d06a1b; stroke: none; }
 svg.shop-drawing .callout text { font-size: 10px; font-weight: 700; fill: #b4560f; }
 svg.shop-drawing .break rect { fill: #fff; stroke: none; }
 svg.shop-drawing .break polyline { fill: none; stroke: #1d1b19; stroke-width: 0.9; }

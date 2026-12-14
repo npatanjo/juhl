@@ -7,8 +7,8 @@ import { useShapesReady } from "../scene/PartMesh";
 const MAX_WIDTH = 880;
 const ML = 64; // room for the width and thickness dimensions
 const G = 46; // gap between views
-const MR = 16;
-const MB = 46;
+const MR = 30;
+const MB = 56;
 
 const fl = (inch: number) => formatLength(inches(inch));
 
@@ -75,7 +75,7 @@ export function ShopDrawing({ dims, features }: { dims: Dims; features: Feature[
   const { drawing, lm } = data;
   const [L, T, W] = dims.map((x) => x / 64);
   const stations = drawing.stations.length <= 14 ? drawing.stations : [];
-  const MT = stations.length ? 74 : 30;
+  const MT = stations.length ? 64 : 26;
   const s = Math.min(40, (MAX_WIDTH - ML - G - MR) / (lm.length + W));
   const Ld = lm.length * s;
   const top = { x: ML, y: MT };
@@ -113,7 +113,7 @@ export function ShopDrawing({ dims, features }: { dims: Dims; features: Feature[
       })}
 
       {/* Overall sizes */}
-      <Dim x1={top.x} y1={top.y - 12} x2={top.x + Ld} y2={top.y - 12} label={fl(L)} />
+      <Dim x1={front.x} y1={front.y + T * s + 14} x2={front.x + Ld} y2={front.y + T * s + 14} label={fl(L)} side={1} />
       <Dim x1={top.x - 14} y1={top.y} x2={top.x - 14} y2={top.y + W * s} label={fl(W)} />
       <Dim x1={front.x - 14} y1={front.y} x2={front.x - 14} y2={front.y + T * s} label={fl(T)} />
       <Dim x1={end.x} y1={end.y + T * s + 14} x2={end.x + W * s} y2={end.y + T * s + 14} label={fl(W)} side={1} />
@@ -121,16 +121,16 @@ export function ShopDrawing({ dims, features }: { dims: Dims; features: Feature[
       {/* Where cuts are, measured from End 1 */}
       {stations.length > 0 && (
         <g className="stations">
-          <line x1={top.x} y1={top.y - 30} x2={top.x + Ld} y2={top.y - 30} />
-          <text x={top.x - 6} y={top.y - 33} textAnchor="end" className="station-note">
+          <line x1={top.x} y1={top.y - 14} x2={top.x + Ld} y2={top.y - 14} />
+          <text x={top.x - 6} y={top.y - 17} textAnchor="end" className="station-note">
             from End 1
           </text>
           {stations.map((x) => {
             const px = top.x + lm.map(x) * s;
             return (
               <g key={x}>
-                <line x1={px} y1={top.y - 34} x2={px} y2={top.y - 2} className="ext" />
-                <text x={px + 3} y={top.y - 37} transform={`rotate(-90 ${px + 3} ${top.y - 37})`}>
+                <line x1={px} y1={top.y - 18} x2={px} y2={top.y - 2} className="ext" />
+                <text x={px + 3} y={top.y - 21} transform={`rotate(-90 ${px + 3} ${top.y - 21})`}>
                   {fl(x)}
                 </text>
               </g>
@@ -140,7 +140,7 @@ export function ShopDrawing({ dims, features }: { dims: Dims; features: Feature[
       )}
 
       {/* View names */}
-      <text className="view-name" x={front.x} y={front.y + T * s + 32}>
+      <text className="view-name" x={front.x} y={front.y + T * s + 44}>
         FRONT (Edge 2) {lm.breaks.length > 0 && "· long parts drawn with breaks"}
       </text>
       <text className="view-name" x={end.x} y={end.y + T * s + 38}>
@@ -156,8 +156,10 @@ export function ShopDrawing({ dims, features }: { dims: Dims; features: Feature[
         const cy = o.y + c.w * s;
         return (
           <g key={c.n} className="callout">
-            <circle cx={cx} cy={cy} r={8} />
-            <text x={cx} y={cy + 3.5} textAnchor="middle">
+            <line x1={cx} y1={cy} x2={cx + 11} y2={cy - 11} />
+            <circle className="dot" cx={cx} cy={cy} r={1.6} />
+            <circle cx={cx + 16} cy={cy - 16} r={8} />
+            <text x={cx + 16} y={cy - 12.5} textAnchor="middle">
               {c.n}
             </text>
           </g>
