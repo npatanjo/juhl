@@ -239,6 +239,8 @@ export function featureView(f: Feature): ViewId {
     case "groove":
     case "mortise":
     case "hole":
+    case "hole-row":
+    case "profile":
       return byFace(f.face);
     case "rabbet":
       return f.side.startsWith("edge") ? "end" : "front";
@@ -300,6 +302,10 @@ export function featureStations(f: Feature, d: Dims): number[] {
       return alongLength(f.face) ? [t(f.u), t(f.u + f.du)] : [];
     case "hole":
       return alongLength(f.face) ? [t(f.u)] : [];
+    case "hole-row":
+      return alongLength(f.face) && f.along === "u" ? Array.from({ length: f.count }, (_, i) => t(f.u + i * f.spacing)) : alongLength(f.face) ? [t(f.u)] : [];
+    case "profile":
+      return [];
     case "taper":
       return [t(f.from), t(f.to)];
     case "arc":

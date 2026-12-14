@@ -8,7 +8,7 @@
  * say which tool would help most.
  */
 import type { Stock } from "./catalog";
-import { describeFeature, EDGE_BY_ID, faceFrame, type Dims, type Feature } from "./features";
+import { describeFeature, rowHoles, EDGE_BY_ID, faceFrame, type Dims, type Feature } from "./features";
 import type { Screw } from "./hardware";
 import type { Joint, Part } from "./model";
 import { getSpecies } from "./species";
@@ -333,13 +333,60 @@ export function featureOps(f: Feature, d: Dims, stock: Stock, tools: Tool[]): Op
       const missingHow = `Needs a ${fl(f.diameter)} ${f.diameter <= inches(1 / 2) ? "twist" : "spade or Forstner"} bit.`;
       return [pickMethod(what, methods, tools, undefined, missingHow)];
     }
+    case "hole-row": {
+      const one = featureOps(rowHoles(f)[0] ?? { ...f, type: "hole", id: f.id }, d, stock, tools)[0];
+      const jig = findTool(tools, "shelf-pin-jig")?.owned;
+      const op: OpPlan = {
+        ...one,
+        label: what,
+        how: join(
+          jig ? "Use the shelf-pin jig so every row matches." : `Make a drilling guide: drill the row once in a scrap strip, then clamp or tape the strip in place for every row so they all match.`,
+          one.how,
+        ),
+        tools: jig ? ["shelf-pin-jig", ...one.tools] : one.tools,
+        better: jig ? one.better : [...(one.better ?? []), { add: ["shelf-pin-jig"], status: one.status }],
+      };
+      return [op];
+    }
+    case "profile": {
+      const fr = faceFrame(f.face, d);
+      const depth = f.through ? fr.maxDepth : f.depth;
+      const inside = f.points.every((p) => p.u > 0 && p.v > 0 && p.u < fr.su && p.v < fr.sv);
+      const print = "Print the shape full size from the shop drawing, or draw it on the part, and tape the pattern on.";
+      if (f.through)
+        return [
+          pickMethod(what, [
+            { need: ["curve-cut", "sand"], status: "ok", how: join(print, inside ? "Drill a starter hole inside the waste, then cut just outside the line and sand to it." : "Cut just outside the line and sand to it.")! },
+            { need: ["curve-cut"], status: "ok", how: join(print, "Cut to the line.")! },
+            { need: ["crosscut", "shape"], status: "workaround", how: join(print, "Saw straight kerfs to the line, knock out the waste, and rasp to the line.")! },
+            { need: ["drill", "sand"], status: "rough", how: join(print, "Drill a row of holes inside the line, break out the waste, and sand to the line. Slow.")! },
+          ], tools, depth),
+        ];
+      return [
+        pickMethod(what, [
+          { need: ["rout"], status: "ok", how: join(print, `Rout ${fl(depth)} deep freehand, staying inside the line, then clean up to it with a chisel.`)! },
+          { need: ["drill", "chisel"], status: "ok", how: join(print, `Drill out most of the waste with a Forstner or spade bit to ${fl(depth)} deep, then chop and pare to the line.`)! },
+          { need: ["drill", "shape"], status: "workaround", how: join(print, `Drill out the waste to ${fl(depth)} deep and file to the line.`)! },
+          { need: ["drill", "sand"], status: "rough", how: join(print, "Drill out the waste and sand the bottom. Slow and uneven.")! },
+        ], tools, depth),
+      ];
+    }
     case "edge-profile": {
       const corners = f.edges.filter((e) => EDGE_BY_ID.get(e)?.group === "corner");
       const longs = f.edges.filter((e) => EDGE_BY_ID.get(e)?.group !== "corner");
       const s = f.size;
       const ops: OpPlan[] = [];
-      const name = f.profile === "chamfer" ? "chamfer" : "round-over";
-      if (longs.length) ops.push(pickMethod(`${fl(s)} ${name} on ${longs.length} edge${longs.length > 1 ? "s" : ""}`, edgeMethods(f.profile, s), tools));
+      const name = f.profile === "chamfer" ? "chamfer" : f.profile === "cove" ? "cove" : "round-over";
+      if (longs.length && f.profile === "cove")
+        ops.push(
+          pickMethod(`${fl(s)} cove on ${longs.length} edge${longs.length > 1 ? "s" : ""}`, [
+            { need: ["rout"], status: "ok", how: `Rout with a ${fl(s)} cove bit, in two passes.` },
+            { need: ["shape", "sand"], status: s <= inches(1 / 2) ? "workaround" : "rough", how: `Draw lines ${fl(s)} from the edge on both faces, rasp a hollow between them, and sand with paper wrapped around a dowel.` },
+            { need: ["sand"], status: s <= inches(1 / 4) ? "rough" : "missing", how: "Sand a hollow with coarse paper wrapped around a dowel. Slow." },
+          ], tools),
+        );
+      else if (longs.length)
+        ops.push(pickMethod(`${fl(s)} ${name} on ${longs.length} edge${longs.length > 1 ? "s" : ""}`, edgeMethods(f.profile === "chamfer" ? "chamfer" : "round", s), tools));
       if (corners.length) {
         const label = `${f.profile === "round" ? `Round ${corners.length} corner${corners.length > 1 ? "s" : ""} to a ${fl(s)} radius` : `Clip ${corners.length} corner${corners.length > 1 ? "s" : ""} ${fl(s)} at 45°`}`;
         if (f.profile === "chamfer") ops.push(planSawCut(sheet ? "sheet-cut" : "crosscut", T, Math.round(s * Math.SQRT2), tools, label));
@@ -415,6 +462,23 @@ export function jointOps(j: Joint, a: Part, b: Part, screw: Screw | null, tools:
   const ownedDriver = has("driver") || ownedDrill;
   const driveTool = has("driver") ? "driver" : "drill";
   const glue = j.type === "glue" || j.glue;
+  if (j.type === "mortise-tenon")
+    ops.push({
+      label: `Test-fit the tenon on "${a.name}" into the mortise in "${b.name}"`,
+      status: "ok",
+      tools: [],
+      how: "Snug, pushed in by hand. Pare or sand the tenon's cheeks if it's tight; a loose tenon can be shimmed with a glued veneer.",
+    });
+  if (j.type === "miter")
+    ops.push({
+      label: `Dry-fit the miter between "${a.name}" and "${b.name}"`,
+      status: has("clamps") ? "ok" : "workaround",
+      tools: has("clamps") ? ["clamps"] : [],
+      how: has("clamps")
+        ? "Check the corner with a square. Glue both faces (end grain soaks it up: size it with a thin coat first) and clamp."
+        : "Check the corner with a square. Glue both faces (size the end grain with a thin coat first), then hold it with painter's tape stretched across the joint, or a ratchet strap around the whole frame.",
+      better: has("clamps") ? undefined : [{ add: ["clamps"], status: "ok" }],
+    });
   if (j.type === "housing" || j.type === "half-lap")
     ops.push({
       label: j.type === "housing" ? `Test-fit "${a.name}" into the cut in "${b.name}"` : `Test-fit the half-lap between "${a.name}" and "${b.name}"`,

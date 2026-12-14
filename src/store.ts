@@ -7,7 +7,18 @@ import { getStock } from "./core/catalog";
 import { defaultFeature, faceFrame, type FaceId, type Feature, type FeatureType } from "./core/features";
 import { qconj, qFromAxisAngle, qmul, qnormalize, qrot, type Quat } from "./core/frame";
 import { center, unionBoxes, type Axis, type Box, type Vec3 } from "./core/geometry";
-import { cutsParts, halfLapAxis, housingFeature, jointGeometry, overlapBox, recommendCount, recommendScrew } from "./core/joints";
+import {
+  defaultTenon,
+  halfLapAxis,
+  housingFeature,
+  jointGeometry,
+  miterCut,
+  needsOverlap,
+  overlapBox,
+  recommendCount,
+  recommendScrew,
+  tenonGeometry,
+} from "./core/joints";
 import { mirrorFeatures } from "./core/mirror";
 import {
   emptyProject,
@@ -415,10 +426,18 @@ export const useStore = create<State>((set, get) => ({
     if (selection.length !== 2) return null;
     let [a, b] = selection.map((id) => project.parts.find((x) => x.id === id)!);
     let joint: Joint;
-    if (cutsParts(type)) {
+    if (type === "mortise-tenon") {
+      // The tenon is on the part whose end touches the other.
+      const probe = (x: Part, y: Part) => tenonGeometry(x, y, { id: "", type, a: x.id, b: y.id, screwId: "", count: 0, modifiesParts: true });
+      if (!probe(a, b)) [a, b] = [b, a];
+      if (!probe(a, b)) return null;
+      joint = { id: newId("joint"), type, a: a.id, b: b.id, screwId: "", count: 0, modifiesParts: true, glue: true, tenon: defaultTenon(a, b)! };
+    } else if (needsOverlap(type)) {
       const o = overlapBox(a, b);
       if (!o) return null;
-      if (type === "housing") {
+      if (type === "miter") {
+        if (!miterCut(a, b, o, "") || !miterCut(b, a, o, "")) return null;
+      } else if (type === "housing") {
         // Cut into the bigger part (a shelf goes into a dado in the side, not the other way).
         const vol = (p: Part) => localSize(p).reduce((s, x) => s * x, 1);
         if (vol(a) > vol(b)) [a, b] = [b, a];

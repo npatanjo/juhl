@@ -71,6 +71,22 @@ export function mirrorFeature(f: Feature, axis: Axis, d: Dims): Feature {
       if (fr.v === axis) g = { ...g, v: D - f.v };
       return g;
     }
+    case "hole-row": {
+      const fr = faceFrame(f.face, d);
+      let g = { ...f, face: mirrorFace(f.face, axis) };
+      const last = f.spacing * (f.count - 1);
+      if (fr.u === axis) g = { ...g, u: D - f.u - (f.along === "u" ? last : 0) };
+      if (fr.v === axis) g = { ...g, v: D - f.v - (f.along === "v" ? last : 0) };
+      return g;
+    }
+    case "profile": {
+      const fr = faceFrame(f.face, d);
+      return {
+        ...f,
+        face: mirrorFace(f.face, axis),
+        points: f.points.map((p) => ({ ...p, u: fr.u === axis ? D - p.u : p.u, v: fr.v === axis ? D - p.v : p.v })),
+      };
+    }
     case "edge-profile":
       return { ...f, edges: f.edges.map((e) => mirrorEdge(e, axis)) };
     case "arc": {

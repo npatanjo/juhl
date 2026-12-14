@@ -8,7 +8,7 @@ import { getStock, type Stock } from "./catalog";
 import { featuresKey, type Feature } from "./features";
 import { findFinish, type Finish } from "./finishes";
 import { findScrew, type Screw } from "./hardware";
-import { cutsParts, jointGeometry, jointIssues, overlapBox, partFeatures } from "./joints";
+import { cutSpec, jointIssues, jointPresent } from "./joints";
 import { packBoards, layoutSheets, type BoardCut, type SheetLayout } from "./layout";
 import { localSize, partIssues, type Joint, type Part, type Project } from "./model";
 import { getSpecies, type Species } from "./species";
@@ -26,11 +26,14 @@ export interface CutGroup {
   label: string;
   stock: Stock;
   species: Species;
+  /** Length as cut: the part's length plus any tenons. */
   length: Ticks;
   width: Ticks;
+  /** Size as cut, [length, thickness, width], for drawings. */
+  dims: [Ticks, Ticks, Ticks];
   qty: number;
   parts: Part[];
-  /** Cuts and shaping, including cuts made by joints. */
+  /** Cuts and shaping, including cuts made by joints (tenons too). */
   features: Feature[];
   boardFeet: number;
   ops: OpPlan[];
@@ -94,7 +97,8 @@ export interface Plan {
 // ---------------------------------------------------------------------------
 // Cut list
 
-function sizeOps(p: Part, stock: Stock, tools: Tool[]): OpPlan[] {
+function sizeOps(part: Part, stock: Stock, tools: Tool[], length: Ticks = part.length): OpPlan[] {
+  const p = { ...part, length };
   const ops: OpPlan[] = [];
   const t = stock.thickness;
   if (stock.kind === "sheet") {
@@ -138,29 +142,31 @@ export function buildCutList(parts: Part[], tools: Tool[], joints: Joint[] = [])
   for (const p of parts) {
     const stock = getStock(p.stockId);
     const species = getSpecies(p.speciesId);
-    const features = partFeatures(p, joints, byId);
-    const key = `${stock.id}|${species.id}|${p.length}|${p.width}|${featuresKey(features)}`;
+    const spec = cutSpec(p, joints, byId);
+    const features = spec.features;
+    const d = spec.dims;
+    const key = `${stock.id}|${species.id}|${d[0]}|${p.width}|${featuresKey(features)}`;
     let g = groups.get(key);
     if (!g) {
-      const d = localSize(p, stock);
       g = {
         key,
         label: "",
         stock,
         species,
-        length: p.length,
+        length: d[0],
         width: p.width,
+        dims: [d[0], d[1], d[2]],
         qty: 0,
         parts: [],
         features,
         boardFeet: 0,
-        ops: [...sizeOps(p, stock, tools), ...features.flatMap((f) => featureOps(f, d, stock, tools))],
+        ops: [...sizeOps(p, stock, tools, d[0]), ...features.flatMap((f) => featureOps(f, d, stock, tools))],
       };
       groups.set(key, g);
     }
     g.qty++;
     g.parts.push(p);
-    g.boardFeet += stock.kind === "board" ? boardFeet(stock.thickness, p.width, p.length) : 0;
+    g.boardFeet += stock.kind === "board" ? boardFeet(stock.thickness, p.width, d[0]) : 0;
   }
   const list = [...groups.values()].sort(
     (a, b) =>
@@ -192,7 +198,12 @@ export function buildPlan(project: Project, tools: Tool[]): Plan {
 
   const cutList = buildCutList(parts, tools, joints);
   const labels = new Map<string, string>();
-  for (const g of cutList) for (const p of g.parts) labels.set(p.id, g.label);
+  const cutLength = new Map<string, Ticks>();
+  for (const g of cutList)
+    for (const p of g.parts) {
+      labels.set(p.id, g.label);
+      cutLength.set(p.id, g.length);
+    }
 
   // Boards
   const boardGroups = new Map<string, { stock: Stock; species: Species; cuts: BoardCut[] }>();
@@ -202,14 +213,15 @@ export function buildPlan(project: Project, tools: Tool[]): Plan {
     const species = getSpecies(p.speciesId);
     const key = `${stock.id}|${species.id}`;
     const label = labels.get(p.id) ?? "";
+    const length = cutLength.get(p.id) ?? p.length;
     if (stock.kind === "board") {
-      if (p.length > Math.max(...stock.lengths)) continue; // reported as a part issue
+      if (length > Math.max(...stock.lengths)) continue; // reported as a part issue
       const g = boardGroups.get(key) ?? { stock, species, cuts: [] };
-      g.cuts.push({ length: p.length, width: p.width, name: p.name, label });
+      g.cuts.push({ length, width: p.width, name: p.name, label });
       boardGroups.set(key, g);
     } else {
       const g = sheetGroups.get(key) ?? { stock, species, pieces: [] };
-      g.pieces.push({ length: p.length, width: p.width, name: p.name, label });
+      g.pieces.push({ length, width: p.width, name: p.name, label });
       sheetGroups.set(key, g);
     }
   }
@@ -250,7 +262,7 @@ export function buildPlan(project: Project, tools: Tool[]): Plan {
     const a = byId.get(j.a);
     const b = byId.get(j.b);
     if (!a || !b) continue;
-    if (cutsParts(j.type) ? !overlapBox(a, b) : !jointGeometry(a, b)) continue;
+    if (!jointPresent(j, a, b)) continue;
     const screw = j.count > 0 ? (findScrew(j.screwId) ?? null) : null;
     if (screw) screwCounts.set(screw.id, (screwCounts.get(screw.id) ?? 0) + j.count);
     if (j.type === "glue" || j.glue) glue = true;

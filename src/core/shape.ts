@@ -96,6 +96,24 @@ function cutterSolid(m: ManifoldToplevel, c: Cutter, d: Dims): Manifold | null {
       cyl.delete();
       return out;
     }
+    case "prism": {
+      const pts = c.outline.map(([u, v]) => [u * IN, v * IN] as [number, number]);
+      const cs = new m.CrossSection([pts], "NonZero");
+      const from = c.from <= 0.5 ? c.from - OVERSHOOT / IN : c.from;
+      const to = c.to >= d[c.n] - 0.5 ? c.to + OVERSHOOT / IN : c.to;
+      const h = (to - from) * IN;
+      if (!(h > 0) || cs.isEmpty()) {
+        cs.delete();
+        return null;
+      }
+      const ex = cs.extrude(h);
+      cs.delete();
+      const t: Vec3 = [0, 0, 0];
+      t[c.n] = from * IN;
+      const out = ex.transform(axisMatrix(c.n, c.u, c.v, t) as any);
+      ex.delete();
+      return out;
+    }
     case "edge": {
       const s = c.size * IN;
       if (!(s > 0)) return null;
@@ -106,7 +124,11 @@ function cutterSolid(m: ManifoldToplevel, c: Cutter, d: Dims): Manifold | null {
       t[c.along] = c.from * IN - OVERSHOOT;
       const [ip, iq] = c.inward;
       let solid: Manifold;
-      if (c.profile === "chamfer") {
+      if (c.profile === "cove") {
+        // A quarter circle centered on the corner.
+        const segs = Math.max(32, Math.min(96, Math.round(s * 64)));
+        solid = Manifold.cylinder(len, s, s, segs);
+      } else if (c.profile === "chamfer") {
         // A square turned 45° and centered on the edge leaves a triangle with legs s.
         const side = s * Math.SQRT2;
         const sq = Manifold.cube([side, side, len], false).translate([-side / 2, -side / 2, 0]);

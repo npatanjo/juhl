@@ -7,6 +7,7 @@ import { findSpecies, defaultSpecies } from "./species";
 import { featureIssues, featuresKey, type Dims, type Feature } from "./features";
 import { isIdentity, qconj, qnormalize, qrot, quarterTurnOf, type Quat } from "./frame";
 import { apply, IDENTITY, isOrientation, mul, rotatedSize, type Box, type Mat3, type Vec3 } from "./geometry";
+import type { Param, PartField } from "./params";
 import { DEFAULT_SNAP, inches, type Ticks } from "./units";
 
 export interface Part {
@@ -34,9 +35,29 @@ export interface Part {
   finishId?: string;
   /** Hidden in the 3D view (still in the plan). */
   hidden?: boolean;
+  /** The assembly this part belongs to (see Project.assemblies). */
+  group?: string;
+  /** Formulas that drive this part's size or position (see params.ts). */
+  exprs?: Partial<Record<PartField, string>>;
 }
 
-export type JointType = "screw" | "pocket-screw" | "glue" | "dowel" | "housing" | "half-lap";
+/** A named group of parts that moves and copies as one: a carcass, a drawer, a door. */
+export interface Assembly {
+  id: string;
+  name: string;
+}
+
+export type JointType = "screw" | "pocket-screw" | "glue" | "dowel" | "housing" | "half-lap" | "mortise-tenon" | "miter";
+
+/** Mortise-and-tenon sizes. The tenon grows out of part A's end into part B. */
+export interface TenonSpec {
+  /** How far the tenon goes into B. */
+  length: Ticks;
+  /** Thickness of the tenon (along A's thickness). */
+  thickness: Ticks;
+  /** Shoulder on each edge (along A's width). */
+  shoulder: Ticks;
+}
 
 export interface Joint {
   id: string;
@@ -54,6 +75,8 @@ export interface Joint {
   glue?: boolean;
   /** Half-laps: swap which part is cut from below. */
   flip?: boolean;
+  /** Mortise and tenon sizes. */
+  tenon?: TenonSpec;
 }
 
 export interface ProjectSettings {
@@ -67,6 +90,9 @@ export interface Project {
   parts: Part[];
   joints: Joint[];
   settings: ProjectSettings;
+  /** Named sizes used by formulas. */
+  params?: Param[];
+  assemblies?: Assembly[];
 }
 
 export const DEFAULT_SETTINGS: ProjectSettings = { snap: DEFAULT_SNAP, kerf: inches(1 / 8) };
@@ -199,6 +225,8 @@ export function makePart(stockId: string, opts: Partial<Part> = {}): Part {
     ...(opts.features?.length ? { features: opts.features } : {}),
     ...(opts.finishId ? { finishId: opts.finishId } : {}),
     ...(opts.hidden ? { hidden: true } : {}),
+    ...(opts.group ? { group: opts.group } : {}),
+    ...(opts.exprs && Object.keys(opts.exprs).length ? { exprs: opts.exprs } : {}),
   };
 }
 
@@ -229,8 +257,12 @@ export function partIssues(p: Part): string[] {
 // .furn files
 
 export const FILE_FORMAT = "furnature";
-/** 2 added features, frames, finishes and more joint types. Version 1 files open unchanged. */
-export const FILE_VERSION = 2;
+/**
+ * 2 added features, frames, finishes and more joint types. 3 added
+ * parameters, formulas, assemblies, mortise-and-tenon and miter joints.
+ * Older files open unchanged.
+ */
+export const FILE_VERSION = 3;
 
 export function serializeProject(p: Project): string {
   return JSON.stringify({ format: FILE_FORMAT, version: FILE_VERSION, project: p }, null, 2);
@@ -272,9 +304,24 @@ export function parseProject(text: string): Project {
       if (!Array.isArray(part.features)) delete part.features;
       else part.features = part.features.filter((f: Feature) => f && typeof f.id === "string" && typeof f.type === "string");
     }
+    if (part.exprs !== undefined) {
+      if (typeof part.exprs !== "object" || !part.exprs) delete part.exprs;
+      else
+        for (const k of Object.keys(part.exprs))
+          if (!["length", "width", "x", "y", "z"].includes(k) || typeof part.exprs[k] !== "string") delete part.exprs[k];
+    }
+    if (part.group !== undefined && typeof part.group !== "string") delete part.group;
   }
+  const params: Param[] = Array.isArray(p.params)
+    ? p.params.filter((x: Param) => x && typeof x.id === "string" && typeof x.name === "string" && isInt(x.value))
+    : [];
+  const assemblies: Assembly[] = Array.isArray(p.assemblies)
+    ? p.assemblies.filter((x: Assembly) => x && typeof x.id === "string" && typeof x.name === "string")
+    : [];
+  const groupIds = new Set(assemblies.map((a) => a.id));
+  for (const part of p.parts) if (part.group && !groupIds.has(part.group)) delete part.group;
   const ids = new Set(p.parts.map((x: Part) => x.id));
-  const JOINT_TYPES = ["screw", "pocket-screw", "glue", "dowel", "housing", "half-lap"];
+  const JOINT_TYPES = ["screw", "pocket-screw", "glue", "dowel", "housing", "half-lap", "mortise-tenon", "miter"];
   p.joints = p.joints.filter(
     (j: Joint) =>
       ids.has(j.a) &&
@@ -284,11 +331,20 @@ export function parseProject(text: string): Project {
       isInt(j.count) &&
       j.count >= 0,
   );
-  for (const j of p.joints) j.modifiesParts = j.type === "housing" || j.type === "half-lap";
-  return {
+  for (const j of p.joints) {
+    j.modifiesParts = ["housing", "half-lap", "mortise-tenon", "miter"].includes(j.type);
+    if (j.type === "mortise-tenon") {
+      const t = j.tenon;
+      if (!t || !isInt(t.length) || !isInt(t.thickness) || !isInt(t.shoulder)) delete j.tenon;
+    }
+  }
+  const out: Project = {
     name: typeof p.name === "string" ? p.name : "Untitled",
     parts: p.parts.map(normalizePart),
     joints: p.joints,
     settings: { ...DEFAULT_SETTINGS, ...(p.settings ?? {}) },
   };
+  if (params.length) out.params = params;
+  if (assemblies.length) out.assemblies = assemblies;
+  return out;
 }

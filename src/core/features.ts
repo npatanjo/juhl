@@ -127,7 +127,8 @@ export interface Hole extends FeatureBase {
 
 export interface EdgeProfile extends FeatureBase {
   type: "edge-profile";
-  profile: "chamfer" | "round";
+  /** Chamfer (flat 45°), round-over (convex) or cove (concave). */
+  profile: "chamfer" | "round" | "cove";
   size: Ticks;
   edges: EdgeId[];
 }
@@ -142,7 +143,39 @@ export interface Arc extends FeatureBase {
   rise: Ticks;
 }
 
-export type Feature = EndCut | Taper | Notch | Dado | Groove | Rabbet | Mortise | Hole | EdgeProfile | Arc;
+/** A row of equally spaced holes, like shelf-pin holes. */
+export interface HoleRow extends FeatureBase {
+  type: "hole-row";
+  face: FaceId;
+  /** First hole's center, in the face's own measurements. */
+  u: Ticks;
+  v: Ticks;
+  /** The row runs along the face's u or v direction. */
+  along: "u" | "v";
+  count: number;
+  spacing: Ticks;
+  diameter: Ticks;
+  depth: Ticks;
+  through: boolean;
+}
+
+/** A point of a sketched outline, in the face's own measurements. Round points get a smooth curve through them. */
+export interface SketchPoint {
+  u: Ticks;
+  v: Ticks;
+  round?: boolean;
+}
+
+/** Any outline you draw on a face, cut in to a depth or all the way through. */
+export interface Profile extends FeatureBase {
+  type: "profile";
+  face: FaceId;
+  points: SketchPoint[];
+  depth: Ticks;
+  through: boolean;
+}
+
+export type Feature = EndCut | Taper | Notch | Dado | Groove | Rabbet | Mortise | Hole | HoleRow | EdgeProfile | Arc | Profile;
 export type FeatureType = Feature["type"];
 
 /** Feature types a person can add from the part panel, in menu order. */
@@ -155,8 +188,10 @@ export const FEATURE_MENU: { type: FeatureType; label: string; hint: string }[] 
   { type: "rabbet", label: "Rabbet (step on an edge)", hint: "A step along an edge or end, for a back panel or a corner joint." },
   { type: "mortise", label: "Mortise / pocket", hint: "A rectangular hole for a tenon, or a recess." },
   { type: "hole", label: "Hole", hint: "A drilled hole, through or partway." },
-  { type: "edge-profile", label: "Chamfer or round-over", hint: "Ease sharp edges or round the corners." },
+  { type: "hole-row", label: "Row of holes (shelf pins)", hint: "Evenly spaced holes, like shelf-pin holes or a dowel row." },
+  { type: "edge-profile", label: "Chamfer, round-over or cove", hint: "Ease sharp edges, round them, or cut a hollow." },
   { type: "arc", label: "Curved cut", hint: "An arch cut into an edge or end." },
+  { type: "profile", label: "Sketch a shape…", hint: "Draw any outline on a face and cut it out or sink it in." },
 ];
 
 export const FEATURE_NAME: Record<FeatureType, string> = {
@@ -168,8 +203,10 @@ export const FEATURE_NAME: Record<FeatureType, string> = {
   rabbet: "Rabbet",
   mortise: "Mortise",
   hole: "Hole",
+  "hole-row": "Row of holes",
   "edge-profile": "Edge profile",
   arc: "Curved cut",
+  profile: "Sketch cut",
 };
 
 // ---------------------------------------------------------------------------
@@ -320,10 +357,12 @@ export type Cutter =
   | { kind: "plane"; normal: Vec3; offset: number; within?: Box3 }
   /** Remove a cylinder along a part axis. */
   | { kind: "cylinder"; axis: Axis; center: [number, number]; radius: number; from: number; to: number }
-  /** Remove a chamfer or round-over along an edge. */
+  /** Remove a prism: an outline (on axes u, v) swept along axis n from `from` to `to`. */
+  | { kind: "prism"; u: Axis; v: Axis; n: Axis; outline: [number, number][]; from: number; to: number }
+  /** Remove a chamfer, round-over or cove along an edge. */
   | {
       kind: "edge";
-      profile: "chamfer" | "round";
+      profile: "chamfer" | "round" | "cove";
       along: Axis;
       /** The two other axes, the corner's coordinate on each, and which way is into the part. */
       p: Axis;
@@ -425,6 +464,18 @@ export function cuttersFor(f: Feature, d: Dims): Cutter[] {
       const center: [number, number] = a === fr.u ? [f.u, f.v] : [f.v, f.u];
       return [{ kind: "cylinder", axis: fr.n, center, radius: f.diameter / 2, from, to }];
     }
+    case "hole-row":
+      return rowHoles(f).flatMap((h) => cuttersFor(h, d));
+    case "profile": {
+      const fr = faceFrame(f.face, d);
+      const outline = sketchOutline(f.points);
+      if (outline.length < 3) return [];
+      const depth = f.through ? fr.maxDepth : Math.min(f.depth, fr.maxDepth);
+      if (!(depth > 0)) return [];
+      const from = fr.inward > 0 ? fr.plane : fr.plane - depth;
+      const to = fr.inward > 0 ? fr.plane + depth : fr.plane;
+      return [{ kind: "prism", u: fr.u, v: fr.v, n: fr.n, outline, from, to }];
+    }
     case "edge-profile": {
       const out: Cutter[] = [];
       for (const id of new Set(f.edges)) {
@@ -466,6 +517,69 @@ export function cuttersFor(f: Feature, d: Dims): Cutter[] {
 
 const clampAngle = (a: number) => Math.max(-75, Math.min(75, a || 0));
 
+/** The single holes of a row. */
+export function rowHoles(f: HoleRow): Hole[] {
+  const n = Math.max(0, Math.min(200, Math.round(f.count)));
+  return Array.from({ length: n }, (_, i) => ({
+    id: `${f.id}:${i}`,
+    type: "hole" as const,
+    face: f.face,
+    u: f.along === "u" ? f.u + i * f.spacing : f.u,
+    v: f.along === "v" ? f.v + i * f.spacing : f.v,
+    diameter: f.diameter,
+    depth: f.depth,
+    through: f.through,
+  }));
+}
+
+/**
+ * The outline of a sketch as a closed polygon (ticks). Straight lines join
+ * sharp points; the curve passes smoothly through round points
+ * (Catmull-Rom with zero tangents at sharp points).
+ */
+export function sketchOutline(points: SketchPoint[], stepsPerCurve = 12): [number, number][] {
+  const n = points.length;
+  if (n < 3) return points.map((p) => [p.u, p.v]);
+  const out: [number, number][] = [];
+  const tangent = (i: number): [number, number] => {
+    const p = points[(i + n) % n];
+    if (!p.round) return [0, 0];
+    const a = points[(i - 1 + n) % n];
+    const b = points[(i + 1) % n];
+    return [(b.u - a.u) / 2, (b.v - a.v) / 2];
+  };
+  for (let i = 0; i < n; i++) {
+    const p0 = points[i];
+    const p1 = points[(i + 1) % n];
+    const m0 = tangent(i);
+    const m1 = tangent(i + 1);
+    out.push([p0.u, p0.v]);
+    if (!p0.round && !p1.round) continue;
+    for (let k = 1; k < stepsPerCurve; k++) {
+      const t = k / stepsPerCurve;
+      const t2 = t * t, t3 = t2 * t;
+      const h00 = 2 * t3 - 3 * t2 + 1, h10 = t3 - 2 * t2 + t, h01 = -2 * t3 + 3 * t2, h11 = t3 - t2;
+      out.push([
+        h00 * p0.u + h10 * m0[0] + h01 * p1.u + h11 * m1[0],
+        h00 * p0.v + h10 * m0[1] + h01 * p1.v + h11 * m1[1],
+      ]);
+    }
+  }
+  return out;
+}
+
+/** Area of a sketch's outline, in square ticks (always positive). */
+export function sketchArea(points: SketchPoint[]): number {
+  const o = sketchOutline(points);
+  let a = 0;
+  for (let i = 0; i < o.length; i++) {
+    const [x0, y0] = o[i];
+    const [x1, y1] = o[(i + 1) % o.length];
+    a += x0 * y1 - x1 * y0;
+  }
+  return Math.abs(a / 2);
+}
+
 // ---------------------------------------------------------------------------
 // New features with sensible starting sizes
 
@@ -502,6 +616,42 @@ export function defaultFeature(type: FeatureType, d: Dims, id: string): Feature 
     }
     case "hole":
       return { id, type, face: "face1", u: r16(L / 2), v: r16(W / 2), diameter: inches(3 / 8), depth: T, through: true };
+    case "hole-row": {
+      // Shelf pins: 1/4" holes, 3/8" deep, every 1-1/4", 1-1/2" in from an edge.
+      const fr = faceFrame("face1", d);
+      const spacing = inches(1.25);
+      const count = Math.max(1, Math.min(30, Math.floor((fr.su - inches(4)) / spacing) + 1));
+      return {
+        id,
+        type,
+        face: "face1",
+        u: r16((fr.su - (count - 1) * spacing) / 2),
+        v: r16(Math.min(inches(1.5), fr.sv / 4)),
+        along: "u",
+        count,
+        spacing,
+        diameter: inches(1 / 4),
+        depth: Math.min(inches(3 / 8), r16(T / 2)),
+        through: false,
+      };
+    }
+    case "profile": {
+      // A rounded bracket shape cut from a corner, to start from.
+      const s = Math.min(r16(W * 0.6), r16(L * 0.4));
+      return {
+        id,
+        type,
+        face: "face1",
+        points: [
+          { u: L - s, v: W + inches(1 / 4) },
+          { u: L + inches(1 / 4), v: W + inches(1 / 4) },
+          { u: L + inches(1 / 4), v: W - s },
+          { u: L - r16(s * 0.3), v: W - r16(s * 0.3), round: true },
+        ],
+        depth: T,
+        through: true,
+      };
+    }
     case "edge-profile":
       return { id, type, profile: "round", size: inches(1 / 8), edges: ["face1-edge1", "face1-edge2", "face1-end1", "face1-end2"] };
     case "arc":
@@ -546,8 +696,15 @@ export function describeFeature(f: Feature, d: Dims): string {
       const fr = faceFrame(f.face, d);
       return `${fl(f.diameter)} hole in ${FACE_LABEL[f.face]}, ${f.through ? "through" : `${fl(f.depth)} deep`}, centered ${fl(f.u)} from ${fr.uFrom} and ${fl(f.v)} from ${fr.vFrom}`;
     }
+    case "hole-row": {
+      const fr = faceFrame(f.face, d);
+      const first = `first centered ${fl(f.u)} from ${fr.uFrom} and ${fl(f.v)} from ${fr.vFrom}`;
+      return `${f.count} × ${fl(f.diameter)} holes in ${FACE_LABEL[f.face]}, ${f.through ? "through" : `${fl(f.depth)} deep`}, ${fl(f.spacing)} apart along ${f.along === "u" ? `the ${fr.u === 0 ? "length" : "width"}` : `the ${fr.v === 2 ? "width" : "thickness"}`}; ${first}`;
+    }
+    case "profile":
+      return `Sketch cut in ${FACE_LABEL[f.face]}: ${f.points.length}-point outline${f.points.some((p) => p.round) ? " with curves" : ""}, ${f.through ? "through" : `${fl(f.depth)} deep`}`;
     case "edge-profile": {
-      const what = f.profile === "chamfer" ? `${fl(f.size)} chamfer` : `${fl(f.size)} round-over`;
+      const what = f.profile === "chamfer" ? `${fl(f.size)} chamfer` : f.profile === "cove" ? `${fl(f.size)} cove` : `${fl(f.size)} round-over`;
       const preset = EDGE_PRESETS.find((p) => p.edges.length === f.edges.length && p.edges.every((e) => f.edges.includes(e)));
       return `${what} on ${preset ? preset.label.toLowerCase() : `${f.edges.length} edge${f.edges.length === 1 ? "" : "s"}`}`;
     }
@@ -612,6 +769,24 @@ export function featureIssues(f: Feature, d: Dims): string[] {
       if (!f.through) pos(f.depth, "Depth");
       break;
     }
+    case "hole-row": {
+      pos(f.diameter, "Diameter");
+      if (f.count < 1) out.push("A row needs at least one hole.");
+      if (f.count > 1) pos(f.spacing, "Spacing");
+      if (!f.through) pos(f.depth, "Depth");
+      const fr = faceFrame(f.face, d);
+      const r = f.diameter / 2;
+      const lastU = f.along === "u" ? f.u + (f.count - 1) * f.spacing : f.u;
+      const lastV = f.along === "v" ? f.v + (f.count - 1) * f.spacing : f.v;
+      if (f.u - r < 0 || f.v - r < 0 || lastU + r > fr.su || lastV + r > fr.sv) out.push("The row runs off the face.");
+      if (f.count > 1 && f.spacing < f.diameter) out.push("The holes overlap.");
+      break;
+    }
+    case "profile":
+      if (f.points.length < 3) out.push("Draw at least three points.");
+      else if (sketchArea(f.points) < 4) out.push("The outline has no area.");
+      if (!f.through) pos(f.depth, "Depth");
+      break;
     case "edge-profile":
       pos(f.size, "Size");
       if (!f.edges.length) out.push("Pick at least one edge.");

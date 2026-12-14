@@ -3,7 +3,18 @@ import { STOCK, getStock } from "../core/catalog";
 import { FINISHES, findFinish } from "../core/finishes";
 import { qFromAngles, qToAngles, type Angles } from "../core/frame";
 import { SCREWS, getScrew } from "../core/hardware";
-import { cutsParts, jointCuts, jointGeometry, jointIssues, overlapBox, recommendCount, recommendScrew } from "../core/joints";
+import {
+  cutsParts,
+  defaultTenon,
+  jointCuts,
+  jointGeometry,
+  jointIssues,
+  miterCut,
+  overlapBox,
+  recommendCount,
+  recommendScrew,
+  tenonGeometry,
+} from "../core/joints";
 import { partFrame, partIssues, partWorldBox, sizeLimits, type Joint, type Part } from "../core/model";
 import { getSpecies, speciesFor, SPECIES } from "../core/species";
 import { formatLength, inches } from "../core/units";
@@ -19,6 +30,8 @@ export const JOINT_LABEL: Record<Joint["type"], string> = {
   dowel: "Dowels and glue",
   housing: "Housed (dado, rabbet, notch or mortise)",
   "half-lap": "Half-lap",
+  "mortise-tenon": "Mortise and tenon",
+  miter: "Miter",
 };
 
 export function Inspector() {
@@ -82,7 +95,8 @@ function unionWorld(parts: Part[]): [number, number, number] {
 
 function jointText(j: Joint): string {
   if (j.type === "glue") return "glue";
-  if (cutsParts(j.type)) return `${j.type === "housing" ? "housed" : "half-lap"}${j.glue ? ", glued" : ""}${j.count ? `, ${j.count} screws` : ""}`;
+  if (cutsParts(j.type))
+    return `${{ housing: "housed", "half-lap": "half-lap", miter: "miter", "mortise-tenon": "mortise and tenon" }[j.type as string] ?? j.type}${j.glue ? ", glued" : ""}${j.count ? `, ${j.count} screws` : ""}`;
   return `${j.count} × ${getScrew(j.screwId).name}`;
 }
 
@@ -346,6 +360,9 @@ function MultiEditor({ parts }: { parts: Part[] }) {
   const sameFinish = parts.every((p) => p.finishId === parts[0].finishId);
   const pair = parts.length === 2 ? jointGeometry(parts[0], parts[1]) : null;
   const overlap = parts.length === 2 ? overlapBox(parts[0], parts[1]) : null;
+  const miterOk = !!overlap && !!miterCut(parts[0], parts[1], overlap, "") && !!miterCut(parts[1], parts[0], overlap, "");
+  const probe = (x: Part, y: Part) => !!tenonGeometry(x, y, { id: "", type: "mortise-tenon", a: x.id, b: y.id, screwId: "", count: 0, modifiesParts: true });
+  const tenonOk = parts.length === 2 && !overlap && (probe(parts[0], parts[1]) || probe(parts[1], parts[0]));
   return (
     <>
       <h2>{parts.length} parts selected</h2>
@@ -381,6 +398,11 @@ function MultiEditor({ parts }: { parts: Part[] }) {
                   Housed joint
                 </button>
                 <button onClick={() => addJoint("half-lap")}>Half-lap</button>
+                {miterOk && (
+                  <button onClick={() => addJoint("miter")} title="Both parts cut at an angle so the corner shows no end grain">
+                    Miter
+                  </button>
+                )}
               </div>
             </>
           ) : pair ? (
@@ -393,6 +415,11 @@ function MultiEditor({ parts }: { parts: Part[] }) {
               )}
               <p className="muted small">Screws go through the thinner part. Swap direction on the joint to screw from the other side.</p>
               <div className="btn-row">
+                {tenonOk && (
+                  <button onClick={() => addJoint("mortise-tenon")} title="A tenon on the end of one part fits a mortise in the other">
+                    Mortise and tenon
+                  </button>
+                )}
                 {CONTACT_JOINTS.map((t) => (
                   <button key={t} className={t === "screw" ? "primary" : ""} onClick={() => addJoint(t)}>
                     {t === "screw" ? "Screw together" : t === "pocket-screw" ? "Pocket screws" : t === "glue" ? "Glue" : "Dowels"}
@@ -422,9 +449,11 @@ function JointEditor({ joint, parts }: { joint: Joint; parts: Part[] }) {
   const issues = jointIssues(joint, byId);
   const g = a && b ? jointGeometry(a, b) : null;
   const cutting = cutsParts(joint.type);
+  const tenonPossible = !!a && !!b && !!tenonGeometry(a, b, { ...joint, type: "mortise-tenon" });
   const fastenerKind = joint.type === "screw" ? "wood" : joint.type === "pocket-screw" ? "pocket" : joint.type === "dowel" ? "dowel" : null;
   const fasteners = SCREWS.filter((s) => s.kind === fastenerKind);
-  const types: Joint["type"][] = cutting ? ["housing", "half-lap"] : CONTACT_JOINTS;
+  const types: Joint["type"][] =
+    joint.type === "mortise-tenon" ? ["mortise-tenon", ...CONTACT_JOINTS] : cutting ? ["housing", "half-lap", "miter"] : [...CONTACT_JOINTS, ...(tenonPossible ? ["mortise-tenon" as const] : [])];
   return (
     <>
       <h2>Joint</h2>
@@ -437,10 +466,12 @@ function JointEditor({ joint, parts }: { joint: Joint; parts: Part[] }) {
           value={joint.type}
           onChange={(e) => {
             const type = e.target.value as Joint["type"];
-            if (cutsParts(type)) return updateJoint(joint.id, { type });
+            if (type === "mortise-tenon" && a && b)
+              return updateJoint(joint.id, { type, modifiesParts: true, count: 0, screwId: "", glue: true, tenon: joint.tenon ?? defaultTenon(a, b) ?? undefined });
+            if (cutsParts(type)) return updateJoint(joint.id, { type, modifiesParts: true });
             const screwId = g && type !== "glue" ? recommendScrew(g, type).id : "";
             const count = g && type !== "glue" ? recommendCount(g, type) : 0;
-            updateJoint(joint.id, { type, screwId, count, glue: type === "glue" || type === "dowel" ? true : joint.glue });
+            updateJoint(joint.id, { type, screwId, count, modifiesParts: false, glue: type === "glue" || type === "dowel" ? true : joint.glue });
           }}
         >
           {types.map((t) => (
@@ -490,11 +521,31 @@ function JointEditor({ joint, parts }: { joint: Joint; parts: Part[] }) {
           {joint.type === "screw" && ` Suggested: ${recommendScrew(g, "screw").name}.`}
         </p>
       )}
+      {joint.type === "mortise-tenon" && joint.tenon && (
+        <>
+          <label className="field">
+            Tenon length
+            <LengthInput value={joint.tenon.length} min={inches(1 / 4)} onChange={(v) => updateJoint(joint.id, { tenon: { ...joint.tenon!, length: v } })} />
+          </label>
+          <label className="field">
+            Tenon thickness
+            <LengthInput value={joint.tenon.thickness} min={inches(1 / 8)} onChange={(v) => updateJoint(joint.id, { tenon: { ...joint.tenon!, thickness: v } })} />
+          </label>
+          <label className="field">
+            Shoulders
+            <LengthInput value={joint.tenon.shoulder} min={0} onChange={(v) => updateJoint(joint.id, { tenon: { ...joint.tenon!, shoulder: v } })} />
+          </label>
+        </>
+      )}
       {cutting && (
         <p className="muted small">
           {joint.type === "housing"
             ? `"${b?.name}" is cut where "${a?.name}" overlaps it. Move the parts and the cut follows.`
-            : "Each part is cut halfway where they cross, so they lock together flush."}
+            : joint.type === "miter"
+              ? "Both ends are cut at an angle from the outside corner to the inside corner, so they meet with no end grain showing."
+              : joint.type === "mortise-tenon"
+                ? `"${a?.name}" gets a tenon on its end (added to its cut length) and "${b?.name}" gets a mortise to fit.`
+                : "Each part is cut halfway where they cross, so they lock together flush."}
         </p>
       )}
       {issues.length > 0 && (
@@ -506,7 +557,7 @@ function JointEditor({ joint, parts }: { joint: Joint; parts: Part[] }) {
       )}
       <div className="btn-row">
         <button onClick={() => updateJoint(joint.id, { a: joint.b, b: joint.a })} title={cutting ? "Cut the other part instead" : "Screw from the other part"}>
-          {cutting && joint.type === "housing" ? "Cut the other part" : "Swap direction"}
+          {cutting && joint.type === "housing" ? "Cut the other part" : joint.type === "mortise-tenon" ? "Tenon on the other part" : "Swap direction"}
         </button>
         {joint.type === "half-lap" && <button onClick={() => updateJoint(joint.id, { flip: !joint.flip })}>Flip which is on top</button>}
         <button className="danger" onClick={() => deleteJoint(joint.id)}>

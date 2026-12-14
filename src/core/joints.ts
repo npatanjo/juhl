@@ -12,7 +12,7 @@ import { SCREWS, getScrew, type Screw } from "./hardware";
 import { qconj, qrot, qSame, type Quat } from "./frame";
 import { findContact, intersects, type Axis, type Box, type Contact, type Vec3 } from "./geometry";
 import type { Dims, Feature } from "./features";
-import { localSize, partBox, partFrame, partSize, type Joint, type JointType, type Part } from "./model";
+import { localSize, partBox, partFrame, partSize, type Joint, type JointType, type Part, type TenonSpec } from "./model";
 import { formatLength, inches, type Ticks } from "./units";
 
 export interface JointGeometry {
@@ -171,7 +171,12 @@ export function overlapBox(a: Part, b: Part): Box | null {
 const maxScrew = (g: JointGeometry) => g.throughDepth + g.biteDepth - inches(1 / 8);
 
 export const usesFastener = (t: JointType) => t === "screw" || t === "pocket-screw" || t === "dowel";
-export const cutsParts = (t: JointType) => t === "housing" || t === "half-lap";
+/** Joints that cut into the parts. */
+export const cutsParts = (t: JointType) => t === "housing" || t === "half-lap" || t === "miter" || t === "mortise-tenon";
+/** Joints whose parts must overlap (the rest must touch). */
+export const needsOverlap = (t: JointType) => t === "housing" || t === "half-lap" || t === "miter";
+/** Is the joint's geometry there: overlapping or touching as the type needs? */
+export const jointPresent = (j: Joint, a: Part, b: Part) => (needsOverlap(j.type) ? !!overlapBox(a, b) : !!jointGeometry(a, b));
 
 /**
  * Pick a fastener. Wood screws: about 1" of thread in the second part (or
@@ -225,6 +230,11 @@ export function jointIssues(j: Joint, parts: Map<string, Part>): string[] {
   const a = parts.get(j.a);
   const b = parts.get(j.b);
   if (!a || !b) return ["This joint refers to a part that no longer exists."];
+  if (j.type === "mortise-tenon") {
+    if (!sameFrame(a, b)) return ["Joint cuts need both parts at the same angle."];
+    const t = tenonGeometry(a, b, j);
+    return t ? tenonIssues(t, a, b) : [`The end of "${a.name}" needs to touch a face of "${b.name}" for a mortise and tenon.`];
+  }
   if (cutsParts(j.type)) {
     if (!sameFrame(a, b)) return ["Joint cuts need both parts at the same angle."];
     const o = overlapBox(a, b);
@@ -236,6 +246,9 @@ export function jointIssues(j: Joint, parts: Map<string, Part>): string[] {
     if (j.type === "housing") {
       const cut = housingFeature(b, o, j.id);
       if (!cut) issues.push(`The cut would split "${b.name}" in two. Overlap the parts less.`);
+    } else if (j.type === "miter") {
+      if (!miterCut(a, b, o, j.id) || !miterCut(b, a, o, j.id))
+        issues.push("For a miter, the parts must meet at a corner, each running to the outside of the other.");
     } else {
       if (!halfLapAxis(a, b, o)) issues.push("For a half-lap the parts must cross, each passing fully through the other's thickness.");
     }
@@ -406,6 +419,198 @@ export function halfLapAxis(a: Part, b: Part, o: Box): Axis | null {
   return best;
 }
 
+// ---------------------------------------------------------------------------
+// Miters
+
+/** Which frame axis a part-local axis lies along, and which way. */
+function frameAxisOf(p: Part, local: Axis): { axis: Axis; sign: 1 | -1 } {
+  const m = p.rot;
+  for (let i = 0 as Axis; i < 3; i = (i + 1) as Axis) {
+    const v = m[i * 3 + local];
+    if (v) return { axis: i, sign: v > 0 ? 1 : -1 };
+  }
+  return { axis: 0, sign: 1 };
+}
+
+/**
+ * The end cut that miters part P where it overlaps Q at a corner. The cut runs
+ * from the outside corner of the overlap to the inside corner, so each part
+ * keeps the triangle on its own side. Null when the parts don't meet as a corner.
+ */
+export function miterCut(p: Part, q: Part, o: Box, jointId: string): Feature | null {
+  const bp = partBox(p);
+  const bq = partBox(q);
+  const ap = frameAxisOf(p, 0);
+  const aq = frameAxisOf(q, 0);
+  if (ap.axis === aq.axis) return null;
+  const A = ap.axis;
+  const B = aq.axis;
+  // The overlap is at one end of each part, and spans each part's full size across.
+  const atEnd = (bx: Box, ax: Axis) => (o.min[ax] === bx.min[ax] ? -1 : o.max[ax] === bx.max[ax] ? 1 : 0);
+  const pEnd = atEnd(bp, A);
+  const qEnd = atEnd(bq, B);
+  if (!pEnd || !qEnd) return null;
+  if (o.min[B] !== bp.min[B] || o.max[B] !== bp.max[B]) return null;
+  if (o.min[A] !== bq.min[A] || o.max[A] !== bq.max[A]) return null;
+  // Q's body leaves the overlap toward -qEnd along B; P's short side faces that way.
+  const towardQ = -qEnd;
+  // Which of P's local axes runs along B.
+  const k = ([1, 2] as Axis[]).find((l) => frameAxisOf(p, l).axis === B);
+  if (k === undefined) return null;
+  const shortPositive = towardQ * frameAxisOf(p, k).sign > 0;
+  const angle = (Math.atan((o.max[A] - o.min[A]) / (o.max[B] - o.min[B])) * 180) / Math.PI;
+  const deg = Math.round(angle * 100) / 100;
+  // The overlap is at P's frame max (pEnd = 1) or min along A; local x may run either way.
+  const end = pEnd * ap.sign > 0 ? "end2" : "end1";
+  const signed = shortPositive ? deg : -deg;
+  return k === 2
+    ? { id: `joint:${jointId}`, type: "end-cut", end, miter: signed, bevel: 0 }
+    : { id: `joint:${jointId}`, type: "end-cut", end, miter: 0, bevel: signed };
+}
+
+// ---------------------------------------------------------------------------
+// Mortise and tenon
+
+export interface TenonGeometry {
+  /** A's end that carries the tenon. */
+  end: "end1" | "end2";
+  /** Frame-axis box of the tenon (inside B), which is also the mortise. */
+  box: Box;
+  /** How deep B is behind the contact face (for checks). */
+  bDepth: Ticks;
+  spec: TenonSpec;
+}
+
+/** Sensible tenon sizes for A going into B. */
+export function defaultTenon(a: Part, b: Part): TenonSpec | null {
+  const g = jointGeometry(a, b);
+  if (!g) return null;
+  const [, T, W] = localSize(a);
+  const r16 = (t: number) => Math.max(4, Math.round(t / 4) * 4);
+  const thickness = Math.max(inches(1 / 4), r16(T / 3));
+  const shoulder = W >= inches(2) ? inches(1 / 4) : r16(W / 8);
+  const length = Math.min(inches(1.25), r16((g.biteDepth * 2) / 3));
+  return { length, thickness, shoulder };
+}
+
+/** Where A's tenon goes. Null unless A's end touches a face of B (same angle). */
+export function tenonGeometry(a: Part, b: Part, j: Joint): TenonGeometry | null {
+  if (!sameFrame(a, b)) return null;
+  const g = jointGeometry(a, b);
+  if (!g) return null;
+  const ax = frameAxisOf(a, 0);
+  if (ax.axis !== g.contact.axis) return null;
+  const spec = j.tenon ?? defaultTenon(a, b);
+  if (!spec) return null;
+  const ba = partBox(a);
+  const bb = partBox(b);
+  const A = ax.axis;
+  // Does B sit past A's max end or its min end?
+  const pastMax = bb.min[A] >= ba.max[A];
+  const plane = pastMax ? ba.max[A] : ba.min[A];
+  const th = frameAxisOf(a, 1).axis;
+  const wd = frameAxisOf(a, 2).axis;
+  const box: Box = { min: [0, 0, 0], max: [0, 0, 0] };
+  box.min[A] = pastMax ? plane : plane - spec.length;
+  box.max[A] = pastMax ? plane + spec.length : plane;
+  const mid = Math.round((ba.min[th] + ba.max[th]) / 2);
+  box.min[th] = mid - Math.round(spec.thickness / 2);
+  box.max[th] = box.min[th] + spec.thickness;
+  box.min[wd] = ba.min[wd] + spec.shoulder;
+  box.max[wd] = ba.max[wd] - spec.shoulder;
+  const end = (pastMax ? 1 : -1) * ax.sign > 0 ? "end2" : "end1";
+  return { end, box, bDepth: pastMax ? bb.max[A] - plane : plane - bb.min[A], spec };
+}
+
+function tenonIssues(t: TenonGeometry, a: Part, b: Part): string[] {
+  const out: string[] = [];
+  const [, T, W] = localSize(a);
+  if (t.spec.thickness >= T) out.push(`The tenon is as thick as "${a.name}".`);
+  if (t.spec.shoulder * 2 >= W) out.push("The shoulders leave no tenon.");
+  if (t.spec.length >= t.bDepth) out.push(`The tenon is longer than "${b.name}" is deep, so it would come out the far side.`);
+  const bb = partBox(b);
+  for (let i = 0; i < 3; i++)
+    if (t.box.min[i] < bb.min[i] || t.box.max[i] > bb.max[i]) {
+      out.push(`The mortise runs off the side of "${b.name}".`);
+      break;
+    }
+  return out;
+}
+
+/** The mortise a mortise-and-tenon joint cuts into B. */
+export function mortiseFeature(b: Part, t: TenonGeometry, jointId: string): Feature | null {
+  return boxAsFeature(frameBoxToLocal(b, t.box), localSize(b), `joint:${jointId}`);
+}
+
+/**
+ * Tenons make a part longer than it looks in the design (the tenon is hidden
+ * inside the other part). This gives the part as it's cut: its length with
+ * tenons, its own features shifted to match, and the cheek and shoulder cuts.
+ */
+export function cutSpec(part: Part, joints: Joint[], byId: Map<string, Part>): { dims: Dims; features: Feature[]; tenons: number } {
+  const base = partFeatures(part, joints, byId);
+  const [L, T, W] = localSize(part);
+  let add1 = 0;
+  let add2 = 0;
+  const tenons: { end: "end1" | "end2"; spec: TenonSpec; jointId: string }[] = [];
+  for (const j of joints) {
+    if (j.type !== "mortise-tenon" || j.a !== part.id) continue;
+    const b = byId.get(j.b);
+    if (!b) continue;
+    const t = tenonGeometry(part, b, j);
+    if (!t) continue;
+    tenons.push({ end: t.end, spec: t.spec, jointId: j.id });
+    if (t.end === "end1") add1 = Math.max(add1, t.spec.length);
+    else add2 = Math.max(add2, t.spec.length);
+  }
+  if (!tenons.length) return { dims: [L, T, W], features: base, tenons: 0 };
+  const L2 = L + add1 + add2;
+  const dims: Dims = [L2, T, W];
+  const shifted = add1 ? shiftAlong(base, add1) : base;
+  const cuts: Feature[] = [];
+  for (const t of tenons) {
+    const x0 = t.end === "end1" ? 0 : L2 - t.spec.length;
+    const x1 = x0 + t.spec.length;
+    const c0 = Math.round((T - t.spec.thickness) / 2);
+    const c1 = c0 + t.spec.thickness;
+    const boxes: Box[] = [
+      { min: [x0, 0, 0], max: [x1, c0, W] },
+      { min: [x0, c1, 0], max: [x1, T, W] },
+      { min: [x0, 0, 0], max: [x1, T, t.spec.shoulder] },
+      { min: [x0, 0, W - t.spec.shoulder], max: [x1, T, W] },
+    ];
+    boxes.forEach((bx, i) => {
+      const f = boxAsFeature(bx, dims, `tenon:${t.jointId}:${i}`);
+      if (f) cuts.push(f);
+    });
+  }
+  return { dims, features: [...shifted, ...cuts], tenons: tenons.length };
+}
+
+/** Move features along the length (for a tenon added at End 1). */
+function shiftAlong(fs: Feature[], dx: Ticks): Feature[] {
+  return fs.map((f) => {
+    switch (f.type) {
+      case "taper":
+      case "arc":
+        return f.type === "arc" && !f.side.startsWith("edge") ? f : { ...f, from: f.from + dx, to: f.to + dx };
+      case "notch":
+        return f.side.startsWith("edge") ? { ...f, at: f.at + dx } : f;
+      case "dado":
+        return { ...f, at: f.at + dx };
+      case "mortise":
+      case "hole":
+      case "hole-row":
+        return faceAlongLength(f.face) ? { ...f, u: f.u + dx } : f;
+      case "profile":
+        return faceAlongLength(f.face) ? { ...f, points: f.points.map((p) => ({ ...p, u: p.u + dx })) } : f;
+      default:
+        return f;
+    }
+  });
+}
+const faceAlongLength = (face: string) => !face.startsWith("end");
+
 /** The cuts a joint makes in a part (empty for joints that don't cut). */
 export function jointCuts(part: Part, joints: Joint[], byId: Map<string, Part>): Feature[] {
   const out: Feature[] = [];
@@ -414,11 +619,21 @@ export function jointCuts(part: Part, joints: Joint[], byId: Map<string, Part>):
     const a = byId.get(j.a);
     const b = byId.get(j.b);
     if (!a || !b) continue;
+    if (j.type === "mortise-tenon") {
+      if (part.id !== j.b) continue;
+      const t = tenonGeometry(a, b, j);
+      const f = t && mortiseFeature(b, t, j.id);
+      if (f) out.push(f);
+      continue;
+    }
     const o = overlapBox(a, b);
     if (!o) continue;
     if (j.type === "housing") {
       if (part.id !== j.b) continue;
       const f = housingFeature(b, o, j.id);
+      if (f) out.push(f);
+    } else if (j.type === "miter") {
+      const f = part.id === j.a ? miterCut(a, b, o, j.id) : miterCut(b, a, o, j.id);
       if (f) out.push(f);
     } else {
       const ax = halfLapAxis(a, b, o);

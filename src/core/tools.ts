@@ -220,6 +220,7 @@ export function defaultTools(): Tool[] {
       caps: [{ op: "sand", accuracy: 2, speed: 1 }],
     },
     { id: "dowel-jig", name: "Doweling jig", kind: "jig", owned: false, caps: [], notes: "Lines up dowel holes in both parts." },
+    { id: "shelf-pin-jig", name: "Shelf-pin jig", kind: "jig", owned: false, caps: [], notes: "Drills matching rows of shelf-pin holes." },
     {
       id: "bit-spade-set",
       name: "Spade bit set (1/4\" to 1-1/2\")",

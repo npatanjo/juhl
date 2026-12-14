@@ -127,3 +127,43 @@ describe("feature checks", () => {
     expect(describeFeature(f, D)).toBe('Dado in Face 1: 3/4" wide × 1/4" deep, 4-1/2" from End 1');
   });
 });
+
+describe("new cuts", () => {
+  it("cuts a row of shelf-pin holes", () => {
+    const v = vol([{ id: "r", type: "hole-row", face: "face1", u: inches(1), v: inches(1), along: "u", count: 5, spacing: inches(2), diameter: inches(1 / 4), depth: inches(1 / 2), through: false }]);
+    const one = Math.PI * (1 / 8) ** 2 * 0.5;
+    expect(v).toBeCloseTo(40 - 5 * one, 2);
+  });
+
+  it("cuts a cove along an edge", () => {
+    const v = vol([{ id: "c", type: "edge-profile", profile: "cove", size: inches(1 / 2), edges: ["face1-edge1"] }]);
+    expect(v).toBeCloseTo(40 - (Math.PI * 0.25) / 4 * 10, 1);
+  });
+
+  it("cuts a sketched triangle through the part", () => {
+    const v = vol([
+      { id: "p", type: "profile", face: "face1", depth: inches(1), through: true, points: [
+        { u: inches(2), v: inches(1) },
+        { u: inches(6), v: inches(1) },
+        { u: inches(2), v: inches(3) },
+      ] },
+    ]);
+    expect(v).toBeCloseTo(40 - (4 * 2) / 2, 3);
+  });
+
+  it("pockets a sketched shape partway and curves through round points", () => {
+    const square = [
+      { u: inches(2), v: inches(1) },
+      { u: inches(4), v: inches(1) },
+      { u: inches(4), v: inches(3) },
+      { u: inches(2), v: inches(3) },
+    ];
+    const v = vol([{ id: "p", type: "profile", face: "face2", depth: inches(1 / 2), through: false, points: square }]);
+    expect(v).toBeCloseTo(40 - 4 * 0.5, 3);
+    const round = square.map((p) => ({ ...p, round: true }));
+    const w = vol([{ id: "p", type: "profile", face: "face2", depth: inches(1 / 2), through: false, points: round }]);
+    // A smooth closed curve through the corners bulges a little past the square's sides.
+    expect(40 - w).toBeGreaterThan(4 * 0.5);
+    expect(40 - w).toBeLessThan(4 * 0.5 * 1.5);
+  });
+});
