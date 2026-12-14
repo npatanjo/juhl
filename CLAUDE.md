@@ -34,3 +34,24 @@ every change, so:
   `tests/`. UI is in `src/ui/`, the 3D view in `src/scene/`.
 - Open the app with `?debug` to get `window.__furnature` (store, camera, scene,
   toScreen) for browser testing.
+
+## Made parts (turned, thrown, bent, soft, bought)
+
+- A part is a `BoardPart` or a `MadePart` (`isMade(p)`). Board-only helpers
+  (stock, thickness, restock) take `BoardPart`; don't read a made part's stock.
+- Each shape kind is a module in `src/core/forms/` filling in a `FormDef`
+  (`FORMS` is the table); each plan kind is a module in `src/core/made/`
+  filling in a `MadeKindDef` (`MADE`). The UI keys its editor panels
+  (`MadeEditor.tsx` `FIELDS`) and plan cards (`MadePlan.tsx` `DETAILS`) by
+  kind too, so a new kind is a compile error until every table has it.
+- Shapes are stored at the part's size, starting at 0, in whole ticks.
+  `fitMadePart` (madeEdit.ts, called from the store's `reconcile`) is the only
+  place that keeps shape and size in step. Edit `part.form` directly.
+- Shopping lines are keyed by ids (`AddBuy`), never by their display text.
+
+## Golden plans
+
+`tests/golden.test.ts` snapshots every template's plan with a full and a small
+tool set. If a change moves a number on purpose, run `npx vitest run -u
+tests/golden.test.ts`, read the snapshot diff, and say what moved and why in
+the commit message.
