@@ -98,7 +98,8 @@ describe("plan for a small cabinet", () => {
   });
 
   it("suggests a pocket hole jig", () => {
-    expect(plan.suggestions.map((s) => s.tool.id)).toContain("pocket-jig");
+    const noJig = tools.map((t) => (t.id === "pocket-jig" ? { ...t, owned: false } : t));
+    expect(buildPlan(p, noJig).suggestions.map((s) => s.tool.id)).toContain("pocket-jig");
   });
 
   it("exports CSV", () => {

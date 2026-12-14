@@ -87,7 +87,10 @@ export interface CushionForm {
   foam: string;
 }
 
-export type HardwareModel = "swivel-base" | "lamp-kit";
+export type HardwareModel = "swivel-base" | "lamp-kit" | "wall-standard" | "shelf-bracket";
+
+/** Slot spacing on wall standards (centers). */
+export const STANDARD_PITCH = inches(1);
 
 export interface HardwareForm {
   kind: "hardware";
@@ -299,6 +302,8 @@ export function formDims(f: Form, length: Ticks, width: Ticks): Vec3 {
     case "cushion":
       return [length, f.thick + f.crown, width];
     case "hardware":
+      if (f.model === "wall-standard") return [length, inches(5 / 8), width];
+      if (f.model === "shelf-bracket") return [length, inches(3 / 16), width];
       return [length, width, width];
   }
 }
@@ -434,6 +439,14 @@ export function defaultBent(preset = "seat"): BentForm {
   return { kind: "bent", curve: p.curve.map((c) => ({ ...c })), thick: inches(p.thick), ...(p.dish ? { dish: inches(p.dish) } : {}) };
 }
 
+/** Bought hardware: what it's called, its starting size [length, width], and which way it stands. */
+export const HARDWARE: { model: HardwareModel; name: string; hint: string; length: number; width: number; upright: boolean }[] = [
+  { model: "swivel-base", name: "Swivel base", hint: "Chrome star base for lounge chairs and ottomans", length: 7, width: 24, upright: true },
+  { model: "lamp-kit", name: "Lamp kit", hint: "Socket, harp, finial and cord", length: 9, width: 5, upright: true },
+  { model: "wall-standard", name: "Wall standard", hint: "Slotted rail screwed to the wall", length: 72, width: 1, upright: true },
+  { model: "shelf-bracket", name: "Shelf bracket", hint: "Hooks into a wall standard", length: 10, width: 2, upright: false },
+];
+
 export function defaultCushion(): CushionForm {
   return { kind: "cushion", thick: inches(4), crown: inches(1 / 2), style: "boxed", foam: "hd36", piping: true };
 }
@@ -482,7 +495,7 @@ export function cleanForm(x: any): Form | null {
       return out;
     }
     case "hardware":
-      if (!["swivel-base", "lamp-kit"].includes(x.model)) return null;
+      if (!["swivel-base", "lamp-kit", "wall-standard", "shelf-bracket"].includes(x.model)) return null;
       return { kind: "hardware", model: x.model, ...(isInt(x.arms) ? { arms: Math.max(3, Math.min(6, x.arms)) } : {}) };
   }
   return null;

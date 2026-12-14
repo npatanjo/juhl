@@ -132,12 +132,21 @@ describe("bent shells, cushions and hardware", () => {
     expect(s.volume).toBeGreaterThan(22 * 22 * 4 * 0.8);
   });
 
-  it("builds a swivel base and a lamp kit", () => {
-    for (const f of [{ kind: "hardware", model: "swivel-base", arms: 4 }, { kind: "hardware", model: "lamp-kit" }] as Form[]) {
+  it("builds hardware inside its box", () => {
+    for (const f of [
+      { kind: "hardware", model: "swivel-base", arms: 4 },
+      { kind: "hardware", model: "lamp-kit" },
+      { kind: "hardware", model: "wall-standard" },
+      { kind: "hardware", model: "shelf-bracket" },
+    ] as Form[]) {
       const s = solidOf(f, inches(10), inches(20));
       expect(s.volume).toBeGreaterThan(0);
       expect(s.min[0]).toBeGreaterThan(-0.05);
       expect(s.max[0]).toBeLessThan(10.05);
+      for (let i = 1; i < 3; i++) {
+        expect(s.min[i]).toBeGreaterThan(-0.05);
+        expect(s.max[i]).toBeLessThan(s.d[i] + 0.05);
+      }
     }
   });
 });

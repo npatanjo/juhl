@@ -9,6 +9,7 @@ import type { Dims } from "./features";
 import {
   bakeForm,
   bentOutline,
+  STANDARD_PITCH,
   cross,
   profileSamples,
   tubeRun,
@@ -261,6 +262,8 @@ function upright(solid: Manifold, d: Dims): Manifold {
 }
 
 function hardwareSolid(m: ManifoldToplevel, f: HardwareForm, d: Dims): Manifold | null {
+  if (f.model === "wall-standard") return wallStandard(m, d);
+  if (f.model === "shelf-bracket") return shelfBracket(m, d);
   const H = d[0] * IN;
   const R = (d[2] * IN) / 2;
   const parts: Manifold[] = [];
@@ -303,4 +306,52 @@ function hardwareSolid(m: ManifoldToplevel, f: HardwareForm, d: Dims): Manifold 
   const all = m.Manifold.union(parts);
   del(...parts);
   return upright(all, d);
+}
+
+/** A U-channel standard (open side facing out, +y) with a double row of slots every inch. */
+function wallStandard(m: ManifoldToplevel, d: Dims): Manifold {
+  const [L, T, W] = d.map((x) => x * IN);
+  const wall = 0.07;
+  const outer = m.Manifold.cube([L, T, W]);
+  const channel = m.Manifold.cube([L + 0.2, T, W - 2 * wall]).translate([-0.1, wall, wall]);
+  let s = outer.subtract(channel);
+  del(outer, channel);
+  // Slots through the face that sits against the wall's far side, so brackets hook in.
+  const slots: Manifold[] = [];
+  const pitch = STANDARD_PITCH * IN;
+  for (let x = 1; x + 0.6 < L; x += pitch)
+    for (const z of [W * 0.3, W * 0.7]) slots.push(m.Manifold.cube([0.6, wall * 3, 0.13]).translate([x, T - wall * 2, z - 0.065]));
+  // The channel above leaves the front open; give it lips with the slots in them.
+  const lips = [m.Manifold.cube([L, wall, W * 0.38]).translate([0, T - wall, 0]), m.Manifold.cube([L, wall, W * 0.38]).translate([0, T - wall, W * 0.62])];
+  const withLips = m.Manifold.union([s, ...lips]);
+  del(s, ...lips);
+  s = withLips;
+  if (slots.length) {
+    const all = m.Manifold.union(slots);
+    const next = s.subtract(all);
+    del(s, all, ...slots);
+    s = next;
+  }
+  return s;
+}
+
+/** A flat steel bracket: a tapered arm along the length with two hooks at the wall end (x = 0). */
+function shelfBracket(m: ManifoldToplevel, d: Dims): Manifold {
+  const [L, T, W] = d.map((x) => x * IN);
+  const arm: [number, number][] = [
+    [0.45, 0],
+    [L, W - 0.35],
+    [L, W],
+    [0.45, W],
+  ];
+  const cs = new m.CrossSection([arm], "NonZero");
+  const hookA = m.CrossSection.square([0.45, 0.12]).translate([0, W - 0.35]);
+  const hookB = m.CrossSection.square([0.45, 0.12]).translate([0, Math.max(0, W - 1.35)]);
+  const all = m.CrossSection.union([cs, hookA, hookB]);
+  const ex = all.extrude(T);
+  del(cs, hookA, hookB, all);
+  // Outline is in (x, z); the extrusion becomes the blade's thickness (a quarter turn about x).
+  const out = ex.transform([1, 0, 0, 0, 0, 0, 1, 0, 0, -1, 0, 0, 0, T, 0, 1] as any);
+  ex.delete();
+  return out;
 }

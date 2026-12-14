@@ -19,6 +19,19 @@ const OP_LABEL: Record<Operation, string> = {
   plane: "Plane edges",
   shape: "Shape curves",
   sand: "Sand and ease edges",
+  turn: "Turn wood (largest diameter, longest piece)",
+  "bore-long": "Bore long holes",
+  throw: "Throw clay (tallest piece)",
+  fire: "Fire clay (chamber width, height)",
+  spin: "Spin sheet metal",
+  "metal-turn": "Turn metal",
+  "bend-tube": "Bend tube (largest tube)",
+  "bend-wood": "Bend laminations",
+  sew: "Sew",
+  upholster: "Upholster",
+  "cut-foam": "Cut foam",
+  leather: "Work leather",
+  "print-3d": "3D print (bed width, depth)",
 };
 
 const ACCURACY = ["", "Rough", "Good", "Fine"];
@@ -26,6 +39,7 @@ const SPEED = ["", "Slow", "Medium", "Fast"];
 
 const SECTIONS: { title: string; kinds: ToolKind[] }[] = [
   { title: "Saws and power tools", kinds: ["saw", "drill", "driver"] },
+  { title: "Lathe, wheel, kiln and other machines", kinds: ["machine"] },
   { title: "Jigs, clamps and hand tools", kinds: ["jig", "clamp", "hand", "measure"] },
   { title: "Drill bits", kinds: ["bit"] },
 ];
