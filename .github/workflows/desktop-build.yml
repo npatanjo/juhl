@@ -1,13 +1,10 @@
 # Builds the installable desktop app. The finished .dmg / .msi is attached to
 # the run as a download (open the run, scroll to "Artifacts").
-# Runs on pull requests and on main (Mac only), or by hand from the Actions tab
-# ("Desktop build" > "Run workflow") to pick Windows too.
+# Runs only by hand, when an installer is wanted: Actions tab > "Desktop build"
+# > "Run workflow", then pick the branch and platform.
 name: Desktop build
 
 on:
-  pull_request:
-  push:
-    branches: [main]
   workflow_dispatch:
     inputs:
       platform:

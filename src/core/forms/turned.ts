@@ -127,6 +127,7 @@ export const turned: FormDef<"turned"> = {
     if (x.openBottom) out.openBottom = true;
     if (isInt(x.bore) && x.bore > 0) out.bore = x.bore;
     if (typeof x.glaze === "string") out.glaze = x.glaze;
+    if (typeof x.blank === "string") out.blank = x.blank;
     return out;
   },
 

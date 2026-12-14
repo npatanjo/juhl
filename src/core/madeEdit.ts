@@ -2,7 +2,7 @@
  * Editing made parts: swap in a new shape while the part stays where it is,
  * change what it's made of, and start new made parts from the Add panel.
  */
-import { MADE_STOCK } from "./catalog";
+import { getStock, MADE_STOCK } from "./catalog";
 import type { Vec3 } from "./geometry";
 import {
   defaultBent,
@@ -20,7 +20,7 @@ import {
   type TurnedForm,
 } from "./forms";
 import { DEFAULT_MATERIAL, findMaterial, type MaterialKind } from "./materials";
-import { localSize, localToWorld, madeOf, type MadeOf, type Part } from "./model";
+import { localSize, localToWorld, madeOf, type BoardPart, type MadeOf, type MadePart, type Part } from "./model";
 import { orient } from "./orient";
 import { inches } from "./units";
 
@@ -115,7 +115,7 @@ export function changeMaterial(p: Part, kind: MadeOf, materialId?: string): Part
   else delete next.materialId;
   const f = p.form;
   if (f?.kind === "turned" && kind !== madeOf(p)) {
-    const { wall: _w, base: _b, openBottom: _o, glaze: _g, bore: _bo, ...plain } = f;
+    const { wall: _w, base: _b, openBottom: _o, glaze: _g, bore: _bo, blank: _bl, ...plain } = f;
     let nf: TurnedForm = plain;
     if (kind === "clay") nf = { ...plain, wall: inches(5 / 16), base: inches(3 / 8), glaze: "white-matte" };
     if (kind === "shade") nf = { ...plain, wall: inches(1 / 16), openBottom: true };
@@ -127,6 +127,31 @@ export function changeMaterial(p: Part, kind: MadeOf, materialId?: string): Part
     next = keepAnchor(p, { ...next, form: { ...(f as BentForm), thick } });
   }
   return next;
+}
+
+/**
+ * A board made round in one step: a plain cylinder as long as the board and
+ * as thick as its thinner side, centered where the board was, in the same
+ * wood. The board's stock is kept as the turning blank. Board cuts and the
+ * width formula don't carry over (the shape editor takes over from here).
+ */
+export function turnBoard(p: BoardPart): MadePart {
+  const stock = getStock(p.stockId);
+  const r = Math.max(1, Math.floor(Math.min(stock.thickness, p.width) / 2));
+  const d = 2 * r;
+  const { features: _f, exprs, ...rest } = p;
+  const pt = (x: number, sharp?: boolean) => ({ x, r, ...(sharp ? { sharp } : {}) });
+  const form: TurnedForm = { kind: "turned", profile: [pt(0, true), pt(Math.round(p.length / 2)), pt(p.length, true)], ...(stock.kind === "board" ? { blank: stock.id } : {}) };
+  const name = p.name === stock.name ? `Turned ${stock.name}` : p.name;
+  const next: MadePart = { ...rest, name, stockId: MADE_STOCK, width: d, form };
+  // Keep the middle of the board where it was.
+  const strip = (x: Part): Part => ({ ...x, frame: undefined });
+  const a = localToWorld(strip(p), [p.length / 2, stock.thickness / 2, p.width / 2]);
+  const b = localToWorld(strip(next), [p.length / 2, r, r]);
+  const pos = [0, 1, 2].map((i) => Math.round(next.pos[i] + a[i] - b[i])) as Vec3;
+  const moved = pos.some((v, i) => v !== p.pos[i]);
+  const keep = Object.fromEntries(Object.entries(exprs ?? {}).filter(([k]) => k === "length" || (!moved && k !== "width")));
+  return { ...next, pos, ...(Object.keys(keep).length ? { exprs: keep } : {}) };
 }
 
 export type MadeShape = "turned" | "thrown" | "spun" | "shade" | "tube" | "shell" | "sling" | "cushion" | HardwareModel;

@@ -14,10 +14,14 @@ import {
   type FaceId,
   type Feature,
 } from "../core/features";
-import { localSize, type Part } from "../core/model";
+import { getStock } from "../core/catalog";
+import { isMade, localSize, type Part } from "../core/model";
 import { formatLength, inches, type Ticks } from "../core/units";
 import { useStore } from "../store";
 import { LengthInput } from "./LengthInput";
+
+/** Boards (not sheets or made parts) can be made round. */
+export const canMakeRound = (p: Part) => !isMade(p) && getStock(p.stockId).kind === "board";
 
 /** The "Cuts and shaping" section of the part panel. */
 export function FeatureList({ part, jointCuts }: { part: Part; jointCuts: Feature[] }) {
@@ -35,7 +39,8 @@ export function FeatureList({ part, jointCuts }: { part: Part; jointCuts: Featur
           value=""
           aria-label="Add a cut"
           onChange={(e) => {
-            if (e.target.value) addFeature(part.id, e.target.value as Feature["type"]);
+            if (e.target.value === "round") useStore.getState().turnBoardRound(part.id);
+            else if (e.target.value) addFeature(part.id, e.target.value as Feature["type"]);
           }}
         >
           <option value="">+ Add a cut or shape…</option>
@@ -44,6 +49,11 @@ export function FeatureList({ part, jointCuts }: { part: Part; jointCuts: Featur
               {m.label}
             </option>
           ))}
+          {canMakeRound(part) && (
+            <option value="round" title="Turn this board into a cylinder you can reshape. The board becomes its turning blank.">
+              Make round (turned)
+            </option>
+          )}
         </select>
       </div>
       <p className="muted small">

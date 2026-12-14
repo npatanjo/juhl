@@ -83,9 +83,19 @@ export function turningBlank(species: Species, length: Ticks, diameter: Ticks): 
   return { stock, species, mode, square, length: thick, layers, pieces: [{ length: square, width: Math.min(square, stock.width), count: layers * perLayer }] };
 }
 
+/** The board a turning was made from, as its blank, while it's still thick and wide enough. */
+export function boardBlank(stockId: string | undefined, species: Species, length: Ticks, diameter: Ticks): TurningBlank | null {
+  const stock = STOCK.find((s) => s.id === stockId && s.kind === "board");
+  if (!stock || diameter > length) return null;
+  const square = Math.min(stock.thickness, stock.width);
+  if (square < diameter) return null;
+  const len = length + inches(1);
+  return { stock, species, mode: "spindle", square, length: len, layers: 1, pieces: [{ length: len, width: square, count: 1 }] };
+}
+
 function turnedWoodGroup(g: MadeGroup, f: TurnedForm, sp: Species, tools: Tool[]) {
   const [L, D] = [g.dims[0], g.dims[2]];
-  const blank = turningBlank(sp, L, D);
+  const blank = boardBlank(f.blank, sp, L, D) ?? turningBlank(sp, L, D);
   g.blank = blank;
   g.stations = stations(f);
   const lathe = has(tools, "turn");

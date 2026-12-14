@@ -333,6 +333,29 @@ What else each kind has:
   Standards have a slot every inch. With the snap step at 1", brackets
   move from slot to slot.
 
+### Make a board round
+
+To turn a board into a dowel, leg or spindle, select it and choose **Make
+round (turned)** at the bottom of the **Add a cut** menu (on the smart bar,
+or **Add a cut or shape** in the inspector). In one step it becomes a plain
+cylinder:
+
+- It stays where it was, at the same length, in the same wood.
+- It's as thick as the board's thinner side: a 2x2 becomes a 1-1/2" round,
+  and a 2x4 also becomes a 1-1/2" round, centered where the board was.
+- It's renamed **Turned 2x2** (or whatever lumber it was) unless you'd
+  already given it a name of your own.
+- Cuts you'd added to the board are dropped; shape it in the shape editor
+  instead. Joints to other parts stay.
+- **Ctrl/⌘+Z** turns it back into the board.
+
+Then shape it like any turning: drag the dots, add more, type diameters.
+The plan turns it from the board it came from (the 2x2 is the turning
+blank, an inch longer for the lathe centers). If you make it wider than that
+board, the plan picks a thicker blank or a glue-up instead.
+
+To use it again, keep it selected and save it in the **Library** tab.
+
 ## Join parts
 
 Select two parts that touch. The smart bar offers the joints that fit how they
@@ -370,7 +393,8 @@ If two parts don't touch, the smart bar says so. Move them together first.
   - It moves and copies as one piece.
   - Double-click it to edit the parts inside.
   - The **Parts** tab shows it as a folder.
-- **Library:** select something you build often and save it from the
+- **Library:** select something you build often (one part, like a turned
+  leg, or several) and save it with **Save the selection** in the
   **Library** tab, or with the smart bar's library button for an assembly.
   To drop it into any design, click it in the Library tab.
 

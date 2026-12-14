@@ -4,6 +4,7 @@ import type { Axis } from "../core/geometry";
 import type { Part } from "../core/model";
 import { useStore } from "../store";
 import { Icon, type IconName } from "./icons";
+import { canMakeRound } from "./FeatureEditor";
 import { JOINT_LABEL } from "./Inspector";
 import { joinChoices } from "./joinOptions";
 import { MenuButton } from "./Popover";
@@ -89,6 +90,7 @@ function AddCutMenu({ part }: { part: Part }) {
   const picked = useStore((s) => (s.pickedFace?.partId === part.id ? s.pickedFace.face : null));
   return (
     <MenuButton
+      above
       className="sb primary"
       title="Cut a joint, shape or hole into this part"
       button={() => (
@@ -114,6 +116,20 @@ function AddCutMenu({ part }: { part: Part }) {
               {m.label}
             </button>
           ))}
+          {canMakeRound(part) && (
+            <>
+              <hr />
+              <button
+                title="Turn this board into a cylinder you can reshape, like a lathe would. The board becomes its turning blank."
+                onClick={() => {
+                  useStore.getState().turnBoardRound(part.id);
+                  close();
+                }}
+              >
+                Make round (turned)
+              </button>
+            </>
+          )}
         </>
       )}
     </MenuButton>
@@ -124,6 +140,7 @@ function TurnMenu() {
   const s = useStore.getState();
   return (
     <MenuButton
+      above
       className="sb"
       title="Turn, tip or stand it up"
       button={() => (
@@ -163,7 +180,7 @@ function TurnMenu() {
 
 function MirrorMenu({ multi }: { multi: boolean }) {
   return (
-    <MenuButton className="sb icon-only" title={multi ? "Mirror the selection" : "Mirror this part's cuts"} button={() => <Icon name="mirror" />}>
+    <MenuButton above className="sb icon-only" title={multi ? "Mirror the selection" : "Mirror this part's cuts"} button={() => <Icon name="mirror" />}>
       {(close) =>
         (
           [
@@ -196,6 +213,7 @@ const AXES: [Axis, string][] = [
 function AlignMenu({ distribute }: { distribute: boolean }) {
   return (
     <MenuButton
+      above
       className="sb"
       title="Line parts up"
       button={() => (
