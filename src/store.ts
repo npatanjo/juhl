@@ -4,7 +4,9 @@
  */
 import { create } from "zustand";
 import { getStock } from "./core/catalog";
-import { fitMadePart, turnBoard } from "./core/madeEdit";
+import { fairCurve, fairPath, fitMadePart, turnBoard } from "./core/madeEdit";
+import type { Form } from "./core/forms";
+import { cutToPart, type FitMode } from "./core/fitCut";
 import { defaultFeature, faceFrame, type FaceId, type Feature, type FeatureType } from "./core/features";
 import { qconj, qFromAxisAngle, qmul, type Quat } from "./core/frame";
 import { center, unionBoxes, type Axis, type Box, type Vec3 } from "./core/geometry";
@@ -196,6 +198,15 @@ interface State {
    * "to" (holding that pick) waits for a face on another part.
    */
   attach: { step: "from" } | { step: "to"; partId: string; from: FacePick } | null;
+  /**
+   * Where the selection was last clicked, in that part's own coordinates
+   * (ticks). The move arrows sit there when the part's middle is off screen.
+   */
+  grabPoint: { partId: string; local: Vec3 } | null;
+  /** Round edges in the 3D view: the selected board's edges can be dragged into round-overs. */
+  edgeRound: boolean;
+  /** The right-click menu, at a screen point, for a part. */
+  contextMenu: { x: number; y: number; partId: string } | null;
   /** Light, dark, or follow the computer (see ui/theme.ts). */
   themePref: ThemePref;
   /** The theme in use now. */
@@ -218,6 +229,10 @@ interface State {
   /** Make a board round: a turned cylinder in its place, turned from that board. */
   turnBoardRound: (id: string) => void;
   updateParts: (ids: string[], patch: Partial<Part>) => void;
+  /** Smooth a made part's curve (turned profile, bent curve or tube path), keeping sharp points. */
+  smoothShape: (id: string) => void;
+  /** Cut a part to fit another it overlaps: trim it back to the other's face, or notch it around it. `replace` refits an earlier fit cut. */
+  cutToPart: (id: string, otherId: string, mode: FitMode, replace?: string) => void;
   deleteSelection: () => void;
   duplicateSelection: () => void;
   copySelection: () => void;
@@ -254,7 +269,7 @@ interface State {
   setScreen: (s: Screen) => void;
   setViewOption: (
     patch: Partial<
-      Pick<State, "gizmo" | "angleStep" | "xray" | "showLabels" | "renderMode" | "measuring" | "pickedFace" | "hoverFace" | "leftTab" | "leftOpen" | "section" | "dialog" | "openGroup" | "addWood" | "attach">
+      Pick<State, "gizmo" | "angleStep" | "xray" | "showLabels" | "renderMode" | "measuring" | "pickedFace" | "hoverFace" | "leftTab" | "leftOpen" | "section" | "dialog" | "openGroup" | "addWood" | "attach" | "grabPoint" | "contextMenu" | "edgeRound">
     >,
   ) => void;
 
@@ -376,6 +391,9 @@ export const useStore = create<State>((set, get) => ({
   library: loadLibrary(),
   addWood: "pine",
   attach: null,
+  grabPoint: null,
+  contextMenu: null,
+  edgeRound: false,
   themePref: loadThemePref(),
   theme: resolveTheme(loadThemePref()),
 
@@ -453,6 +471,31 @@ export const useStore = create<State>((set, get) => ({
     if (!part || isMade(part) || getStock(part.stockId).kind !== "board") return;
     get().commit((p) => replaceParts(p, [turnBoard(part)]));
     set({ selectedFeature: null });
+  },
+  smoothShape: (id) => {
+    const part = get().project.parts.find((x) => x.id === id);
+    const f = part?.form;
+    if (!part || !f) return;
+    let form: Form | null = null;
+    if (f.kind === "turned") {
+      const pts = fairCurve(f.profile.map((p) => ({ a: p.x, b: p.r, sharp: p.sharp })), true);
+      form = { ...f, profile: pts.map((p) => ({ x: p.a, r: p.b, ...(p.sharp ? { sharp: true } : {}) })) };
+    } else if (f.kind === "bent") {
+      const pts = fairCurve(f.curve.map((p) => ({ a: p.x, b: p.y, sharp: p.sharp })), false);
+      form = { ...f, curve: pts.map((p) => ({ x: p.a, y: p.b, ...(p.sharp ? { sharp: true } : {}) })) };
+    } else if (f.kind === "tube") form = { ...f, path: fairPath(f.path, !!f.closed) };
+    if (form) get().commit((p) => replaceParts(p, [{ ...part, form } as Part]));
+  },
+  cutToPart: (id, otherId, mode, replace) => {
+    const { project } = get();
+    const a = project.parts.find((x) => x.id === id);
+    const b = project.parts.find((x) => x.id === otherId);
+    if (!a || !b) return;
+    const next = cutToPart(a, b, mode, replace);
+    if (next === a) return;
+    get().commit((p) => replaceParts(p, [next]));
+    const added = (next.features ?? []).find((f) => f.type === "part-cut" && f.to === otherId && !(a.features ?? []).some((g) => g.id === f.id));
+    set({ selectedFeature: added ? { partId: id, featureId: added.id } : null });
   },
   updateParts: (ids, patch) => {
     const set_ = new Set(ids);
@@ -695,7 +738,7 @@ export const useStore = create<State>((set, get) => ({
   },
 
   select: (id, additive = false) => {
-    if (id === null) return set({ selection: [], selectedJoint: null, selectedFeature: null, pickedFace: null, openGroup: null });
+    if (id === null) return set({ selection: [], selectedJoint: null, selectedFeature: null, pickedFace: null, openGroup: null, edgeRound: false });
     const { selection: sel, project, openGroup } = get();
     const part = project.parts.find((p) => p.id === id);
     // A part in a closed assembly selects the whole assembly.

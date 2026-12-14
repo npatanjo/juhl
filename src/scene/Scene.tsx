@@ -20,13 +20,15 @@ import { faceFromNormal, featuresKey, type Feature } from "../core/features";
 import { center, size, unionBoxes, type Box, type Vec3 } from "../core/geometry";
 import { partFeatures, screwPlacements } from "../core/joints";
 import { partLabels } from "../core/plan";
-import { localSize, partWorldBox, type Joint, type Part } from "../core/model";
+import { localSize, partWorldBox, worldToLocal, type Joint, type Part } from "../core/model";
 import { formatLength, inches, toInches } from "../core/units";
 import { useStore } from "../store";
 import { TEMPLATES, templateDefaults } from "../core/templates";
 import { EXAMPLES } from "../examples";
 import { CornerHandles, MoveHandles, ResizeHandles, RotateHandles, SnapWarmup } from "./Handles";
 import { PartMesh, useShapesReady } from "./PartMesh";
+import { DirectDrag, grabHandler } from "./DirectDrag";
+import { EdgeRoundHandles } from "./EdgeHandles";
 import { VIEW_COLORS } from "../ui/theme";
 
 /** Camera and canvas, shared with the box-select overlay outside the canvas. */
@@ -69,6 +71,7 @@ export function Scene() {
       <Parts />
       <ShadowUpdates />
       {!renderMode && <SnapWarmup />}
+      {!renderMode && <DirectDrag />}
       <Screws />
       <PartLabels />
       <MeasureTool />
@@ -352,6 +355,19 @@ function stableFeatures(p: Part, features: Feature[]): Feature[] {
   return features;
 }
 
+/** Where the right button went down, while it's down (for telling a right-click from a right-drag). */
+const rightButton = { down: false, x: 0, y: 0 };
+if (typeof window !== "undefined") {
+  window.addEventListener(
+    "pointerdown",
+    (e) => {
+      if (e.button === 2) Object.assign(rightButton, { down: true, x: e.clientX, y: e.clientY });
+    },
+    true,
+  );
+  window.addEventListener("pointerup", (e) => void (e.button === 2 && (rightButton.down = false)), true);
+}
+
 function Parts() {
   const project = useStore((s) => s.project);
   const { parts, joints } = project;
@@ -365,6 +381,7 @@ function Parts() {
   const hoverFace = useStore((s) => s.hoverFace);
   const gizmo = useStore((s) => s.gizmo);
   const attach = useStore((s) => s.attach);
+  const edgeRound = useStore((s) => s.edgeRound);
   const primaryId = selection[selection.length - 1];
   const byId = useMemo(() => new Map(parts.map((p) => [p.id, p])), [parts]);
   // Each part's joints, so working out a part's cuts doesn't scan every joint in the design.
@@ -389,6 +406,8 @@ function Parts() {
       st.setViewOption({ openGroup: part.group, pickedFace: null });
       return;
     }
+    // Remember where it was clicked: the move arrows go there when the part's middle is off screen.
+    if (part) st.setViewOption({ grabPoint: { partId: id, local: worldToLocal(part, [e.point.x * 64, e.point.y * 64, e.point.z * 64]) } });
     // Clicking the part that's already selected picks the face that was clicked (for adding cuts).
     if (!additive && st.selection.length === 1 && st.selection[0] === id && e.face) {
       const n = e.face.normal;
@@ -397,6 +416,30 @@ function Parts() {
     }
     select(id, additive);
   }, [select]);
+
+  const onGrab = useCallback((id: string, e: ThreeEvent<PointerEvent>) => grabHandler.current?.(id, e), []);
+  const onMenu = useCallback((id: string, e: ThreeEvent<MouseEvent>) => {
+    e.stopPropagation();
+    e.nativeEvent.preventDefault();
+    const st = useStore.getState();
+    if (st.measuring || st.attach || st.dragging) return;
+    const x = e.nativeEvent.clientX;
+    const y = e.nativeEvent.clientY;
+    const open = () => {
+      const s2 = useStore.getState();
+      // Right-clicking a part that isn't selected selects it first (keeping a selection it's part of).
+      if (!s2.selection.includes(id)) s2.select(id);
+      s2.setViewOption({ contextMenu: { x, y, partId: id } });
+    };
+    // On a Mac the menu event comes as the button goes down: wait for it to come up, and
+    // don't open the menu if the right button was dragged (that pans the view).
+    if (!rightButton.down) return open();
+    const up = (ev: PointerEvent) => {
+      window.removeEventListener("pointerup", up, true);
+      if (Math.hypot(ev.clientX - rightButton.x, ev.clientY - rightButton.y) < 5) open();
+    };
+    window.addEventListener("pointerup", up, true);
+  }, []);
 
   const visible = parts.filter((p) => !p.hidden && (!isolated || isolated.includes(p.id)));
   const primary = visible.find((p) => p.id === primaryId);
@@ -421,13 +464,16 @@ function Parts() {
             highlight={highlight as Feature[] | undefined}
             face={showHandles ? face : null}
             onSelect={onSelect}
+            onGrab={showHandles ? onGrab : undefined}
+            onMenu={showHandles ? onMenu : undefined}
           />
         );
       })}
-      {showHandles && primary && !attach && gizmo === "move" && <MoveHandles primary={primary} />}
+      {showHandles && primary && !attach && edgeRound && selection.length === 1 && !primary.form && <EdgeRoundHandles part={primary} />}
+      {showHandles && primary && !attach && !edgeRound && gizmo === "move" && <MoveHandles primary={primary} />}
       {showHandles && primary && !attach && gizmo === "rotate" && <RotateHandles />}
-      {showHandles && primary && !attach && selection.length === 1 && gizmo === "move" && <ResizeHandles part={primary} />}
-      {showHandles && primary && !attach && selection.length === 1 && gizmo === "move" && !primary.form && <CornerHandles part={primary} />}
+      {showHandles && primary && !attach && !edgeRound && selection.length === 1 && gizmo === "move" && <ResizeHandles part={primary} />}
+      {showHandles && primary && !attach && !edgeRound && selection.length === 1 && gizmo === "move" && !primary.form && <CornerHandles part={primary} />}
       {showHandles && primary && !attach && <DimensionLabel part={primary} />}
       {attach?.step === "to" && <AttachMarker point={attach.from.point} normal={attach.from.normal} />}
     </>

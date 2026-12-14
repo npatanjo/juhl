@@ -71,6 +71,14 @@ function cutterSolid(m: ManifoldToplevel, c: Cutter, d: Dims): Manifold | null {
   switch (c.kind) {
     case "box":
       return cube(m, openBox(c.box, d));
+    case "obox": {
+      const sz = c.size.map((x) => x * IN) as Vec3;
+      if (sz.some((x) => !(x > 1e-6))) return null;
+      const b = Manifold.cube(sz);
+      const out = b.transform(c.matrix as any);
+      b.delete();
+      return out;
+    }
     case "plane": {
       const box = c.within ? openBox(c.within, d) : { min: [-1, -1, -1].map((x) => x * 64) as Vec3, max: d.map((x) => x + 64) as Vec3 };
       const base = cube(m, box);

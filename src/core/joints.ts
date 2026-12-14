@@ -11,7 +11,7 @@
 import { SCREWS, getScrew, type Screw } from "./hardware";
 import { qconj, qrot, qSame, type Quat } from "./frame";
 import { findContact, intersects, type Axis, type Box, type Contact, type Vec3 } from "./geometry";
-import type { Dims, Feature } from "./features";
+import { shiftPartCut, type Dims, type Feature } from "./features";
 import { localSize, partBox, partFrame, partSize, type Joint, type JointType, type Part, type TenonSpec } from "./model";
 import { formatLength, inches, type Ticks } from "./units";
 
@@ -604,6 +604,8 @@ function shiftAlong(fs: Feature[], dx: Ticks): Feature[] {
         return faceAlongLength(f.face) ? { ...f, u: f.u + dx } : f;
       case "profile":
         return faceAlongLength(f.face) ? { ...f, points: f.points.map((p) => ({ ...p, u: p.u + dx })) } : f;
+      case "part-cut":
+        return shiftPartCut(f, [dx, 0, 0]);
       default:
         return f;
     }

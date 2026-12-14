@@ -15,7 +15,7 @@
  *
  * Everything is in the part's own coordinates (ticks, see features.ts).
  */
-import { faceFrame, type Dims, type EndCut, type EndSide, type Feature, type Taper } from "./features";
+import { faceFrame, shiftPartCut, type Dims, type EndCut, type EndSide, type Feature, type Taper } from "./features";
 import type { Axis, Vec3 } from "./geometry";
 import { localSize, localToWorld, type Part } from "./model";
 import { inches, type Ticks } from "./units";
@@ -198,6 +198,8 @@ export function shiftFeatures(features: Feature[], axis: 0 | 2, s: number, d: Di
         const fr = faceFrame(f.face, d);
         return { ...f, points: f.points.map((p) => ({ ...p, u: fr.u === axis ? p.u + s : p.u, v: fr.v === axis ? p.v + s : p.v })) };
       }
+      case "part-cut":
+        return shiftPartCut(f, axis === 0 ? [s, 0, 0] : [0, 0, s]);
     }
   });
 }

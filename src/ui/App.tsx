@@ -12,6 +12,7 @@ import {
 import { Scene, viewRef } from "../scene/Scene";
 import { useStore, type ViewName } from "../store";
 import { Dialogs } from "./Dialogs";
+import { ContextMenu } from "./ContextMenu";
 import { BrandMark, FileMenu } from "./FileMenu";
 import { Icon } from "./icons";
 import { LeftPanel } from "./LeftPanel";
@@ -80,6 +81,7 @@ export function App() {
   const canRedo = useStore((s) => s.future.length > 0);
   const measuring = useStore((s) => s.measuring);
   const attach = useStore((s) => s.attach);
+  const edgeRound = useStore((s) => s.edgeRound);
   const renderMode = useStore((s) => s.renderMode);
   const openGroup = useStore((s) => s.openGroup);
   const setOpt = useStore((s) => s.setViewOption);
@@ -196,6 +198,7 @@ export function App() {
           st.setViewOption({ dialog: null });
         }
         else if (st.attach) st.setViewOption({ attach: null });
+        else if (st.edgeRound) st.setViewOption({ edgeRound: false });
         else if (st.measuring) st.setViewOption({ measuring: false });
         else if (st.renderMode) st.setViewOption({ renderMode: false });
         else if (st.openGroup) {
@@ -359,7 +362,7 @@ export function App() {
       )}
       <main className={`screen-${screen}`}>
         <div className="stage" hidden={screen !== "design"}>
-          <div className={`viewport${measuring ? " measuring" : ""}`}>
+          <div className={`viewport${measuring ? " measuring" : ""}`} onContextMenu={(e) => e.preventDefault()}>
             <Scene />
             <Marquee />
           </div>
@@ -401,6 +404,7 @@ export function App() {
           )}
           {!renderMode && <SectionBar />}
           {measuring && <div className="mode-hint">Tape measure: click two points. Esc to stop.</div>}
+          {edgeRound && !measuring && <div className="mode-hint">Round edges: drag an edge in to round it over. Sizes snap to your router bits. Esc when done.</div>}
           {attach && (
             <div className="mode-hint">
               {attach.step === "from"
@@ -415,6 +419,7 @@ export function App() {
             </div>
           )}
           <Dialogs />
+          <ContextMenu />
         </div>
         {screen === "plan" && (
           <Suspense fallback={null}>

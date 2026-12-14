@@ -320,6 +320,26 @@ function FeatureFields({ part, feature: f, dims }: { part: Part; feature: Featur
           </div>
         </>
       )}
+      {f.type === "part-cut" && (
+        <>
+          <p className="muted small">
+            {f.mode === "butt" ? `Trimmed back to meet ${f.toName}.` : `Notched to fit around ${f.toName}.`} The cut stays with this part; if you move {f.toName}, fit it again.
+          </p>
+          <div className="btn-row">
+            <div className="seg">
+              <button className={f.mode === "butt" ? "active" : ""} onClick={() => f.mode !== "butt" && useStore.getState().cutToPart(part.id, f.to, "butt", f.id)}>
+                Trim to meet
+              </button>
+              <button className={f.mode === "notch" ? "active" : ""} onClick={() => f.mode !== "notch" && useStore.getState().cutToPart(part.id, f.to, "notch", f.id)}>
+                Notch around
+              </button>
+            </div>
+            <button onClick={() => useStore.getState().cutToPart(part.id, f.to, f.mode, f.id)} disabled={!useStore.getState().project.parts.some((p) => p.id === f.to)} title={`Work the cut out again from where ${f.toName} is now`}>
+              Fit again
+            </button>
+          </div>
+        </>
+      )}
       {f.type === "arc" && (
         <>
           <SideSelect label="Cut into" value={f.side} options={["edge1", "edge2", "end1", "end2"]} part={part} onChange={(side) => {

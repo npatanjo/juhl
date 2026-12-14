@@ -8,7 +8,7 @@
  * say which tool would help most.
  */
 import type { Stock } from "./catalog";
-import { describeFeature, rowHoles, EDGE_BY_ID, faceFrame, type Dims, type Feature } from "./features";
+import { describeFeature, rowHoles, EDGE_BY_ID, faceFrame, type Dims, type Feature, type PartCut } from "./features";
 import type { Screw } from "./hardware";
 import type { Joint, Part } from "./model";
 import { getSpecies } from "./species";
@@ -404,6 +404,8 @@ export function featureOps(f: Feature, d: Dims, stock: Stock, tools: Tool[]): Op
       }
       return ops;
     }
+    case "part-cut":
+      return fitCutOps(f, d, sheet, tools, what);
     case "arc": {
       return [
         pickMethod(what, [
@@ -450,6 +452,40 @@ function edgeMethods(profile: "chamfer" | "round", s: Ticks, tools: Tool[]): Met
   }
   if (sandStatus !== "missing") m.push({ need: ["sand"], status: sandStatus, how: small ? "Ease the edge with 120 grit on a block." : "Sand the edge round with 80 grit on a block, then finer grits. Slow." });
   return m;
+}
+
+/** Steps for a cut made to fit another part: an angled saw cut for a butt, a notch for a fit-around. */
+function fitCutOps(f: PartCut, d: Dims, sheet: boolean, tools: Tool[], what: string): OpPlan[] {
+  const [L, T, W] = d;
+  if (f.mode === "butt" && f.normal) {
+    const [nx, ny, nz] = f.normal;
+    const len = Math.hypot(nx, ny, nz) || 1;
+    // Mostly across the length: a crosscut at a miter (across the width) and bevel (through the thickness).
+    const across = Math.abs(nx) >= Math.max(Math.abs(ny), Math.abs(nz));
+    const deg = (a: number) => Math.round((Math.atan2(Math.abs(a), Math.abs(across ? nx : nz)) * 180) / Math.PI * 2) / 2;
+    const miter = across ? deg(nz) : 0;
+    const bevel = across ? deg(ny) : 0;
+    const angles = [miter ? `${miter}° across the width` : "", bevel ? `${bevel}° through the thickness` : ""].filter(Boolean).join(" and ");
+    const op = planSawCut(sheet ? "sheet-cut" : across ? "crosscut" : "rip", T, across ? Math.round(W / Math.cos((miter * Math.PI) / 180)) : L, tools, what, 2, bevel);
+    return [
+      {
+        ...op,
+        how: join(
+          `Hold the part in place against ${f.toName} and mark where it meets${angles ? ` (about ${angles})` : ""}, or set a bevel gauge from the drawing.`,
+          op.how,
+          !across || len === 0 ? needsStraightedge(tools, L) : undefined,
+        ),
+      },
+    ];
+  }
+  return [
+    pickMethod(what, [
+      { need: ["crosscut", "chisel"], status: "ok", how: `Hold the part against ${f.toName} and mark around it. Saw the sides of the notch to the lines, then chop out the waste with a chisel.` },
+      { need: ["curve-cut", "drill"], status: "ok", how: `Mark around ${f.toName}, drill at the inside corners, and cut out the notch.` },
+      { need: ["crosscut", "shape"], status: "workaround", how: "Mark it, saw kerfs every 1/4\" down to the line, knock out the waste and file it flat." },
+      { need: ["crosscut", "sand"], status: "rough", how: "Mark it, saw kerfs down to the line, knock out the waste and sand it flat. Slow." },
+    ], tools, T),
+  ];
 }
 
 /** Rout a profile: fine with the right bit; with a router but no bit that size, buy the bit (or use the nearest). */

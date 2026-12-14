@@ -80,19 +80,29 @@ fabric, with studio lighting and soft shadows.
 
 You can start in three ways:
 
-- **Add a board.** In the **Add** tab, pick a wood, then click a shape:
-  - **Board**, **wide board**, **strip** or **rail**.
-  - **Leg**, **post** or **thick top**.
-  - **Panel** or **thin panel** (plywood or MDF).
+- **Add a box or a cylinder.** In the **Add** tab, pick a wood, then click
+  **Box** or **Cylinder** under *Start with a shape*.
+  - A **box** is any flat or square part: a shelf, a side, a rail, a leg.
+    Drag its faces to size it. As you change its thickness it snaps to
+    thicknesses you can buy in that wood (3/4", 1-1/2", 8/4 and so on), and a
+    label says which lumber that is.
+  - A **cylinder** is a straight round part. Drag the dots on it to reshape
+    it into a leg, a stem or a vase, or change it to clay or metal.
 
   The new part appears in the view, selected and ready to size. You don't
   choose lumber sizes here. Furnature works out which boards and sheets to buy
   in the plan, and you can change that there.
-- **Add a turned, bent or soft part.** Under **Turned, bent and soft parts**
-  in the Add tab, click **Turned**, **Thrown**, **Spun metal**, **Lamp
-  shade**, **Bent tube**, **Bent shell**, **Sling**, **Cushion**, or a bought
-  part: **Swivel base**, **Lamp kit**, **Wall standard** or **Shelf
-  bracket**. See [Turned, thrown, bent and soft parts](#turned-thrown-bent-and-soft-parts).
+- **Add a specific shape.** Under *More shapes*, click a group to open it:
+  - **Boards and panels:** board, wide board, strip, rail, leg, post, thick
+    top, panel and thin panel (plywood or MDF).
+  - **Turned and bent wood:** a turned leg and a bent plywood shell.
+  - **Clay:** a thrown piece.
+  - **Metal:** spun metal and bent tube.
+  - **Soft:** cushion, sling and lamp shade.
+  - **Bought parts:** swivel base, lamp kit, wall standard and shelf bracket.
+
+  Furnature remembers which groups you leave open. See
+  [Turned, thrown, bent and soft parts](#turned-thrown-bent-and-soft-parts).
 - **Start from a template.** Click **Start from a template** at the top of
   the Add tab. Under *Cases and tables*:
   - **Cabinet:** a plywood box with a back, shelves and doors.
@@ -162,8 +172,13 @@ The tool rail has more ways to look:
 
 ### Move
 
-With a part selected and the move handles on (**W**), you'll see three arrows
-and three small squares:
+The quickest way: **drag a selected part** by its body. It slides along the
+floor (or up and down when you look at it from the side), snapping to other
+parts and to the grid just like the arrows. A tiny wiggle won't move it, so a
+click still just clicks.
+
+With a part selected and the move handles on (**W**), you'll also see three
+arrows and three small squares:
 
 - **Drag an arrow** to move along that direction.
 - **Drag a square** to slide in that plane.
@@ -185,6 +200,10 @@ You can also nudge the selection with the **arrow keys**:
 Or type an exact position under **Position** in the inspector. The X, Y and Z
 dots there match the colors of the arrows.
 
+The arrows always stay the same size on screen. When you zoom in so far that
+the middle of the part is off screen, they move to the spot where you clicked
+the part, so you can still reach them.
+
 ### Turn
 
 - **Q** switches to the rotate rings, and **W** switches back to the arrows.
@@ -196,8 +215,15 @@ dots there match the colors of the arrows.
   **T** stands it up.
 - In the inspector, **Turn**, **Tilt** and **Lean** take exact angles. Once a
   part is at an odd angle, **Square it up** puts it back.
-- **Mirror** is in the smart bar. For one part, it flips which side its cuts
+- **Mirror** is in the smart bar and the right-click menu. For one part, it flips which side its cuts
   are on. For several parts, it mirrors the whole group.
+
+### The right-click menu
+
+Right-click any part for its most used actions: **Make round**, **Round
+edges**, **Smooth** (for curves), **Sketch a cut**, **Cut to fit** choices for
+parts it overlaps, **Duplicate**, **Mirror**, **Attach face to face**, **Show
+only this**, **Hide** and **Delete**. Right-drag still orbits the view.
 
 ### Attach face to face
 
@@ -219,6 +245,13 @@ drag cancels it and puts the part back.
   number mid-drag.
 - **In the inspector:** type the **Length** and **Width**, and pick the
   **Thickness** from what's sold in that wood.
+
+- **Drag a face:** click the selected part again on a face to pick it, then
+  drag that face to push or pull it. Ends change the length and edges the
+  width. Dragging the top or bottom face changes the thickness, stepping
+  through the thicknesses that wood is sold in (for example 3/4", then 1",
+  then 1-1/2"), and the label names the lumber (like "1x6"). The other face
+  stays put.
 
 Only the end you pull moves. Everything else stays where it is: a dado stays
 lined up with its shelf, and a taper that runs to that end keeps running to it.
@@ -275,6 +308,32 @@ face. These cuts are available:
 
 Each cut gets a card in the inspector with its sizes. Open a card to edit it.
 The wood it removes glows orange in the view.
+
+### Cut to fit a touching part
+
+When one part runs into another, like a rail pushed into a leg, Furnature can
+cut it to fit. Pick the part to cut, then choose one of these in **Add a cut**
+or the right-click menu:
+
+- **Trim to meet (the other part):** shortens the part so it stops flat
+  against the other one. If the other part is at an angle, the end is cut at
+  that angle.
+- **Notch around (the other part):** cuts the overlapping block out, so the
+  part wraps around the other one.
+
+Only parts that actually overlap are listed. The cut gets a **Cut to fit**
+card in the inspector where you can switch between trim and notch, or click
+**Fit again** after you move either part. The plan tells you how to make it
+with your tools.
+
+### Round edges
+
+Click **Round** in the smart bar (or **Round edges** in the right-click menu).
+The part's edges light up. Drag an edge inward to round it over. The size
+snaps to the round-over bits in **My tools**, and the label says when you
+don't own a bit that size. Hold **Alt** for any size. Rounded edges turn
+orange. Drag one back to nothing to remove it. Click **Done** or press **Esc**
+when you're finished.
 
 ### Sketch a shape
 

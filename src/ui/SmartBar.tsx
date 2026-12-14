@@ -1,4 +1,6 @@
-import type { ReactNode } from "react";
+import { Fragment, useMemo, type ReactNode } from "react";
+import { overlappingParts } from "../core/fitCut";
+import { partFeatures } from "../core/joints";
 import { FACE_LABEL, FEATURE_MENU } from "../core/features";
 import type { Axis } from "../core/geometry";
 import type { Part } from "../core/model";
@@ -103,6 +105,7 @@ function AddCutMenu({ part }: { part: Part }) {
     >
       {(close) => (
         <>
+          <FitChoices part={part} close={close} />
           <div className="menu-label">{picked ? `On ${FACE_LABEL[picked]} (the face you clicked)` : "Click the part again to choose a face"}</div>
           {FEATURE_MENU.map((m) => (
             <button
@@ -133,6 +136,45 @@ function AddCutMenu({ part }: { part: Part }) {
         </>
       )}
     </MenuButton>
+  );
+}
+
+/** "Cut to fit" entries for the parts this one overlaps (worked out when the menu opens). */
+function FitChoices({ part, close }: { part: Part; close: () => void }) {
+  const touching = useMemo(() => {
+    const { project } = useStore.getState();
+    const byId = new Map(project.parts.map((p) => [p.id, p]));
+    return overlappingParts(project, part.id, (p) => partFeatures(p, project.joints, byId)).slice(0, 4);
+  }, [part.id]);
+  if (!touching.length) return null;
+  const st = useStore.getState();
+  return (
+    <>
+      <div className="menu-label">Cut to fit the part it overlaps</div>
+      {touching.map((o) => (
+        <Fragment key={o.id}>
+          <button
+            title={`Trim ${part.name} back flat to ${o.name}'s face, at whatever angle they meet`}
+            onClick={() => {
+              st.cutToPart(part.id, o.id, "butt");
+              close();
+            }}
+          >
+            Trim to meet {o.name}
+          </button>
+          <button
+            title={`Cut ${o.name}'s shape out of ${part.name} where they overlap`}
+            onClick={() => {
+              st.cutToPart(part.id, o.id, "notch");
+              close();
+            }}
+          >
+            Notch around {o.name}
+          </button>
+        </Fragment>
+      ))}
+      <hr />
+    </>
   );
 }
 
@@ -284,6 +326,21 @@ function AttachButton() {
   );
 }
 
+/** Round edges in the 3D view: on, then drag edges in. */
+function RoundEdgesButton() {
+  const on = useStore((s) => s.edgeRound);
+  return (
+    <button
+      className={`sb${on ? " primary" : ""}`}
+      title={on ? "Done rounding edges (Esc)" : "Round edges: drag any edge of this part in to round it over, sized to your router bits"}
+      onClick={() => useStore.getState().setViewOption({ edgeRound: !on })}
+    >
+      <Icon name="roundEdge" />
+      <span>{on ? "Done" : "Round"}</span>
+    </button>
+  );
+}
+
 function PartBar({ part }: { part: Part }) {
   return (
     <>
@@ -292,6 +349,10 @@ function PartBar({ part }: { part: Part }) {
       </span>
       <AddCutMenu part={part} />
       <Sb icon="sketch" label="Sketch" title="Draw a shape on a face and cut it out" onClick={() => useStore.getState().addFeature(part.id, "profile")} />
+      {!part.form && <RoundEdgesButton />}
+      {(part.form?.kind === "turned" || part.form?.kind === "bent" || part.form?.kind === "tube") && (
+        <Sb icon="smooth" label="Smooth" title="Even out the curve. Points marked sharp stay put. Click again to smooth more." onClick={() => useStore.getState().smoothShape(part.id)} />
+      )}
       <Sep />
       <AttachButton />
       <TurnMenu />

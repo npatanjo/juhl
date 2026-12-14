@@ -5,7 +5,8 @@
  */
 import { STOCK, getStock, type Stock } from "./catalog";
 import type { Mat3 } from "./geometry";
-import { isMade, sizeLimits, type BoardPart, type Part } from "./model";
+import { isMade, localToWorld, sizeLimits, type BoardPart, type Part } from "./model";
+import { translateParts } from "./transform";
 import { getSpecies, SPECIES, type Species } from "./species";
 import { orient } from "./orient";
 import { feet, inches, type Ticks } from "./units";
@@ -174,3 +175,28 @@ export function restock(part: BoardPart, woodId: string): Partial<BoardPart> {
 
 /** Every wood a person can pick from (solid woods, then sheets). */
 export const ALL_WOODS = SPECIES;
+
+/**
+ * The thickness a drag lands on: the sold thickness nearest `raw` (ticks), in
+ * the part's wood and kind (boards or sheets).
+ */
+export function snapThickness(part: Pick<BoardPart, "stockId" | "speciesId" | "form">, raw: number): Ticks {
+  const list = thicknessChoices(part);
+  return list.reduce((a, b) => (Math.abs(b - raw) < Math.abs(a - raw) ? b : a), list[0]);
+}
+
+/**
+ * Change a board's thickness by dragging one of its wide faces: it moves to
+ * stock of that thickness (see stockForThickness), and the other face stays
+ * where it was in the world.
+ */
+export function setBoardThickness(p: BoardPart, thickness: Ticks, moving: "face1" | "face2"): BoardPart {
+  const stock = stockForThickness(p, thickness);
+  const cur = getStock(p.stockId);
+  if (!stock || stock.thickness === cur.thickness) return p;
+  const next: BoardPart = { ...p, stockId: stock.id };
+  // face2 is y = 0 and face1 is y = thickness in the part's own coordinates.
+  const before = localToWorld(p, [0, moving === "face1" ? 0 : cur.thickness, 0]);
+  const after = localToWorld(next, [0, moving === "face1" ? 0 : stock.thickness, 0]);
+  return translateParts([next], [before[0] - after[0], before[1] - after[1], before[2] - after[2]])[0] as BoardPart;
+}

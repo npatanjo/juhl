@@ -154,7 +154,7 @@ export function turnBoard(p: BoardPart): MadePart {
   return { ...next, pos, ...(Object.keys(keep).length ? { exprs: keep } : {}) };
 }
 
-export type MadeShape = "turned" | "thrown" | "spun" | "shade" | "tube" | "shell" | "sling" | "cushion" | HardwareModel;
+export type MadeShape = "cylinder" | "turned" | "thrown" | "spun" | "shade" | "tube" | "shell" | "sling" | "cushion" | HardwareModel;
 
 export interface MadeShapeDef {
   id: MadeShape;
@@ -163,6 +163,9 @@ export interface MadeShapeDef {
 }
 
 /** The made-part tiles in the Add panel. */
+/** The plain round shape at the top of the Add panel: a straight cylinder to reshape. */
+export const CYLINDER: MadeShapeDef = { id: "cylinder", name: "Cylinder", hint: "Dowels, legs and posts; reshape it into anything round" };
+
 export const MADE_SHAPES: MadeShapeDef[] = [
   { id: "turned", name: "Turned", hint: "Legs, stems and bases, on a lathe" },
   { id: "thrown", name: "Thrown", hint: "Clay on the wheel: lamp bases, vases" },
@@ -182,6 +185,18 @@ export function madePart(shape: MadeShape, wood: string): Partial<Part> {
     return { form, length: n[0], width: n[2] || inches(18), speciesId: wood, ...extra };
   };
   switch (shape) {
+    case "cylinder":
+      return base(
+        {
+          kind: "turned",
+          profile: [
+            { x: 0, r: inches(1) },
+            { x: inches(6), r: inches(1) },
+            { x: inches(12), r: inches(1) },
+          ],
+        },
+        { name: "Cylinder", rot: UPRIGHT },
+      );
     case "turned":
       return base(defaultTurned("wood"), { name: "Turned leg", rot: UPRIGHT });
     case "thrown":

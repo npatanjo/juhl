@@ -3,7 +3,7 @@
  * cut flipped: a taper on Edge 1 moves to Edge 2, a notch 2" from End 1 ends
  * up 2" from End 2, and so on.
  */
-import { EDGES, faceFrame, type Dims, type EdgeId, type FaceId, type Feature } from "./features";
+import { EDGES, faceFrame, mirrorPartCut, type Dims, type EdgeId, type FaceId, type Feature } from "./features";
 import type { Axis } from "./geometry";
 
 const SWAP: Record<FaceId, FaceId> = {
@@ -89,6 +89,8 @@ export function mirrorFeature(f: Feature, axis: Axis, d: Dims): Feature {
     }
     case "edge-profile":
       return { ...f, edges: f.edges.map((e) => mirrorEdge(e, axis)) };
+    case "part-cut":
+      return mirrorPartCut(f, axis, D);
     case "arc": {
       const fr = faceFrame(f.side, d);
       let g = { ...f, side: mirrorFace(f.side, axis) };

@@ -1,0 +1,272 @@
+/**
+ * Direct manipulation, the way modeling apps work: grab the selected part
+ * itself and drag it to move it, or grab a face you've picked and drag it to
+ * push or pull that face. No need to find the arrows.
+ *
+ * - Drag a selected part: it slides on the floor plane (or, looking from the
+ *   front or side, on the wall plane facing you), snapping to other parts and
+ *   the grid like the move arrows do. Alt (Option) moves freely.
+ * - Click a selected part again to pick a face (it tints orange), then drag
+ *   that face: an end or edge changes the length or width, a wide face
+ *   changes the thickness, which snaps to thicknesses sold in that wood.
+ * - A drag on a part that isn't selected still turns the view, so a quick
+ *   orbit never moves anything by accident.
+ */
+import { Html } from "@react-three/drei";
+import { useThree, type ThreeEvent } from "@react-three/fiber";
+import { useEffect, useRef, useState } from "react";
+import * as THREE from "three";
+import { getStock } from "../core/catalog";
+import { faceFromNormal, type FaceId } from "../core/features";
+import { QUAT_IDENTITY } from "../core/frame";
+import type { Vec3 } from "../core/geometry";
+import { isMade, localSize, localToWorld, partBox, type BoardPart, type Part, type Project } from "../core/model";
+import { resizeFeatures, resizePart } from "../core/reshape";
+import { partLimits, setBoardThickness, snapThickness } from "../core/shapes";
+import { movingEnd, roundSnap, SnapSession, worldSolid, type SnapResult } from "../core/snapping";
+import { formatLength, inches, snap, toInches, type Ticks } from "../core/units";
+import { useStore } from "../store";
+import { alongLine, fromVec, hintText, moveBy, snapParts, SNAP_BUDGET_MS, SNAP_PX, toVec, worldPerPixel } from "./Handles";
+
+/** Set by <DirectDrag/>: parts call it when pressed. */
+export const grabHandler: { current: ((id: string, e: ThreeEvent<PointerEvent>) => void) | null } = { current: null };
+
+/** Pixels the pointer must travel before a press becomes a drag (less is a click). */
+const DEAD_ZONE = 4;
+
+type Mode =
+  | { kind: "move"; plane: THREE.Plane; axes: [THREE.Vector3, THREE.Vector3]; from: THREE.Vector3 }
+  | { kind: "size"; localAxis: 0 | 2; localAtMax: boolean; dir: THREE.Vector3; from: number; face0: number; worldAxis: number; atMax: boolean }
+  | { kind: "thick"; face: "face1" | "face2"; dir: THREE.Vector3; from: number };
+
+interface Press {
+  id: string;
+  x: number;
+  y: number;
+  pointerId: number;
+  origin: THREE.Vector3;
+  face: FaceId | null;
+  started: boolean;
+  mode?: Mode;
+  start?: Map<string, Part>;
+  part?: Part;
+  session?: SnapSession;
+}
+
+/** The world direction of a part's own axis (unit). */
+function worldDir(p: Part, local: Vec3): THREE.Vector3 {
+  const a = localToWorld(p, [0, 0, 0]);
+  const b = localToWorld(p, [local[0] * 64, local[1] * 64, local[2] * 64]);
+  return new THREE.Vector3(b[0] - a[0], b[1] - a[1], b[2] - a[2]).normalize();
+}
+
+export function DirectDrag() {
+  const camera = useThree((s) => s.camera);
+  const gl = useThree((s) => s.gl);
+  const height = useThree((s) => s.size.height);
+  const controls = useThree((s) => s.controls) as unknown as { enabled: boolean } | null;
+  const press = useRef<Press | null>(null);
+  const [hint, setHint] = useState<{ at: THREE.Vector3; text: string } | null>(null);
+
+  useEffect(() => {
+    const ray = new THREE.Raycaster();
+    const ndc = new THREE.Vector2();
+    const rayAt = (x: number, y: number) => {
+      const r = gl.domElement.getBoundingClientRect();
+      ndc.set(((x - r.left) / r.width) * 2 - 1, -((y - r.top) / r.height) * 2 + 1);
+      ray.setFromCamera(ndc, camera);
+      return ray.ray;
+    };
+
+    const stop = (commit: boolean) => {
+      const p = press.current;
+      press.current = null;
+      window.removeEventListener("pointermove", move, true);
+      window.removeEventListener("pointerup", up, true);
+      window.removeEventListener("keydown", key, true);
+      if (controls) controls.enabled = true;
+      document.body.style.cursor = "";
+      setHint(null);
+      if (!p?.started) return;
+      p.session?.dispose();
+      const st = useStore.getState();
+      if (commit) st.endDrag();
+      else st.cancelDrag();
+    };
+
+    /** Work out the drag once the pointer has really moved. */
+    const begin = (p: Press): boolean => {
+      const st = useStore.getState();
+      const part = st.project.parts.find((x) => x.id === p.id);
+      if (!part) return false;
+      p.part = part;
+      if (p.face && st.selection.length === 1 && !isMade(part)) {
+        const f = p.face;
+        if (f === "face1" || f === "face2") {
+          const dir = worldDir(part, f === "face1" ? [0, 1, 0] : [0, -1, 0]);
+          const from = alongLine(rayAt(p.x, p.y), p.origin, dir);
+          if (from === null) return false;
+          p.mode = { kind: "thick", face: f, dir, from };
+        } else {
+          const localAxis: 0 | 2 = f === "end1" || f === "end2" ? 0 : 2;
+          const localAtMax = f === "end2" || f === "edge2";
+          const out: Vec3 = [0, 0, 0];
+          out[localAxis] = localAtMax ? 1 : -1;
+          const dir = worldDir(part, out);
+          const from = alongLine(rayAt(p.x, p.y), p.origin, dir);
+          if (from === null) return false;
+          const { moving, targets } = snapParts(st.project, new Set([part.id]));
+          const feats = moving[0]?.features ?? [];
+          const dims = localSize(part);
+          const start0 = localAxis === 0 ? part.length : part.width;
+          const max = localAxis === 0 ? partLimits(part).length : partLimits(part).width;
+          const clamp = (e: number) => Math.max(inches(1 / 4), Math.min(max, e));
+          p.session = new SnapSession([{ part, features: feats, keep: movingEnd(dims, feats, localAxis, localAtMax) }], targets, (s) => {
+            const e = clamp(start0 + Math.round(s * 64));
+            return worldSolid(resizePart(part, localAxis, localAtMax, e), resizeFeatures(feats, dims, localAxis, localAtMax, e));
+          });
+          // For snapping the face itself to the grid (parts square to the world).
+          const box = partBox(part);
+          const wa = [0, 1, 2].reduce((best, i) => (Math.abs(dir.getComponent(i)) > Math.abs(dir.getComponent(best)) ? i : best), 0);
+          const atMax = dir.getComponent(wa) > 0;
+          p.mode = { kind: "size", localAxis, localAtMax, dir, from, face0: atMax ? box.max[wa] : box.min[wa], worldAxis: wa, atMax };
+        }
+      } else {
+        // Slide on the floor, or on the wall facing you when looking from the front or side.
+        const look = new THREE.Vector3();
+        camera.getWorldDirection(look);
+        let axes: [THREE.Vector3, THREE.Vector3];
+        let normal: THREE.Vector3;
+        if (Math.abs(look.y) > 0.35) {
+          axes = [new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 0, 1)];
+          normal = new THREE.Vector3(0, 1, 0);
+        } else if (Math.abs(look.x) > Math.abs(look.z)) {
+          axes = [new THREE.Vector3(0, 0, 1), new THREE.Vector3(0, 1, 0)];
+          normal = new THREE.Vector3(1, 0, 0);
+        } else {
+          axes = [new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 1, 0)];
+          normal = new THREE.Vector3(0, 0, 1);
+        }
+        const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(normal, p.origin);
+        const from = rayAt(p.x, p.y).intersectPlane(plane, new THREE.Vector3());
+        if (!from) return false;
+        const { moving, targets } = snapParts(st.project, new Set(st.selection));
+        p.start = new Map(moving.map((m) => [m.part.id, m.part]));
+        p.session = new SnapSession(moving, targets);
+        p.mode = { kind: "move", plane, axes, from };
+      }
+      st.beginDrag();
+      return true;
+    };
+
+    const update = (p: Press, x: number, y: number, free: boolean) => {
+      const st = useStore.getState();
+      const m = p.mode!;
+      const r = rayAt(x, y);
+      const reach = Math.min(1.5, Math.max(1 / 32, SNAP_PX * worldPerPixel(camera, p.origin, height)));
+      if (m.kind === "move") {
+        const at = r.intersectPlane(m.plane, new THREE.Vector3());
+        if (!at) return;
+        const off = at.clone().sub(m.from);
+        const step = st.project.settings.snap;
+        let hit: SnapResult | null = null;
+        const solve = (dir: THREE.Vector3, raw: number, base: Vec3): number => {
+          const h = free ? null : p.session!.along(toVec(dir), base, raw, reach, SNAP_BUDGET_MS);
+          if (h) hit = h;
+          return h ? roundSnap(h.s * 64, h.kind) : free ? Math.round(raw * 64) : snap(Math.round(raw * 64), step);
+        };
+        const d0 = solve(m.axes[0], off.dot(m.axes[0]), [0, 0, 0]);
+        const base = toVec(m.axes[0].clone().multiplyScalar(d0 / 64));
+        const d1 = solve(m.axes[1], off.dot(m.axes[1]), base);
+        const delta = m.axes[0].clone().multiplyScalar(d0).add(m.axes[1].clone().multiplyScalar(d1));
+        const dv: Vec3 = [Math.round(delta.x), Math.round(delta.y), Math.round(delta.z)];
+        st.dragUpdate(moveBy(p.start!, QUAT_IDENTITY, dv));
+        setHint({ at: at.clone(), text: hintText(hit, Math.hypot(...dv)) });
+        return;
+      }
+      const t = alongLine(r, p.origin, m.dir);
+      if (t === null) return;
+      const raw = t - m.from;
+      const part = p.part!;
+      if (m.kind === "thick") {
+        const b = part as BoardPart;
+        const T0 = getStock(b.stockId).thickness;
+        const want = snapThickness(b, T0 + raw * 64);
+        const next = setBoardThickness(b, want, m.face);
+        st.dragUpdate((pr: Project) => ({ ...pr, parts: pr.parts.map((x) => (x.id === part.id ? next : x)) }));
+        const stock = getStock(next.stockId);
+        setHint({ at: p.origin.clone().addScaledVector(m.dir, raw), text: `${formatLength(stock.thickness)} thick · ${stock.name}` });
+        return;
+      }
+      const start0 = m.localAxis === 0 ? part.length : part.width;
+      const max = m.localAxis === 0 ? partLimits(part).length : partLimits(part).width;
+      const clamp = (e: number) => Math.max(inches(1 / 4), Math.min(max, e));
+      const hit = free ? null : p.session!.along(toVec(m.dir), [0, 0, 0], raw, reach, SNAP_BUDGET_MS);
+      let extent: Ticks;
+      if (hit) extent = start0 + roundSnap(hit.s * 64, hit.kind);
+      else {
+        const face = snap(m.face0 + Math.round(raw * 64) * (m.atMax ? 1 : -1), free ? 1 : st.project.settings.snap);
+        extent = start0 + (face - m.face0) * (m.atMax ? 1 : -1);
+      }
+      const next = resizePart(part, m.localAxis, m.localAtMax, clamp(extent));
+      st.dragUpdate((pr: Project) => ({ ...pr, parts: pr.parts.map((x) => (x.id === part.id ? next : x)) }));
+      const got = m.localAxis === 0 ? next.length : next.width;
+      const what = m.localAxis === 0 ? "Length" : "Width";
+      setHint({ at: p.origin.clone().addScaledVector(m.dir, raw), text: hit ? `${hit.label} · ${what} ${formatLength(got)}` : `${what} ${formatLength(got)}` });
+    };
+
+    const move = (ev: PointerEvent) => {
+      const p = press.current;
+      if (!p || ev.pointerId !== p.pointerId) return;
+      if (!p.started) {
+        if (Math.hypot(ev.clientX - p.x, ev.clientY - p.y) < DEAD_ZONE) return;
+        p.started = true;
+        if (!begin(p)) {
+          p.started = false;
+          return stop(false);
+        }
+        document.body.style.cursor = p.mode?.kind === "move" ? "move" : "grabbing";
+      }
+      ev.preventDefault();
+      update(p, ev.clientX, ev.clientY, ev.altKey);
+    };
+    const up = (ev: PointerEvent) => {
+      if (press.current && ev.pointerId === press.current.pointerId) stop(true);
+    };
+    const key = (ev: KeyboardEvent) => {
+      if (ev.key !== "Escape" || !press.current) return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      stop(false);
+    };
+
+    grabHandler.current = (id, e) => {
+      if (e.button !== 0 || e.shiftKey || e.metaKey || e.ctrlKey) return;
+      const st = useStore.getState();
+      if (st.measuring || st.attach || st.renderMode || st.dragging || st.edgeRound || press.current) return;
+      if (!st.selection.includes(id)) return; // not selected: the press orbits the view as before
+      const face = e.face ? faceFromNormal([e.face.normal.x, e.face.normal.y, e.face.normal.z]) : null;
+      const picked = st.pickedFace?.partId === id && st.pickedFace.face === face ? face : null;
+      // Hold the view still: this press belongs to the part.
+      if (controls) controls.enabled = false;
+      press.current = { id, x: e.nativeEvent.clientX, y: e.nativeEvent.clientY, pointerId: e.pointerId, origin: e.point.clone(), face: picked, started: false };
+      window.addEventListener("pointermove", move, true);
+      window.addEventListener("pointerup", up, true);
+      window.addEventListener("keydown", key, true);
+    };
+    return () => {
+      grabHandler.current = null;
+      stop(false);
+    };
+  }, [camera, gl, height, controls]);
+
+  if (!hint) return null;
+  return (
+    <Html position={hint.at} center zIndexRange={[30, 20]} style={{ pointerEvents: "none", transform: "translateY(-34px)" }}>
+      <div className="snap-hint">{hint.text}</div>
+    </Html>
+  );
+}
+
+/** World inches of a part-local point, for tests and handles. */
+export const toWorldInches = (p: Part, v: Vec3) => fromVec(localToWorld(p, v).map(toInches) as Vec3);

@@ -115,6 +115,10 @@ interface Props {
   /** A face to tint (picked or hovered in the panel). */
   face?: FaceId | null;
   onSelect: (id: string, e: ThreeEvent<MouseEvent>) => void;
+  /** Pressed: the start of dragging the part or a face of it (see DirectDrag). */
+  onGrab?: (id: string, e: ThreeEvent<PointerEvent>) => void;
+  /** Right-clicked: the part's menu. */
+  onMenu?: (id: string, e: ThreeEvent<MouseEvent>) => void;
 }
 
 /** A board's own shade: within a few percent of the species color, slightly warmer or cooler. */
@@ -149,7 +153,7 @@ export function baseCenter(part: Part): THREE.Vector3 {
  * group sits at the part's center inside that frame (the move handles attach
  * to it), and the mesh carries the 90° orientation.
  */
-export const PartMesh = memo(function PartMesh({ part, features, selected, xray, render, highlight, face, onSelect }: Props) {
+export const PartMesh = memo(function PartMesh({ part, features, selected, xray, render, highlight, face, onSelect, onGrab, onMenu }: Props) {
   const stock = getStock(part.stockId);
   const dims = localSize(part, stock);
   const [L, T, W] = dims.map(toInches);
@@ -305,11 +309,18 @@ export const PartMesh = memo(function PartMesh({ part, features, selected, xray,
           // Nothing can be picked mid-drag, so skip hit-testing a curved part's thousands of triangles on every pointer move.
           raycast={dragging ? NO_RAYCAST : THREE.Mesh.prototype.raycast}
           onClick={(e) => onSelect(part.id, e)}
+          onPointerDown={onGrab ? (e) => onGrab(part.id, e) : undefined}
+          onContextMenu={onMenu ? (e) => onMenu(part.id, e) : undefined}
           onPointerOver={(e) => {
             e.stopPropagation();
             setHovered(true);
+            // A selected part can be dragged to move it.
+            if (selected && !render) document.body.style.cursor = "move";
           }}
-          onPointerOut={() => setHovered(false)}
+          onPointerOut={() => {
+            setHovered(false);
+            if (document.body.style.cursor === "move" && !dragging) document.body.style.cursor = "";
+          }}
           userData={{ partId: part.id }}
         >
           {!render && !draft && (

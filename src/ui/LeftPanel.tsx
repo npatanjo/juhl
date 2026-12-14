@@ -1,9 +1,9 @@
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { makePart, partWorldBox, type Part } from "../core/model";
 import { ALL_WOODS, COMMON_WOODS, SHAPES, shapePart } from "../core/shapes";
 import { swatch } from "../scene/woodTextures";
 import { IsoPreview } from "./Dialogs";
-import { MADE_SHAPES, MADE_STOCK, madePart, type MadeShape } from "../core/madeEdit";
+import { CYLINDER, MADE_SHAPES, MADE_STOCK, madePart, type MadeShape } from "../core/madeEdit";
 import { bentOutline, profileSamples, type BentForm, type TubeForm, type TurnedForm } from "../core/forms";
 import { findMaterial } from "../core/materials";
 import { unionBoxes } from "../core/geometry";
@@ -75,6 +75,8 @@ function AddTab() {
       }),
     [wood],
   );
+  // The box is a plain board (the first board sold in this wood); a sheet wood gives a panel.
+  const box = previews.find((p) => p.shape.id === (sp.type === "sheet" ? "panel" : "board") && p.made) ?? previews.find((p) => p.made);
   return (
     <>
       <button className="template-cta" onClick={() => set({ dialog: { kind: "wizard" } })}>
@@ -119,36 +121,109 @@ function AddTab() {
         ))}
       </select>
 
-      <h3 className="add-head">Shapes</h3>
-      <div className="shape-grid">
-        {previews.map(({ shape, made, part }) => (
+      <h3 className="add-head">Start with a shape</h3>
+      <div className="basic-grid">
+        {box && (
           <button
-            key={shape.id}
-            className="shape-tile"
-            disabled={!made}
-            title={made ? `Add a ${shape.name.toLowerCase()} in ${getSpecies(made.opts.speciesId!).name.toLowerCase()}` : `Not sold in ${sp.name.toLowerCase()}. Pick another wood.`}
-            onClick={() => made && addPart(made.stockId, made.opts)}
+            className="shape-tile basic"
+            disabled={!box.made}
+            title={box.made ? `Add a box in ${getSpecies(box.made.opts.speciesId!).name.toLowerCase()}. Drag its faces to size it; thickness snaps to lumber you can buy.` : `Not sold in ${sp.name.toLowerCase()}.`}
+            onClick={() => box.made && addPart(box.made.stockId, { ...box.made.opts, name: "Box" })}
           >
-            <span className="shape-pic">{part && <IsoPreview parts={[part]} height={46} />}</span>
-            <b>{shape.name}</b>
-            <span className="small muted">{made ? shape.hint : `Not in ${shortName(sp.name).toLowerCase()}`}</span>
+            <span className="shape-pic">{box.part && <IsoPreview parts={[box.part]} height={46} />}</span>
+            <b>Box</b>
+            <span className="small muted">Any flat or square part. Thickness snaps to real lumber.</span>
           </button>
-        ))}
+        )}
+        <button className="shape-tile basic" title="Add a cylinder. Drag the dots on it to reshape it." onClick={() => addPart(MADE_STOCK, madePart("cylinder", sp.type === "sheet" ? "walnut" : wood))}>
+          <span className="shape-pic">
+            <MadePreview shape="cylinder" wood={sp.color} />
+          </span>
+          <b>{CYLINDER.name}</b>
+          <span className="small muted">Dowels, legs and posts. Reshape it into anything round.</span>
+        </button>
       </div>
-      <h3 className="add-head">Turned, bent and soft parts</h3>
-      <div className="shape-grid">
-        {MADE_SHAPES.map((m) => (
-          <button key={m.id} className="shape-tile" title={`Add: ${m.name.toLowerCase()}`} onClick={() => addPart(MADE_STOCK, madePart(m.id, sp.type === "sheet" ? "walnut" : wood))}>
-            <span className="shape-pic">
-              <MadePreview shape={m.id} wood={sp.color} />
-            </span>
-            <b>{m.name}</b>
-            <span className="small muted">{m.hint}</span>
-          </button>
-        ))}
-      </div>
-      <p className="muted small add-note">Drag the dots on a part’s ends and edges to size it, or click one and type. Which boards and sheets to buy is worked out in the plan.</p>
+
+      <h3 className="add-head">More shapes</h3>
+      <AddGroup id="boards" title="Boards and panels" count={previews.length}>
+        <div className="shape-grid">
+          {previews.map(({ shape, made, part }) => (
+            <button
+              key={shape.id}
+              className="shape-tile"
+              disabled={!made}
+              title={made ? `Add a ${shape.name.toLowerCase()} in ${getSpecies(made.opts.speciesId!).name.toLowerCase()}` : `Not sold in ${sp.name.toLowerCase()}. Pick another wood.`}
+              onClick={() => made && addPart(made.stockId, made.opts)}
+            >
+              <span className="shape-pic">{part && <IsoPreview parts={[part]} height={46} />}</span>
+              <b>{shape.name}</b>
+              <span className="small muted">{made ? shape.hint : `Not in ${shortName(sp.name).toLowerCase()}`}</span>
+            </button>
+          ))}
+        </div>
+      </AddGroup>
+      {MADE_GROUPS.map((g) => (
+        <AddGroup key={g.id} id={g.id} title={g.title} count={g.shapes.length}>
+          <div className="shape-grid">
+            {g.shapes.map((id) => {
+              const m = MADE_SHAPES.find((x) => x.id === id)!;
+              return (
+                <button key={m.id} className="shape-tile" title={`Add: ${m.name.toLowerCase()}`} onClick={() => addPart(MADE_STOCK, madePart(m.id, sp.type === "sheet" ? "walnut" : wood))}>
+                  <span className="shape-pic">
+                    <MadePreview shape={m.id} wood={sp.color} />
+                  </span>
+                  <b>{m.name}</b>
+                  <span className="small muted">{m.hint}</span>
+                </button>
+              );
+            })}
+          </div>
+        </AddGroup>
+      ))}
+      <p className="muted small add-note">Drag a part’s faces or the dots on its ends and edges to size it, or click a dot and type. Which boards and sheets to buy is worked out in the plan.</p>
     </>
+  );
+}
+
+/** The made shapes under "More shapes", by what they're made of. */
+const MADE_GROUPS: { id: string; title: string; shapes: MadeShape[] }[] = [
+  { id: "turned", title: "Turned and bent wood", shapes: ["turned", "shell"] },
+  { id: "clay", title: "Clay", shapes: ["thrown"] },
+  { id: "metal", title: "Metal", shapes: ["spun", "tube"] },
+  { id: "soft", title: "Soft: cushions, slings and shades", shapes: ["cushion", "sling", "shade"] },
+  { id: "bought", title: "Bought parts", shapes: ["swivel-base", "lamp-kit", "wall-standard", "shelf-bracket"] },
+];
+
+const GROUPS_KEY = "furnature.addGroups";
+function loadOpenGroups(): Record<string, boolean> {
+  try {
+    return JSON.parse(localStorage.getItem(GROUPS_KEY) ?? "{}") ?? {};
+  } catch {
+    return {};
+  }
+}
+
+/** A collapsible group of shapes in the Add panel. Which ones are open is remembered. */
+function AddGroup({ id, title, count, children }: { id: string; title: string; count: number; children: ReactNode }) {
+  const [open, setOpen] = useState(() => !!loadOpenGroups()[id]);
+  const toggle = () => {
+    const next = !open;
+    setOpen(next);
+    try {
+      localStorage.setItem(GROUPS_KEY, JSON.stringify({ ...loadOpenGroups(), [id]: next }));
+    } catch {
+      /* not kept */
+    }
+  };
+  return (
+    <section className={`add-group${open ? " open" : ""}`}>
+      <button className="add-group-head" onClick={toggle} aria-expanded={open}>
+        <Icon name="chevron" size={14} className="icon chev" />
+        <span>{title}</span>
+        <span className="add-group-count">{count}</span>
+      </button>
+      {open && <div className="add-group-body">{children}</div>}
+    </section>
   );
 }
 
