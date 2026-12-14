@@ -3,7 +3,9 @@
 Furnature helps you design furniture you can actually build. You lay out real
 boards and plywood in 3D, shape and join them, and Furnature writes the plan:
 what to buy, how to cut every part with the tools you own, and how to put it
-together.
+together. Beyond boards, you can add turned wood, thrown clay, spun and bent
+metal, bent plywood shells, cushions and lamp shades, so lamps, upholstered
+chairs and wall shelving fit in the same design.
 
 This guide walks through the app from a blank screen to a printed plan. For a
 quick list of keys, press **?** in the app or see
@@ -18,15 +20,16 @@ quick list of keys, press **?** in the app or see
 5. [Move and turn parts](#move-and-turn-parts)
 6. [Size parts](#size-parts)
 7. [Shape a board](#shape-a-board)
-8. [Join parts](#join-parts)
-9. [Copies, assemblies and the library](#copies-assemblies-and-the-library)
-10. [Wood and finish](#wood-and-finish)
-11. [Named sizes and formulas](#named-sizes-and-formulas)
-12. [The plan](#the-plan)
-13. [My tools](#my-tools)
-14. [Files, pictures and autosave](#files-pictures-and-autosave)
-15. [Typing lengths](#typing-lengths)
-16. [Keyboard shortcuts](#keyboard-shortcuts)
+8. [Turned, thrown, bent and soft parts](#turned-thrown-bent-and-soft-parts)
+9. [Join parts](#join-parts)
+10. [Copies, assemblies and the library](#copies-assemblies-and-the-library)
+11. [Wood and finish](#wood-and-finish)
+12. [Named sizes and formulas](#named-sizes-and-formulas)
+13. [The plan](#the-plan)
+14. [My tools](#my-tools)
+15. [Files, pictures and autosave](#files-pictures-and-autosave)
+16. [Typing lengths](#typing-lengths)
+17. [Keyboard shortcuts](#keyboard-shortcuts)
 
 ---
 
@@ -69,16 +72,36 @@ You can start in three ways:
   The new part appears in the view, selected and ready to size. You don't
   choose lumber sizes here. Furnature works out which boards and sheets to buy
   in the plan, and you can change that there.
+- **Add a turned, bent or soft part.** Under **Turned, bent and soft parts**
+  in the Add tab, click **Turned**, **Thrown**, **Spun metal**, **Lamp
+  shade**, **Bent tube**, **Bent shell**, **Sling**, **Cushion**, or a bought
+  part: **Swivel base**, **Lamp kit**, **Wall standard** or **Shelf
+  bracket**. See [Turned, thrown, bent and soft parts](#turned-thrown-bent-and-soft-parts).
 - **Start from a template.** Click **Start from a template** at the top of
-  the Add tab. There are four:
+  the Add tab. Under *Cases and tables*:
   - **Cabinet:** a plywood box with a back, shelves and doors.
   - **Bookcase:** shelves set in dados.
   - **Table:** legs and aprons joined with mortise and tenon.
   - **Drawer box:** the bottom sits in a groove.
 
-  Set the sizes, watch the preview, and add it. Every size you set becomes a
-  [named size](#named-sizes-and-formulas), so you can change it later and the
-  whole piece follows.
+  Under *Lamps, chairs and shelving*:
+  - **Table lamp, turned:** a turned wood base and stem with a spun aluminum
+    flare, a lamp kit and a drum shade.
+  - **Table lamp, thrown:** a stoneware base thrown on the wheel, a lamp kit
+    and a drum shade.
+  - **Lounge chair, wood frame:** angled hardwood sides joined with mortise
+    and tenon, with loose seat and back cushions.
+  - **Sling chair, tube frame:** bent steel tube with leather slings.
+  - **Shell lounge chair and ottoman:** bent plywood shells with tufted
+    leather cushions on swivel bases.
+  - **Wall shelving:** slotted wall standards with brackets, shelves, angled
+    bookends, a drop-front cabinet and a two-drawer case that hang on the
+    brackets.
+
+  Set the sizes, watch the preview, and add it. For cases and tables, every
+  size you set becomes a [named size](#named-sizes-and-formulas), so you can
+  change it later and the whole piece follows. Lamps, chairs and shelving use
+  your sizes once; after that, reshape any part on its own.
 - **Open an example.** Look in the file menu (☰) under *Examples*. There is a
   pine bookshelf, a 2x4 bench and an oak side table.
 
@@ -245,6 +268,49 @@ A drawing of the face opens:
 - Presets start you off with a rectangle, circle, arch or corner.
 - Choose whether the shape cuts through the part or sinks in to a depth.
 
+## Turned, thrown, bent and soft parts
+
+These parts aren't cut from a board. Each one has a shape you draw, and a
+material: wood, clay, metal, shade fabric, upholstery fabric or leather.
+Select one and the inspector shows:
+
+- **Made of:** pick **Wood**, **Clay**, **Metal**, **Shade**, **Fabric** or
+  **Leather**, then the exact wood, clay body, metal finish, fabric or
+  leather from the swatches. Clay parts also get a **Glaze**.
+- **Size:** the labels follow the part, for example **Height** and
+  **Diameter** for a turning, or **Length** and **Width** for a shell.
+  Changing a size stretches the shape to fit.
+- **The shape editor:** a side view of the part with dots on it.
+  - Drag a dot to reshape. While you drag, the 3D view shows a quick,
+    rougher version; it sharpens up when you let go.
+  - Click the outline to add a dot. Double-click a dot, or tick **Sharp
+    corner**, to make a crisp corner instead of a smooth curve.
+  - Pick a dot to type its exact place (for a turning: **From bottom** and
+    **Diameter**). **Delete** or **Remove point** takes it out.
+
+What else each kind has:
+
+- **Turned** (legs, stems, lamp bases): **Cord hole through the middle** for
+  a lamp. Hollow turnings have a **Wall thickness**.
+- **Thrown** (clay): **Wall thickness**, **Bottom thickness**, and **Open at
+  the bottom too**. Sizes in the design are the fired sizes; the plan works out
+  how big to throw it wet.
+- **Spun metal:** thin cups and flares, like a lamp's base cover.
+- **Lamp shade:** drums, cones and bells. In **Render** they glow as if lit.
+- **Bent tube:** a steel or aluminum frame. The **Tube** section lists each
+  corner of its path; type a corner's place, add or remove corners, and set
+  the **Tube wall** and **Bend radius**.
+- **Bent shell** and **Sling:** draw the side curve, then set the
+  **Thickness** and a **Dish** (how far the middle bows across the width).
+  Wood shells are glued up from thin layers over a form.
+- **Cushion:** the **Cushion style** (**Boxed**, **Knife edge** or bun),
+  **Foam thickness**, **Crown** (how much the middle rises), **Foam type**,
+  **Piping in the seams**, and **Button tufted** with rows and buttons across.
+- **Bought parts:** a **Swivel base** (choose its legs), a **Lamp kit**
+  (socket, harp and cord), and a **Wall standard** with **Shelf brackets**.
+  Standards have a slot every inch. With the snap step at 1", brackets
+  move from slot to slot.
+
 ## Join parts
 
 Select two parts that touch. The smart bar offers the joints that fit how they
@@ -318,6 +384,8 @@ it's always current. It has these sections:
   too deep for your saw.
 - **Shopping list:**
   - Boards by the lengths stores sell, and plywood sheets.
+  - Clay by the pound, metal tube, fabric and leather, foam and bought parts
+    like swivel bases and lamp kits.
   - Screws and dowels by the box.
   - Glue, finish and sandpaper.
 - **Cut list:** one line per part, with a letter (A, B, C…) that matches the
@@ -332,6 +400,30 @@ it's always current. It has these sections:
 - **Shop drawings** for every part with cuts. Each has top, front and end
   views with hidden lines, sizes, marks measured from End 1, and numbered
   notes. Turn them off with the **Shop drawings** checkbox.
+- **Turned, thrown, bent and soft parts:** one card per kind of part, with
+  how it's made with your tools, or a way to buy it or send it out when you
+  don't have the tool.
+  - **Turned wood:** the blank to glue up or buy, a side view, and a chart of
+    diameters every 1/2" from the bottom. Set calipers to each diameter, cut
+    down to it at its mark, then shape between the marks. Next to **Profile
+    gauge**, save a full-size gauge to check your shape, on paper or 3D
+    printed.
+  - **Thrown clay:** how much clay to weigh out, the wet size to throw to,
+    the fired size, shrinkage, wall thickness and glaze, with a wet-size
+    chart. Pieces too tall for one throw are made in sections. **Throwing
+    template** saves an outside rib, an inside rib and a rim and height
+    gauge: **Print on paper (SVG)** at full size, or **3D print (3MF)** and
+    **STL**, sized for the 3D printer on your Tools screen. Pieces longer than
+    the bed print in parts.
+  - **Lamp shade:** the flat pattern to cut from shade material
+    (**Full-size pattern (SVG)**), and the harp size that sets the shade at
+    the right height.
+  - **Bent tube:** the tube to buy and a bend schedule: each bend's mark from
+    the start, its angle, and how far to roll the tube first.
+  - **Bent shell:** how many layers of veneer to glue up and their size, and
+    the form's curve to print.
+  - **Cushion:** the foam to buy and cut, and each cover piece with its
+    length and width, plus piping in yards.
 - **Assembly:** the steps from the bottom up, with identical joints grouped.
 - **Finishing:** the steps for the finishes you picked.
 - **Tools you'll use** and **tools that would help.** For example: "a
@@ -349,6 +441,15 @@ bevels, how accurate it is and how fast. Those limits decide how each cut is
 made. Entries marked *check* are typical values, so change them to match your
 tools. You can add a tool of your own at the bottom.
 
+Common shop tools start out checked, including the machines under **Lathe,
+wheel, kiln and other machines**: a wood lathe and turning tools, a pottery
+wheel and kiln, a tube bender, a vacuum bag press, a sewing machine, an
+upholstery staple gun and a 3D printer (a Bambu Lab A1 mini). Uncheck the
+ones you don't have. The plan then switches those steps to buying the part or
+sending it out (to a machine shop, a potter or an upholsterer), and lists the
+tool under **tools that would help**. Tools you've already changed keep your
+settings.
+
 ## Files, pictures and autosave
 
 The file menu (☰, top left) has:
@@ -363,6 +464,15 @@ The design's name is at the top left; click it to rename.
 
 Furnature keeps a copy of your work in the background. If the app closes
 before you save, it offers to restore that copy the next time you open it.
+
+### When something goes wrong
+
+Furnature writes a log file of errors and crashes. On a Mac it's at
+`~/Library/Logs/app.furnature.desktop/furnature.log` (in Finder, choose
+**Go > Go to Folder** and paste that path). Older logs are kept beside it as
+it grows. If the app hits a problem it can't recover from, it shows a crash
+screen with the error and a button to reload; your autosaved copy is offered
+when it comes back. Send the log file along when you report a problem.
 
 ## Typing lengths
 
@@ -398,7 +508,8 @@ Alt means Option.
 | Ctrl+D | Duplicate |
 | Ctrl+C / Ctrl+V | Copy / paste |
 | Ctrl+G / Shift+Ctrl+G | Make an assembly / ungroup |
-| Delete | Delete the selection |
+| Delete | Delete the selection (in the shape editor: the picked dot) |
+| Double-click a dot | In the shape editor: sharp corner on or off |
 | H / Alt+H | Hide the selection / show everything |
 | I | Show only the selection |
 | X | See through parts |

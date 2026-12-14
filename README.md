@@ -29,8 +29,19 @@ app from the first board to a printed plan, with every tool and shortcut.
   space evenly; an assembly offers edit inside, ungroup and save to library.
 - **Templates.** A cabinet (plywood box, back, shelves, overlay doors), a
   bookcase (shelves in dados), a table (legs and aprons joined with mortise and
-  tenon under a glued-up top) and a drawer box (bottom in a groove). Pick the
+  tenon under a glued-up top) and a drawer box (bottom in a groove), plus turned
+  and thrown table lamps, a wood-frame lounge chair, a tube sling chair, a shell
+  lounge chair and ottoman, and wall shelving on slotted standards. Pick the
   sizes, see a preview, add it.
+- **Turned, thrown, bent and soft parts.** Turned wood, thrown clay, spun metal,
+  lamp shades, bent tube, bent plywood shells, slings and cushions, each with a
+  profile or curve you drag, and a material (wood, clay and glaze, metal,
+  fabric, leather). Bought parts: swivel bases, lamp kits, wall standards and
+  shelf brackets. The plan gives turning charts, throwing numbers and a
+  throwing template (outside rib, inside rib, rim gauge) to print on paper or
+  3D print (3MF/STL), shade patterns, tube bend schedules and cushion covers.
+- **Log file.** Errors and crashes go to
+  `~/Library/Logs/app.furnature.desktop/furnature.log`.
 - **Named sizes and formulas.** Every template's sizes show up under *Sizes*.
   Change *Width* and the whole piece follows. Type a formula in any length
   field (`Height - 2*t`, `Width/2 - 1/8`); the field turns blue and follows it.
@@ -219,9 +230,10 @@ corrected right in the app.
 - Circular saw is 7-1/4" (2-7/16" max depth at 90°, 1/8" kerf).
 - Pull saw is a ryoba (crosscut and rip teeth), about 4" of useful depth.
 - "A bunch of drill bits" is a standard 29-piece twist set, 1/16" to 1/2" by 64ths.
-- No clamps, straightedge guide, pocket hole jig, countersink bit, chisels,
-  router, jigsaw, plane, rasp or doweling jig yet; sandpaper is assumed.
-  Turning any of them on in *My tools* changes the plan.
+- Common shop tools start out owned, including a lathe, pottery wheel, kiln,
+  tube bender, vacuum press, sewing machine and a Bambu Lab A1 mini 3D printer.
+  Unchecking one in *My tools* switches the plan to buying that part or
+  sending it out.
 - Joints are "good" furniture accuracy, so the reciprocating saw is used only
   when nothing else can make a cut.
 - Mac first, Windows possible from the same code.
