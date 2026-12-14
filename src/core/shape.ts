@@ -8,7 +8,7 @@
  */
 import Module, { type Manifold, type ManifoldToplevel } from "manifold-3d";
 import { cuttersFor, type Box3, type Cutter, type Dims, type Feature } from "./features";
-import { formSolid } from "./formSolid";
+import { draftDetail, formSolid } from "./formSolid";
 import type { Form } from "./forms";
 import type { Axis, Vec3 } from "./geometry";
 import { TICKS_PER_INCH } from "./units";
@@ -279,13 +279,14 @@ export function solidMesh(solid: Manifold): MeshData {
 const meshCache = new Map<string, MeshData | null>();
 
 /** Cached triangles for a part shape. Returns null until the CSG engine has loaded. */
-export function partMeshData(key: string, d: Dims, features: Feature[], others: OtherCut[] = [], form?: Form): MeshData | null {
+export function partMeshData(key: string, d: Dims, features: Feature[], others: OtherCut[] = [], form?: Form, draft = false): MeshData | null {
   if (!wasm) return null;
+  if (draft) key += "~draft";
   const hit = meshCache.get(key);
   if (hit !== undefined) return hit;
   let data: MeshData | null = null;
   try {
-    const s = buildSolid(d, features, others, form);
+    const s = draft ? draftDetail(() => buildSolid(d, features, others, form)) : buildSolid(d, features, others, form);
     if (s) {
       data = s.numTri() > 0 ? solidMesh(s) : null;
       s.delete();

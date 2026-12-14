@@ -26,7 +26,21 @@ import { TICKS_PER_INCH } from "./units";
 const IN = 1 / TICKS_PER_INCH;
 
 /** Segments round a circle of radius r (inches): smooth up close, cheap when small. */
-export const segmentsFor = (r: number, lo = 24, hi = 96) => Math.max(lo, Math.min(hi, Math.round(r * 24) + 24));
+/** 1 for full detail; lower while a shape is being dragged, so it keeps up with the pointer. */
+let detail = 1;
+
+/** Build with coarser curves (for live previews while dragging a profile). */
+export function draftDetail<T>(fn: () => T): T {
+  const was = detail;
+  detail = 0.4;
+  try {
+    return fn();
+  } finally {
+    detail = was;
+  }
+}
+
+export const segmentsFor = (r: number, lo = 24, hi = 96) => Math.max(Math.round(lo * detail), Math.min(Math.round(hi * detail), Math.round((Math.round(r * 24) + 24) * detail)));
 
 function del(...xs: { delete(): void }[]) {
   for (const x of xs) x.delete();
@@ -59,7 +73,7 @@ export function formSolid(m: ManifoldToplevel, form: Form, d: Dims): Manifold | 
 
 /** The half-section of a turned piece in (r, x) inches, ready to revolve. */
 export function turnedSection(m: ManifoldToplevel, f: TurnedForm): CrossSection | null {
-  const s = profileSamples(f).map(([x, r]) => [r * IN, x * IN] as [number, number]);
+  const s = profileSamples(f, detail < 1 ? 5 : 12).map(([x, r]) => [r * IN, x * IN] as [number, number]);
   if (s.length < 2) return null;
   const x0 = s[0][1];
   const x1 = s[s.length - 1][1];
@@ -73,7 +87,7 @@ export function turnedSection(m: ManifoldToplevel, f: TurnedForm): CrossSection 
     if (f.openBottom) ext.unshift([s[0][0], x0 - E]);
     // Closed well past the axis, so shrinking it doesn't pull it off the axis.
     const closedCav = new m.CrossSection([[[-10, ext[0][1]], ...ext, [-10, ext[ext.length - 1][1]]]], "EvenOdd");
-    const shrunk = closedCav.offset(-f.wall * IN, "Round", 2, 24);
+    const shrunk = closedCav.offset(-f.wall * IN, "Round", 2, detail < 1 ? 8 : 24);
     const keepFrom = f.openBottom ? x0 - E : x0 + (f.base ?? f.wall) * IN;
     const band = m.CrossSection.square([100, x1 + E - keepFrom]).translate([0, keepFrom]);
     const cavity = shrunk.intersect(band);
@@ -173,14 +187,14 @@ function tubeSolid(m: ManifoldToplevel, f: TubeForm): Manifold | null {
 // Bent laminations and slings
 
 function bentSolid(m: ManifoldToplevel, f: BentForm, d: Dims): Manifold | null {
-  const outline = bentOutline(f).map(([x, y]) => [x * IN, y * IN] as [number, number]);
+  const outline = bentOutline(f, detail < 1 ? 5 : 12).map(([x, y]) => [x * IN, y * IN] as [number, number]);
   const cs = new m.CrossSection([outline], "NonZero");
   const W = d[2] * IN;
   let solid = cs.extrude(W);
   cs.delete();
   const dish = (f.dish ?? 0) * IN;
   if (dish) {
-    const fine = solid.refineToLength(Math.max(0.4, W / 24));
+    const fine = solid.refineToLength(Math.max(0.4, W / 24) / detail);
     solid.delete();
     solid = fine.warp((v) => {
       const u = (2 * v[2]) / W - 1;
@@ -206,7 +220,7 @@ function cushionSolid(m: ManifoldToplevel, f: CushionForm, d: Dims): Manifold | 
   for (const x of [rr, L - rr]) for (const y of [rr, T - rr]) for (const z of [rr, W - rr]) balls.push(m.Manifold.sphere(rr, segs).translate([x, y, z]));
   const hull = m.Manifold.hull(balls);
   del(...balls);
-  const fine = hull.refineToLength(Math.max(0.5, Math.min(L, W) / 28));
+  const fine = hull.refineToLength(Math.max(0.5, Math.min(L, W) / 28) / detail);
   hull.delete();
   const tufts: [number, number][] = [];
   if (f.tufts) {

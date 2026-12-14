@@ -1,6 +1,6 @@
 import { Edges } from "@react-three/drei";
 import type { ThreeEvent } from "@react-three/fiber";
-import { memo, useEffect, useMemo, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { useThree } from "@react-three/fiber";
 import * as THREE from "three";
 import { getStock } from "../core/catalog";
@@ -158,15 +158,21 @@ export const PartMesh = memo(function PartMesh({ part, features, selected, xray,
   const seed = useMemo(() => hashString(part.id), [part.id]);
   const ready = useShapesReady();
   const key = meshKey(dims, features, form);
+  // While a profile or curve is being dragged, the shape rebuilds at lower
+  // detail so it follows the pointer; it sharpens up when the drag ends.
+  const dragging = useStore((s) => s.dragging);
+  const settled = useRef(key);
+  const draft = !!form && dragging && key !== settled.current;
+  if (!dragging) settled.current = key;
 
   const geo = useMemo(() => {
     if ((features.length || form) && ready) {
-      const data = partMeshData(key, dims, features, [], form);
+      const data = partMeshData(key, dims, features, [], form, draft);
       if (data) return csgGeometry(data, [L, T, W], seed, plyEdges);
     }
     return boxGeometry(L, T, W, seed, plyEdges);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, seed, plyEdges, ready]);
+  }, [key, seed, plyEdges, ready, draft]);
   useEffect(() => () => geo.dispose(), [geo]);
 
   const hKey = highlight?.length ? featuresKey(highlight) : "";
@@ -247,7 +253,7 @@ export const PartMesh = memo(function PartMesh({ part, features, selected, xray,
           onPointerOut={() => setHovered(false)}
           userData={{ partId: part.id }}
         >
-          {!render && (
+          {!render && !draft && (
             <Edges threshold={form ? 30 : 20} color={selected ? "#e0772e" : xray ? "#6d5236" : "#2a1d12"} lineWidth={selected ? 2 : 1} transparent opacity={selected ? 1 : 0.42} />
           )}
           {removed && (
