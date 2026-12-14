@@ -394,6 +394,14 @@ Select one and the inspector shows:
     from the smooth curve at very fine detail, so the printed rib's edge is
     smooth, not faceted.
 
+- **Dots in the 3D view:** a selected turning, bent shell or bent tube also
+  shows its dots right on the part. Drag one to reshape it where you see it.
+  On a turning the dots sit on the outline you're looking at, whichever way
+  you turn the view. Tube corners move across your screen, so orbit to move
+  one in another direction. Moves snap to 1/16"; hold **Alt** to move freely.
+  Double-click a dot to make it a sharp corner (it turns square), or smooth
+  again.
+
 What else each kind has:
 
 - **Turned** (legs, stems, lamp bases): **Cord hole through the middle** for

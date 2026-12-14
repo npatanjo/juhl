@@ -11,7 +11,7 @@ import {
   PerspectiveCamera,
   RandomizedLight,
 } from "@react-three/drei";
-import { Canvas, useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
+import { Canvas, events as pointerEvents, useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import * as THREE from "three";
 import { logLine } from "../io/log";
@@ -29,6 +29,7 @@ import { CornerHandles, MoveHandles, ResizeHandles, RotateHandles, SnapWarmup } 
 import { PartMesh, useShapesReady } from "./PartMesh";
 import { DirectDrag, grabHandler } from "./DirectDrag";
 import { EdgeRoundHandles } from "./EdgeHandles";
+import { hasShapeDots, ShapeDots } from "./ShapeDots";
 import { VIEW_COLORS } from "../ui/theme";
 
 /** Camera and canvas, shared with the box-select overlay outside the canvas. */
@@ -37,6 +38,15 @@ export const viewRef: { camera: THREE.Camera | null; canvas: HTMLCanvasElement |
   canvas: null,
   controls: null,
 };
+
+/** Pointer events with drawn-on-top handles (dots, edge grabs) ahead of the parts behind them. */
+const handlesFirst: typeof pointerEvents = (store) => ({
+  ...pointerEvents(store),
+  filter: (items) => {
+    const isHandle = (i: THREE.Intersection) => !!i.object.userData?.handle;
+    return items.some(isHandle) ? [...items.filter(isHandle), ...items.filter((i) => !isHandle(i))] : items;
+  },
+});
 
 export function Scene() {
   const select = useStore((s) => s.select);
@@ -48,6 +58,7 @@ export function Scene() {
       // Draw only when something changes (moving the view, editing), not 60 times a second while idle.
       // The photo render accumulates soft shadows over many frames, so it keeps drawing.
       frameloop={renderMode ? "always" : "demand"}
+      events={handlesFirst}
       shadows
       dpr={[1, 2]}
       onPointerMissed={(e) => {
@@ -474,6 +485,7 @@ function Parts() {
       {showHandles && primary && !attach && gizmo === "rotate" && <RotateHandles />}
       {showHandles && primary && !attach && !edgeRound && selection.length === 1 && gizmo === "move" && <ResizeHandles part={primary} />}
       {showHandles && primary && !attach && !edgeRound && selection.length === 1 && gizmo === "move" && !primary.form && <CornerHandles part={primary} />}
+      {showHandles && primary && !attach && selection.length === 1 && gizmo === "move" && hasShapeDots(primary) && <ShapeDots part={primary} />}
       {showHandles && primary && !attach && <DimensionLabel part={primary} />}
       {attach?.step === "to" && <AttachMarker point={attach.from.point} normal={attach.from.normal} />}
     </>

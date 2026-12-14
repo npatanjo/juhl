@@ -21,7 +21,7 @@ const KEYS: [string, string][] = [
   ["Ctrl/⌘+G / Shift+G", "Make an assembly / ungroup"],
   ["Ctrl/⌘+C / V", "Copy and paste"],
   ["Delete", "Delete the selection (in the shape editor: the picked dot)"],
-  ["Double-click a dot", "In the shape editor: sharp corner on or off"],
+  ["Double-click a dot", "In the shape editor or on a turning, shell or tube in 3D: sharp corner on or off"],
   ["Alt while dragging a dot", "In the shape editor: Smooth drag (neighbors follow) on or off for that drag"],
   ["H / Alt+H", "Hide the selection / show everything"],
   ["I", "Isolate the selection (show only it)"],
