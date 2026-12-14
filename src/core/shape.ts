@@ -227,7 +227,7 @@ export function solidMesh(solid: Manifold): MeshData {
   const tv = mesh.triVerts;
   const nt = tv.length / 3;
   const faceN = new Float32Array(nt * 3);
-  const area = new Float32Array(nt);
+  const corner = new Float32Array(nt * 3);
   for (let t = 0; t < nt; t++) {
     const [a, b, c] = [tv[t * 3], tv[t * 3 + 1], tv[t * 3 + 2]];
     const ax = vp[a * np], ay = vp[a * np + 1], az = vp[a * np + 2];
@@ -236,7 +236,15 @@ export function solidMesh(solid: Manifold): MeshData {
     const n = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]];
     const len = Math.hypot(n[0], n[1], n[2]) || 1;
     faceN.set([n[0] / len, n[1] / len, n[2] / len], t * 3);
-    area[t] = len / 2;
+    // The angle at each corner: normals are blended by it, so a thin sliver
+    // next to a big triangle doesn't pull the shading (it would show as a line).
+    for (let k = 0; k < 3; k++) {
+      const p = tv[t * 3 + k], q = tv[t * 3 + ((k + 1) % 3)], r = tv[t * 3 + ((k + 2) % 3)];
+      const ux = vp[q * np] - vp[p * np], uy = vp[q * np + 1] - vp[p * np + 1], uz = vp[q * np + 2] - vp[p * np + 2];
+      const wx = vp[r * np] - vp[p * np], wy = vp[r * np + 1] - vp[p * np + 1], wz = vp[r * np + 2] - vp[p * np + 2];
+      const c = (ux * wx + uy * wy + uz * wz) / (Math.hypot(ux, uy, uz) * Math.hypot(wx, wy, wz) || 1);
+      corner[t * 3 + k] = Math.acos(Math.max(-1, Math.min(1, c)));
+    }
   }
   // Triangles around each vertex.
   const nv = vp.length / np;
@@ -264,9 +272,10 @@ export function solidMesh(solid: Manifold): MeshData {
       for (const o of around[v]) {
         const on = [faceN[o * 3], faceN[o * 3 + 1], faceN[o * 3 + 2]];
         if (on[0] * fn[0] + on[1] * fn[1] + on[2] * fn[2] < CREASE) continue;
-        sx += on[0] * area[o];
-        sy += on[1] * area[o];
-        sz += on[2] * area[o];
+        const w = corner[o * 3 + (tv[o * 3] === v ? 0 : tv[o * 3 + 1] === v ? 1 : 2)];
+        sx += on[0] * w;
+        sy += on[1] * w;
+        sz += on[2] * w;
       }
       const l = Math.hypot(sx, sy, sz) || 1;
       normals.set([sx / l, sy / l, sz / l], i * 9 + k * 3);
