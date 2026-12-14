@@ -15,7 +15,7 @@ import {
   type TubeForm,
   type TurnedForm,
 } from "../core/forms";
-import { actualForm, changeMaterial, materialChoices, tidyForm, withForm } from "../core/madeEdit";
+import { actualForm, addTubeCorner, changeMaterial, keepProfileOrder, materialChoices, tidyForm, withForm } from "../core/madeEdit";
 import { FOAMS, GLAZES, materialsOf, findMaterial, type MaterialKind } from "../core/materials";
 import { madeOf, partIssues, type MadeOf, type Part, type Project } from "../core/model";
 import { getSpecies } from "../core/species";
@@ -259,11 +259,15 @@ function CurveEditor(props: {
   onPoints: (pts: CPoint[]) => Form;
   labels: [string, string];
 }) {
-  const { part, mode, points, onPoints, labels } = props;
+  const { part, mode, onPoints, labels } = props;
   const snap = useStore((s) => s.project.settings.snap);
   const svg = useRef<SVGSVGElement>(null);
   const [picked, setPicked] = useState<number | null>(null);
   const drag = useRef<{ i: number; moved: boolean } | null>(null);
+  // While a dot is dragged, the editor shows and edits its own copy of the points in a frozen view,
+  // so the picture doesn't rescale or re-zero under the pointer as the shape changes.
+  const [dragView, setDragView] = useState<{ vb: number[]; points: CPoint[] } | null>(null);
+  const points = dragView?.points ?? props.points;
   const turned = mode === "turned";
 
   // Screen space: x right, y up. Turned: x = radius (mirrored), y = height. Bent: x = along, y = up.
@@ -276,9 +280,10 @@ function CurveEditor(props: {
   const maxX = Math.max(...xs);
   const minY = Math.min(...ys, turned ? 0 : Infinity);
   const maxY = Math.max(...ys);
-  const span = Math.max(maxX - minX, maxY - minY, 64);
-  const pad = span * 0.12;
-  const vb = [minX - pad, -(maxY + pad), maxX - minX + 2 * pad, maxY - minY + 2 * pad];
+  const fitSpan = Math.max(maxX - minX, maxY - minY, 64);
+  const pad = fitSpan * 0.12;
+  const vb = dragView?.vb ?? [minX - pad, -(maxY + pad), maxX - minX + 2 * pad, maxY - minY + 2 * pad];
+  const span = Math.max(vb[2], vb[3]) / 1.24;
   const handleR = span * 0.022;
 
   const toLocal = (e: { clientX: number; clientY: number }): [number, number] => {
@@ -291,6 +296,8 @@ function CurveEditor(props: {
     return [q.x, -q.y];
   };
   const snapT = (t: number) => Math.round(t / Math.max(1, snap)) * Math.max(1, snap);
+  /** Turned profiles run bottom to top: a dot can't pass the dots either side of it. */
+  const keepOrder = (pts: CPoint[], i: number, a: number) => (turned ? keepProfileOrder(pts.map((p) => p.a), i, a) : a);
 
   const apply = (pts: CPoint[], live: boolean) => {
     const fn = replacing(part.id, (p) => withForm(p, tidyForm(onPoints(pts))));
@@ -308,18 +315,21 @@ function CurveEditor(props: {
   const move = (e: RPointerEvent) => {
     const d = drag.current;
     if (!d) return;
+    const view = dragView ?? { vb, points: props.points };
     if (!d.moved) {
       d.moved = true;
       useStore.getState().beginDrag();
     }
     const [x, y] = toLocal(e);
     const ab = fromXY(Math.max(turned ? 0 : -Infinity, x), y);
-    const next = points.map((p, k) => (k === d.i ? { ...p, a: snapT(ab.a), b: snapT(ab.b) } : p));
+    const next = view.points.map((p, k) => (k === d.i ? { ...p, a: keepOrder(view.points, k, snapT(ab.a)), b: snapT(ab.b) } : p));
+    setDragView({ vb: view.vb, points: next });
     apply(next, true);
   };
   const up = () => {
     if (drag.current?.moved) useStore.getState().endDrag();
     drag.current = null;
+    setDragView(null);
   };
 
   /** Click on the outline: add a point between the nearest two. */
@@ -411,7 +421,7 @@ function CurveEditor(props: {
           <div className="field-row">
             <label className="field">
               {labels[0]}
-              <LengthInput value={sel.a} min={turned ? 0 : undefined} onChange={(a) => apply(points.map((q, k) => (k === picked ? { ...q, a } : q)), false)} aria-label={labels[0]} />
+              <LengthInput value={sel.a} min={turned ? 0 : undefined} onChange={(a) => apply(points.map((q, k) => (k === picked ? { ...q, a: keepOrder(points, k, a) } : q)), false)} aria-label={labels[0]} />
             </label>
             <label className="field">
               {labels[1]}
@@ -493,7 +503,10 @@ function TubeFields({ part, form, setForm }: { part: Part; form: TubeForm; setFo
             {[0, 1, 2].map((k) => (
               <LengthInput key={k} value={Math.round(p[k])} onChange={(v) => setPoint(i, p.map((x, j) => (j === k ? v : x)) as Vec3)} aria-label={`Corner ${i + 1} ${"XYZ"[k]}`} />
             ))}
-            <button className="icon-btn" title="Remove this corner" disabled={form.path.length <= 2} onClick={() => setForm({ ...form, path: form.path.filter((_, k) => k !== i) })}>
+            <button className="icon-btn" title="Remove this corner" disabled={form.path.length <= 2} onClick={() => {
+                setPicked(null);
+                setForm({ ...form, path: form.path.filter((_, k) => k !== i) });
+              }}>
               ×
             </button>
           </div>
@@ -501,16 +514,9 @@ function TubeFields({ part, form, setForm }: { part: Part; form: TubeForm; setFo
       </div>
       <button
         className="link"
-        onClick={() => {
-          const i = picked ?? form.path.length - 1;
-          const a = form.path[i];
-          const b = form.path[i + 1] ?? [a[0] + inches(6), a[1], a[2]];
-          const mid = a.map((x, k) => Math.round((x + b[k]) / 2)) as Vec3;
-          const at = form.path[i + 1] ? i + 1 : form.path.length;
-          setForm({ ...form, path: [...form.path.slice(0, at), form.path[i + 1] ? mid : b, ...form.path.slice(at)] });
-        }}
+        onClick={() => setForm({ ...form, path: addTubeCorner(form.path, picked) })}
       >
-        Add a corner{picked !== null ? ` after ${picked + 1}` : ""}
+        Add a corner{picked !== null && picked < form.path.length ? ` after ${picked + 1}` : ""}
       </button>
       <p className="muted small">{`X right, Y up, Z toward you. ${part.name} is ${formatLength(Math.round(formDims(part.form!, part.length, part.width)[1]))} tall.`}</p>
     </>

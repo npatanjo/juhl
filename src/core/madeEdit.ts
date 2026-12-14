@@ -85,6 +85,28 @@ export function tidyForm(f: Form): Form {
   }
 }
 
+/** A turned profile runs bottom to top: point `i` moved to height `x` can't pass the points either side. */
+export function keepProfileOrder(xs: number[], i: number, x: number): number {
+  const lo = i > 0 ? xs[i - 1] : -Infinity;
+  const hi = i < xs.length - 1 ? xs[i + 1] : Infinity;
+  return Math.max(lo, Math.min(hi, x));
+}
+
+/**
+ * A tube path with a corner added after corner `after` (the last corner when
+ * none is picked, or when the picked one has since been removed): halfway to
+ * the next corner, or 6" on past the end.
+ */
+export function addTubeCorner(path: Vec3[], after: number | null): Vec3[] {
+  const last = path.length - 1;
+  const i = Math.max(0, Math.min(after ?? last, last));
+  const a = path[i];
+  const b = path[i + 1];
+  if (!b) return [...path, [a[0] + inches(6), a[1], a[2]]];
+  const mid = a.map((x, k) => Math.round((x + b[k]) / 2)) as Vec3;
+  return [...path.slice(0, i + 1), mid, ...path.slice(i + 1)];
+}
+
 /** What a made part can be made of. */
 export function materialChoices(f: Form): MadeOf[] {
   switch (f.kind) {

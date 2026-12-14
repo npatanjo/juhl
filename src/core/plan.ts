@@ -236,10 +236,16 @@ export function buildPlan(project: Project, tools: Tool[]): Plan {
   for (const g of made) {
     const b = g.blank;
     if (!b) continue;
+    const longest = Math.max(...b.stock.lengths);
+    for (const piece of b.pieces)
+      if (piece.length > longest)
+        warnings.push(
+          `${g.parts[0].name}: the turning blank (${formatLength(piece.length)}) is longer than any ${b.stock.name} sold. Glue it up end to end, buy a turning blank this long, or have it turned.`,
+        );
     for (const p of g.parts) {
       for (const piece of b.pieces)
         for (let i = 0; i < piece.count; i++) {
-          if (piece.length > Math.max(...b.stock.lengths)) continue;
+          if (piece.length > longest) continue;
           const key = `${b.stock.id}|${b.species.id}`;
           const bg = boardGroups.get(key) ?? { stock: b.stock, species: b.species, cuts: [] };
           bg.cuts.push({ length: piece.length, width: piece.width, name: `${p.name} blank`, label: g.label });

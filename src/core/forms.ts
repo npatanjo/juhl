@@ -286,7 +286,7 @@ export function nativeSize(f: Form): Vec3 {
   switch (f.kind) {
     case "turned": {
       // From the points you placed, so sizes read as you typed them (the curve may bulge a hair past them).
-      const h = Math.max(...f.profile.map((p) => p.x));
+      const h = Math.max(...f.profile.map((p) => p.x)) - Math.min(...f.profile.map((p) => p.x));
       const d = 2 * Math.max(...f.profile.map((p) => p.r));
       return [h, d, d];
     }
@@ -332,10 +332,12 @@ export function bakeForm(f: Form, length: Ticks, width: Ticks): Form {
   switch (f.kind) {
     case "turned": {
       const [h, d] = nativeSize(f);
+      // The bottom point may not sit at 0 (a dot dragged up): the piece always starts at 0.
+      const x0 = Math.min(...f.profile.map((p) => p.x));
       const sx = h > 0 ? length / h : 1;
       const sr = d > 0 ? width / d : 1;
-      if (sx === 1 && sr === 1) return f;
-      return { ...f, profile: f.profile.map((p) => ({ ...p, x: p.x * sx, r: p.r * sr })) };
+      if (sx === 1 && sr === 1 && x0 === 0) return f;
+      return { ...f, profile: f.profile.map((p) => ({ ...p, x: (p.x - x0) * sx, r: p.r * sr })) };
     }
     case "tube": {
       const e = tubeExtent(f);
@@ -515,6 +517,15 @@ export function cleanForm(x: any): Form | null {
       return { kind: "hardware", model: x.model, ...(isInt(x.arms) ? { arms: Math.max(3, Math.min(6, x.arms)) } : {}) };
   }
   return null;
+}
+
+/** True when a turned profile is a straight cone or drum (every point on the line from bottom to top, within 1/16"). */
+export function isStraightProfile(f: TurnedForm): boolean {
+  const pts = [...f.profile].sort((a, b) => a.x - b.x);
+  const a = pts[0];
+  const b = pts[pts.length - 1];
+  if (b.x === a.x) return true;
+  return pts.every((p) => Math.abs(a.r + ((b.r - a.r) * (p.x - a.x)) / (b.x - a.x) - p.r) <= inches(1 / 16));
 }
 
 /** Problems with a form at a part's size, for the panel and plan warnings. */

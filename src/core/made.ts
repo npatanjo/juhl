@@ -20,7 +20,7 @@ import {
   type TubeForm,
   type TurnedForm,
 } from "./forms";
-import { findFoam, findGlaze, findMaterial, type Material } from "./materials";
+import { DEFAULT_MATERIAL, findFoam, findGlaze, findMaterial, type Material } from "./materials";
 import { madeOf, type Part } from "./model";
 import { getSpecies, type Species } from "./species";
 import type { OpPlan, OpStatus } from "./steps";
@@ -179,14 +179,28 @@ function step(
   const better = candidates.length
     ? [{ add: [candidates[0].id, ...(candidates[0].caps.find((c) => c.op === op)?.needs ?? []).filter((id) => !findTool(tools, id)?.owned)], status: "ok" as OpStatus }]
     : undefined;
-  const bigger = tools.some((t) => t.owned && t.caps.some((c) => c.op === op));
+  const short = (t: Tool) => t.name.replace(/\s*\(.*\)$/, "").replace(/:.*$/, "").toLowerCase();
+  // Why an owned machine can't do it: it's too small, or something it works with isn't checked.
+  const tooSmall = tools.find((t) => t.owned && t.caps.some((c) => c.op === op) && !fits(t));
+  const lacking = tools.find((t) => t.owned && fits(t) && !needsOk(t));
+  const missingNeeds = lacking ? lacking.caps.filter((c) => c.op === op).flatMap((c) => c.needs ?? []).filter((id) => !own(tools, id)) : [];
+  const why = lacking
+    ? `Your ${short(lacking)} needs ${missingNeeds.map((id) => short(findTool(tools, id) ?? ({ name: id } as Tool))).join(" and ")}, which ${missingNeeds.length > 1 ? "aren't" : "isn't"} checked. `
+    : tooSmall
+      ? `Too big for your ${short(tooSmall)}. `
+      : "";
   return {
     label,
     status: opts.fallbackStatus ?? "workaround",
     tools: extra,
-    how: bigger ? `Too big for your ${tools.find((t) => t.owned && t.caps.some((c) => c.op === op))!.name.replace(/\s*\(.*\)$/, "").toLowerCase()}. ${opts.fallback}` : opts.fallback,
+    how: why + opts.fallback,
     ...(better ? { better } : {}),
   };
+}
+
+/** The part goes out (or is bought) when the step that makes it can't be done with your tools. */
+function sendIfNot(g: MadeGroup, op: OpPlan) {
+  if (op.status !== "ok") g.route = "send";
 }
 
 const own = (tools: Tool[], id: string) => !!findTool(tools, id)?.owned;
@@ -292,7 +306,7 @@ function turnedWoodGroup(g: MadeGroup, f: TurnedForm, sp: Species, tools: Tool[]
       ? "Send it to a turner with the chart, or buy a turned part close to it."
       : "No lathe checked: carve it by hand from the blank, sizing at each mark in the chart with calipers (saw a kerf to depth, then chisel and rasp between), or buy a turned part this size.",
   });
-  if (!lathe) g.route = "send";
+  sendIfNot(g, turn);
   ops.push(turn);
   if (f.bore)
     ops.push(
@@ -318,7 +332,9 @@ function thrownGroup(g: MadeGroup, f: TurnedForm, body: Material, tools: Tool[])
   const wetClay = finishedClay * scale ** 3 * 1.35;
   const pounds = Math.ceil((wetClay * 0.0723) * 4) / 4;
   const wetH = g.dims[0] * scale;
-  const throwLimit = Math.max(...tools.filter((t) => t.owned).flatMap((t) => t.caps.filter((c) => c.op === "throw").map((c) => c.maxDepth ?? Infinity)), inches(14));
+  const limits = tools.filter((t) => t.owned).flatMap((t) => t.caps.filter((c) => c.op === "throw").map((c) => c.maxDepth ?? Infinity));
+  // The tallest you can throw in one piece: your wheel's limit, or 14" when no wheel is checked.
+  const throwLimit = limits.length ? Math.min(...limits) : inches(14);
   const sections = Math.max(1, Math.ceil(wetH / throwLimit));
   g.clay = {
     body,
@@ -336,7 +352,6 @@ function thrownGroup(g: MadeGroup, f: TurnedForm, body: Material, tools: Tool[])
   };
   g.stations = stations(f);
   const wheel = has(tools, "throw");
-  if (!wheel) g.route = "send";
   g.ops = [
     { label: `Wedge ${pounds} lb of ${body.name.toLowerCase()}${sections > 1 ? `, in ${sections} balls` : ""}`, status: "ok", tools: [] },
     step(tools, "throw", `Throw to ${fl(round16(wetH))} tall and ${fl(g.clay.wetDiameter)} wide (wet size), walls ${fl(g.clay.wetWall)}${sections > 1 ? `, in ${sections} sections joined leather hard` : ""}. Check the outside with the throwing rib and the height with the gauge`, {
@@ -351,6 +366,7 @@ function thrownGroup(g: MadeGroup, f: TurnedForm, body: Material, tools: Tool[])
       fallback: "Fire it at a studio or a ceramics supply shop that rents kiln space.",
     }),
   ];
+  sendIfNot(g, g.ops[1]);
 }
 
 /** A turned form scaled about its base (for wet sizes). */
@@ -370,8 +386,6 @@ function spunGroup(g: MadeGroup, f: TurnedForm, m: Material, tools: Tool[]) {
   const disc = Math.round(2 * Math.sqrt(area / Math.PI) * 1.1);
   g.spunDisc = disc;
   g.stations = stations(f);
-  const canSpin = has(tools, "spin");
-  if (!canSpin) g.route = "send";
   g.ops = [
     step(tools, "turn", "Turn a spinning chuck in hardwood to the inside of the profile (use the chart, less the metal thickness)", {
       size: g.dims[2],
@@ -383,11 +397,11 @@ function spunGroup(g: MadeGroup, f: TurnedForm, m: Material, tools: Tool[]) {
       fallback: `No spinning tools checked: send this drawing and the chart to a metal spinning shop (ask for ${m.name.toLowerCase()}), or buy a spun shape close to it.`,
     }),
   ];
+  sendIfNot(g, g.ops[1]);
 }
 
 function turnedMetalGroup(g: MadeGroup, m: Material, tools: Tool[]) {
   g.stations = stations(g.form as TurnedForm);
-  if (!has(tools, "metal-turn")) g.route = "send";
   g.ops = [
     step(tools, "metal-turn", `Turn from ${fl(g.dims[2] + inches(1 / 8))} round ${m.name.toLowerCase().replace(/,.*$/, "")} bar, ${fl(g.dims[0] + inches(1 / 2))} long`, {
       size: g.dims[2],
@@ -395,6 +409,7 @@ function turnedMetalGroup(g: MadeGroup, m: Material, tools: Tool[]) {
       fallback: "Send the drawing and chart to a machine shop, or buy a stock part close to it.",
     }),
   ];
+  sendIfNot(g, g.ops[0]);
 }
 
 /** A conical (or drum) shade's flat pattern. */
@@ -457,7 +472,9 @@ function tubeGroup(g: MadeGroup, f: TubeForm, m: Material, tools: Tool[]) {
     const b = pts[(s + 1) % n];
     const seg = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
     const bend = run.bends.find((x) => x.corner === b);
-    const trimIn = s === 0 ? 0 : (run.bends.find((x) => x.corner === a)?.radius ?? 0) * Math.tan(((run.bends.find((x) => x.corner === a)?.angle ?? 0) * Math.PI) / 360);
+    // The bend this straight comes out of (none at the start of an open tube; a loop's first corner is a bend too).
+    const from = run.bends.find((x) => x.corner === a);
+    const trimIn = from ? from.radius * Math.tan((from.angle * Math.PI) / 360) : 0;
     if (!bend) {
       travelled += seg - trimIn;
       continue;
@@ -484,8 +501,6 @@ function tubeGroup(g: MadeGroup, f: TubeForm, m: Material, tools: Tool[]) {
   // Extra at each end for the bender to grip; cut off after.
   const cutLength = Math.round(run.length) + (bends.length ? inches(4) : 0);
   g.tube = { od: f.od, wall: f.wall, bend: f.bend, cutLength, bends };
-  const canBend = has(tools, "bend-tube");
-  if (bends.length && !canBend) g.route = "send";
   const metal = m.name.toLowerCase();
   g.ops = [
     step(tools, "metal-cut", `Cut ${fl(cutLength)} of ${fl(f.od)} tube`, { fallback: "Cut it with a hacksaw and file the end square.", extra: [] }),
@@ -500,6 +515,7 @@ function tubeGroup(g: MadeGroup, f: TubeForm, m: Material, tools: Tool[]) {
     { label: "Trim the grip ends off, deburr, and drill any bolt holes", status: "ok", tools: has(tools, "metal-cut") ? tools.filter((t) => t.owned && t.caps.some((c) => c.op === "metal-cut")).slice(0, 1).map((t) => t.id) : [] },
     ...(/chrome|powder/.test(metal) ? [{ label: `Send out for ${metal.includes("chrome") ? "chrome plating" : "powder coating"}`, status: "workaround" as OpStatus, tools: [], how: "A plating or powder coat shop. Bend and drill everything first." }] : []),
   ];
+  if (bends.length) sendIfNot(g, g.ops[1]);
 }
 
 // ---------------------------------------------------------------------------
@@ -683,7 +699,7 @@ export function buildMadeList(parts: Part[], tools: Tool[], firstLabel: (i: numb
           bentGroup(g, form as BentForm, m, tools);
           break;
         case "cushion":
-          cushionGroup(g, form as CushionForm, m!, tools);
+          cushionGroup(g, form as CushionForm, m ?? findMaterial(DEFAULT_MATERIAL.fabric)!, tools);
           break;
         case "hardware":
           g.ops = [{ label: `Buy: ${g.title}`, status: "ok", tools: [] }];

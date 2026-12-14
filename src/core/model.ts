@@ -5,7 +5,7 @@ import { findStock, getStock, maxLength, type Stock } from "./catalog";
 import { findScrew } from "./hardware";
 import { findSpecies, defaultSpecies } from "./species";
 import { featureIssues, featuresKey, type Dims, type Feature } from "./features";
-import { cleanForm, formDims, formIssues, formKey, type Form } from "./forms";
+import { cleanForm, formDims, formIssues, formKey, isStraightProfile, type Form } from "./forms";
 import { findMaterial, type MaterialKind } from "./materials";
 import { isIdentity, qconj, qnormalize, qrot, quarterTurnOf, type Quat } from "./frame";
 import { apply, IDENTITY, isOrientation, mul, rotatedSize, type Box, type Mat3, type Vec3 } from "./geometry";
@@ -267,8 +267,9 @@ export function partIssues(p: Part): string[] {
   if (p.width > lim.width) issues.push(`Wider than a ${stock.name}.`);
   if (p.length <= 0 || p.width <= 0) issues.push("Length and width must be greater than zero.");
   if (p.form) {
-    if (p.length <= 0 || p.width <= 0) issues.push("Length and width must be greater than zero.");
     issues.push(...formIssues(p.form, p.length, p.width));
+    if (p.form.kind === "turned" && madeOf(p) === "shade" && !isStraightProfile(p.form))
+      issues.push("The plan's flat pattern only fits a straight drum or cone shade. Curved (bell) shades need a pattern made on a form.");
     const d = localSize(p);
     for (const f of p.features ?? []) for (const i of featureIssues(f, d)) issues.push(i);
     return issues;
