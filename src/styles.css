@@ -552,6 +552,8 @@ code { font: 12px "SF Mono", ui-monospace, Menlo, Consolas, monospace; backgroun
 .snap-hint .hint-sub { opacity: 0.7; font-weight: 400; margin-left: 4px; font-size: 10px; }
 .drag-input { pointer-events: auto; animation: pop 0.12s var(--ease); }
 .drag-input input.bad { box-shadow: inset 0 0 0 1.5px #ff8a80; }
+.drag-input input.angle { width: 54px; text-align: right; }
+.drag-input .unit { opacity: 0.7; margin-left: -3px; }
 
 /* Dialogs */
 .modal-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 12px; }

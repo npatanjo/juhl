@@ -12,11 +12,27 @@ import { useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import * as THREE from "three";
 import { getStock } from "../core/catalog";
-import type { Feature } from "../core/features";
+import { faceNormal, type EndCut, type Feature } from "../core/features";
 import { qFromAxisAngle, qrot, qSame, type Quat } from "../core/frame";
+import {
+  acrossAxis,
+  applyCorner,
+  cornerAtAngle,
+  cornerLines,
+  cornerPoint,
+  dragCorner,
+  faceCorners,
+  LONG_FACES,
+  MAX_END_ANGLE,
+  resizeFeatures,
+  resizePart,
+  type CornerRef,
+  type CornerResult,
+  type LongFace,
+} from "../core/reshape";
 import { center, unionBoxes, worldAxisOf, type Axis, type Vec3 } from "../core/geometry";
 import { partFeatures } from "../core/joints";
-import { localSize, partBox, partFrame, partSize, partWorldBox, sizeLimits, type Part, type Project } from "../core/model";
+import { localSize, localToWorld, newId, partBox, partFrame, partSize, partWorldBox, sizeLimits, worldToLocal, type Part, type Project } from "../core/model";
 import { evaluateTicks } from "../core/params";
 import { maxWidthAtThickness } from "../core/shapes";
 import { movingEnd, roundSnap, SnapSession, worldSolid, type SnapPart, type SnapResult } from "../core/snapping";
@@ -123,6 +139,24 @@ function useDrag(h: DragHandlers) {
     if (controls) controls.enabled = true;
     h.end(!s.moved);
   };
+  const handlers = useRef(h);
+  handlers.current = h;
+  // Escape puts everything back the way it was before the drag.
+  useEffect(() => {
+    const key = (ev: KeyboardEvent) => {
+      const s = st.current;
+      if (ev.key !== "Escape" || !s) return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      st.current = null;
+      s.target.releasePointerCapture?.(s.id);
+      if (controls) controls.enabled = true;
+      useStore.getState().cancelDrag();
+      handlers.current.end(false);
+    };
+    window.addEventListener("keydown", key, true);
+    return () => window.removeEventListener("keydown", key, true);
+  }, [controls]);
   return {
     active: () => !!st.current,
     cancel: () => {
@@ -710,14 +744,9 @@ function PushPull(props: { part: Part; axis: Axis; atMax: boolean; localAxis: 0 
   const dragging = useStore((s) => s.dragging);
   const extentNow = localAxis === 0 ? part.length : part.width;
 
-  /** The part with this end moved so the size is `extent`, the other end staying put. */
-  const resized = (p0: Part, extent: Ticks): Part => {
-    const box = partBox(p0);
-    const e = Math.max(inches(1 / 4), Math.min(maxExtent, extent));
-    const pos = [...box.min] as Vec3;
-    if (!atMax) pos[axis] = box.max[axis] - e;
-    return { ...p0, ...(localAxis === 0 ? { length: e } : { width: e }), pos };
-  };
+  const clampExtent = (extent: Ticks) => Math.max(inches(1 / 4), Math.min(maxExtent, extent));
+  /** The part with this end moved so the size is `extent`; the other end and every other cut stay put. */
+  const resized = (p0: Part, extent: Ticks): Part => resizePart(p0, localAxis, localAtMax, clampExtent(extent));
   const apply = (p0: Part, extent: Ticks, live: boolean) => {
     const next = resized(p0, extent);
     const fn = (p: Project) => ({ ...p, parts: p.parts.map((x) => (x.id === p0.id ? next : x)) });
@@ -748,7 +777,10 @@ function PushPull(props: { part: Part; axis: Axis; atMax: boolean; localAxis: 0 
       const session = new SnapSession(
         [{ part: p0, features: feats, keep: movingEnd(dims, feats, localAxis, localAtMax) }],
         targets,
-        (s) => worldSolid(resized(p0, start0 + Math.round(s * 64)), feats),
+        (s) => {
+          const e = clampExtent(start0 + Math.round(s * 64));
+          return worldSolid(resized(p0, e), resizeFeatures(feats, dims, localAxis, localAtMax, e));
+        },
       );
       drag.current = { part: p0, origin, dir: d, from, session };
       setTyping(null);
@@ -856,6 +888,365 @@ function PushPull(props: { part: Part; axis: Axis; atMax: boolean; localAxis: 0 
         </group>
       </OnScreen>
     </group>
+  );
+}
+
+/* ---------- Corners ---------- */
+
+/** A line the pointer stays this many pixels from is left as it was while dragging a corner. */
+const STICK_PX = 9;
+
+const fmtDeg = (a: number) => `${Math.abs(a) % 1 ? Math.abs(a).toFixed(1) : Math.abs(a)}°`;
+
+function cornerLabel(face: LongFace, r: CornerResult): string | null {
+  const parts: string[] = [];
+  if (r.endAngle !== null) parts.push(`${face.startsWith("face") ? "Miter" : "Bevel"} ${fmtDeg(r.endAngle)}`);
+  if (r.taperAngle !== null) parts.push(`Taper ${fmtDeg(r.taperAngle)}`);
+  return parts.length ? parts.join(" · ") : null;
+}
+
+/** World direction (unit) of a part's outward face normal. */
+function worldNormal(p: Part, face: LongFace): THREE.Vector3 {
+  const n = faceNormal(face);
+  const a = localToWorld(p, [0, 0, 0]);
+  const b = localToWorld(p, [n[0] * 64, n[1] * 64, n[2] * 64]);
+  return new THREE.Vector3(b[0] - a[0], b[1] - a[1], b[2] - a[2]).normalize();
+}
+
+const toWorldInches = (p: Part, v: Vec3) => fromVec(localToWorld(p, v).map(toInches) as Vec3);
+
+/**
+ * Squares on the corners of the long face turned most toward you. Drag one
+ * along its side to angle the end (a miter, or a bevel seen from an edge),
+ * across to taper the side, or anywhere for both. Shift snaps to common
+ * angles; click one to type the end's angle.
+ */
+export function CornerHandles({ part }: { part: Part }) {
+  const camera = useThree((s) => s.camera);
+  const project = useStore((s) => s.project);
+  const [face, setFace] = useState<LongFace | null>(null);
+  const [active, setActive] = useState<string | null>(null);
+  const normals = useMemo(() => Object.fromEntries(LONG_FACES.map((f) => [f, worldNormal(part, f)])) as Record<LongFace, THREE.Vector3>, [part]);
+  const middle = useMemo(() => worldCenter(part), [part]);
+  const faceNow = useRef(face);
+  faceNow.current = face;
+  const activeNow = useRef(active);
+  activeNow.current = active;
+
+  // Follow the camera: show the corners of the long face that looks biggest on screen, with a little
+  // give so it doesn't flicker. A board lying flat shows its top; turn to look at an edge for bevels.
+  const view = useMemo(() => new THREE.Vector3(), []);
+  const [L, T, W] = localSize(part);
+  useFrame(() => {
+    if (activeNow.current) return;
+    if ((camera as THREE.OrthographicCamera).isOrthographicCamera) camera.getWorldDirection(view).negate();
+    else view.copy(camera.position).sub(middle).normalize();
+    const seen = (f: LongFace) => {
+      const d = normals[f].dot(view);
+      // Faces seen nearly side-on are too squashed to grab corners on.
+      return d < 0.25 ? 0 : d * L * (f.startsWith("face") ? W : T);
+    };
+    let best: LongFace | null = null;
+    let bestSeen = 0;
+    for (const f of LONG_FACES) {
+      const a = seen(f);
+      if (a > bestSeen) {
+        best = f;
+        bestSeen = a;
+      }
+    }
+    const cur = faceNow.current;
+    if (cur && best !== cur && seen(cur) > bestSeen * 0.8) return;
+    if (best !== cur) setFace(best);
+  });
+
+  const byId = useMemo(() => new Map(project.parts.map((p) => [p.id, p])), [project.parts]);
+  if (!face) return null;
+  // An end shaped by a joint (a mitered frame corner) is the joint's to change.
+  const jointEnds = new Set(
+    partFeatures(part, project.joints, byId)
+      .filter((f): f is EndCut => f.type === "end-cut" && f.id.startsWith("joint:"))
+      .map((f) => f.end),
+  );
+  const corners = faceCorners(localSize(part), part.features ?? [], face).filter((c) => !jointEnds.has(c.ref.end));
+  return (
+    <>
+      {corners.map((c) => {
+        const key = `${c.ref.end}-${c.ref.side}`;
+        return <CornerDot key={key} id={key} part={part} corner={c.ref} point={c.point} active={active} setActive={setActive} />;
+      })}
+    </>
+  );
+}
+
+interface CornerDrag {
+  p0: Part;
+  feats: Feature[];
+  origin: THREE.Vector3;
+  normal: THREE.Vector3;
+  last: [number, number] | null;
+  result: CornerResult | null;
+  lines: { end: [THREE.Vector3, THREE.Vector3]; side: [THREE.Vector3, THREE.Vector3] };
+}
+
+function CornerDot(props: {
+  id: string;
+  part: Part;
+  corner: CornerRef;
+  point: Vec3;
+  active: string | null;
+  setActive: (id: string | null) => void;
+}) {
+  const { id, part, corner, point, active, setActive } = props;
+  const camera = useThree((s) => s.camera);
+  const height = useThree((s) => s.size.height);
+  const [hover, hoverBind] = useHover("grab");
+  const drag = useRef<CornerDrag | null>(null);
+  const [label, setLabel] = useState<string | null>(null);
+  const [locks, setLocks] = useState<{ end: boolean; side: boolean }>({ end: false, side: false });
+  const [typing, setTyping] = useState<string | null>(null);
+  const dragging = useStore((s) => s.dragging);
+  const mine = active === id;
+  const across = acrossAxis(corner.face);
+  const maxLength = sizeLimits(getStock(part.stockId)).length;
+  const newFeatureId = () => newId("cut");
+
+  /** Reshape for the pointer at `t` (part coordinates of the drag's start). */
+  const solve = (t: [number, number], shift: boolean, alt: boolean) => {
+    const d = drag.current;
+    if (!d) return;
+    const st = useStore.getState();
+    const ticksPerPx = worldPerPixel(camera, d.origin, height) * 64;
+    const r = dragCorner(localSize(d.p0), d.feats, corner, t, {
+      snapAngles: shift,
+      stick: STICK_PX * ticksPerPx,
+      step: alt ? 1 : st.project.settings.snap,
+      newId: newFeatureId,
+    });
+    // Past what can be cut: stay at the last shape that could.
+    if (!r || r.length > maxLength) return;
+    d.result = r;
+    const next = applyCorner(d.p0, r);
+    st.dragUpdate((p) => ({ ...p, parts: p.parts.map((x) => (x.id === next.id ? next : x)) }));
+    setLabel(cornerLabel(corner.face, r));
+    setLocks({ end: r.endAngle === null, side: r.taperAngle === null });
+  };
+
+  const target = (e: ThreeEvent<PointerEvent>): [number, number] | null => {
+    const d = drag.current;
+    if (!d) return null;
+    const hit = onPlane(e.ray, d.origin, d.normal);
+    if (!hit) return null;
+    const l = worldToLocal(d.p0, [hit.x * 64, hit.y * 64, hit.z * 64]);
+    return [l[0], l[across]];
+  };
+
+  const { bind, cancel } = useDrag({
+    start: () => {
+      const st = useStore.getState();
+      const p0 = st.project.parts.find((x) => x.id === part.id);
+      if (!p0) return false;
+      const feats = p0.features ?? [];
+      const dims = localSize(p0);
+      const at = cornerPoint(dims, feats, corner);
+      const ln = cornerLines(dims, feats, corner);
+      const w = (v: Vec3) => toWorldInches(p0, v);
+      // Guides: the end carried a little past both corners, the side along the whole part and a bit beyond.
+      const [q, c] = [w(ln.end[0]), w(ln.end[1])];
+      const endSpan = c.clone().sub(q);
+      const inward = w(ln.side[1]).sub(c).normalize();
+      const lines: CornerDrag["lines"] = {
+        end: [q.clone().addScaledVector(endSpan, -0.6), c.clone().addScaledVector(endSpan, 0.6)],
+        side: [c.clone().addScaledVector(inward, -2), c.clone().addScaledVector(inward, toInches(p0.length) + 1)],
+      };
+      drag.current = {
+        p0,
+        feats,
+        origin: w(at),
+        normal: worldNormal(p0, corner.face),
+        last: null,
+        result: null,
+        lines,
+      };
+      setTyping(null);
+      setActive(id);
+      st.beginDrag();
+      return true;
+    },
+    move: (e) => {
+      const t = target(e);
+      if (!t || !drag.current) return;
+      drag.current.last = t;
+      solve(t, e.nativeEvent.shiftKey, e.nativeEvent.altKey);
+    },
+    end: (clicked) => {
+      drag.current = null;
+      setActive(null);
+      setLabel(null);
+      useStore.getState().endDrag();
+      if (clicked) setTyping("");
+    },
+  });
+
+  // Shift snaps (or lets go) at once, without waiting for the pointer to move; a number switches to typing the angle.
+  useEffect(() => {
+    if (!mine) return;
+    const key = (ev: KeyboardEvent) => {
+      const d = drag.current;
+      if (!d) return;
+      if (ev.key === "Shift") {
+        if (d.last) solve(d.last, ev.type === "keydown", ev.altKey);
+        return;
+      }
+      if (ev.type !== "keydown" || !/^[0-9.]$/.test(ev.key)) return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      drag.current = null;
+      cancel();
+      setActive(null);
+      setLabel(null);
+      useStore.getState().cancelDrag();
+      setTyping(ev.key);
+    };
+    window.addEventListener("keydown", key, true);
+    window.addEventListener("keyup", key, true);
+    return () => {
+      window.removeEventListener("keydown", key, true);
+      window.removeEventListener("keyup", key, true);
+    };
+  }, [mine, cancel]);
+
+  const typedDone = (angle: number | null) => {
+    setTyping(null);
+    if (angle === null) return;
+    const st = useStore.getState();
+    const p0 = st.project.parts.find((x) => x.id === part.id);
+    if (!p0) return;
+    const r = cornerAtAngle(localSize(p0), p0.features ?? [], corner, angle, newFeatureId);
+    if (!r || r.length > maxLength) return;
+    const next = applyCorner(p0, r);
+    st.commit((p) => ({ ...p, parts: p.parts.map((x) => (x.id === next.id ? next : x)) }));
+  };
+
+  // Other handles step aside while one is dragged.
+  if (dragging && !mine) return null;
+  if (active && !mine) return null;
+  const hot = hover || mine;
+  const d = drag.current;
+  const pos = toWorldInches(part, point);
+  return (
+    <>
+      {mine && d && (
+        <>
+          <GuideSegment points={d.lines.end} hot={locks.end} />
+          <GuideSegment points={d.lines.side} hot={locks.side} />
+        </>
+      )}
+      <group position={pos}>
+        <OnScreen>
+          <Billboard>
+            <mesh renderOrder={RENDER_ORDER + 1} scale={hot ? 1.25 : 1}>
+              <planeGeometry args={[7, 7]} />
+              <meshBasicMaterial {...flat} color={hot ? HOT : "#ffffff"} />
+            </mesh>
+            <mesh renderOrder={RENDER_ORDER} scale={hot ? 1.25 : 1}>
+              <planeGeometry args={[10, 10]} />
+              <meshBasicMaterial {...flat} color={hot ? "#ffffff" : "#1c2026"} opacity={hot ? 1 : 0.8} />
+            </mesh>
+            <mesh {...hoverBind} {...bind} userData={{ handle: true }}>
+              <circleGeometry args={[11, 16]} />
+              <HitMaterial />
+            </mesh>
+          </Billboard>
+          {label && (
+            <Html center style={{ pointerEvents: "none" }} position={[0, 30, 0]} zIndexRange={[30, 20]}>
+              <div className="snap-hint">
+                {label} <span className="hint-sub">{locks.end && locks.side ? "" : "⇧ common angles · type an angle"}</span>
+              </div>
+            </Html>
+          )}
+          {typing !== null && (
+            <Html center position={[0, 34, 0]} zIndexRange={[30, 20]}>
+              <TypedAngle label={corner.face.startsWith("face") ? "Miter" : "Bevel"} initial={typing} onDone={typedDone} />
+            </Html>
+          )}
+        </OnScreen>
+      </group>
+    </>
+  );
+}
+
+/** One of the lines that met at a dragged corner; bright while the drag keeps to it. */
+function GuideSegment({ points, hot }: { points: [THREE.Vector3, THREE.Vector3]; hot: boolean }) {
+  return (
+    <Line
+      points={points}
+      color={hot ? HOT : "#1c2026"}
+      lineWidth={hot ? 1.5 : 1}
+      transparent
+      opacity={hot ? 0.9 : 0.35}
+      depthTest={false}
+      renderOrder={RENDER_ORDER - 1}
+      dashed
+      dashSize={0.6}
+      gapSize={0.45}
+    />
+  );
+}
+
+/** The little box for typing an end's angle at a corner. */
+function TypedAngle({ label, initial, onDone }: { label: string; initial: string; onDone: (deg: number | null) => void }) {
+  const [text, setText] = useState(initial);
+  const [bad, setBad] = useState(false);
+  const ref = useRef<HTMLInputElement>(null);
+  const done = useRef(false);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.focus();
+    el.setSelectionRange(el.value.length, el.value.length);
+  }, []);
+  const finish = (v: number | null) => {
+    if (done.current) return;
+    done.current = true;
+    onDone(v);
+  };
+  const apply = () => {
+    const v = parseFloat(text.replace(/°/g, ""));
+    if (!Number.isFinite(v) || v < 0 || v > MAX_END_ANGLE) {
+      setBad(true);
+      return false;
+    }
+    finish(v);
+    return true;
+  };
+  return (
+    <div className="drag-input" onPointerDown={(e) => e.stopPropagation()}>
+      {label}
+      <input
+        ref={ref}
+        className={bad ? "bad angle" : "angle"}
+        value={text}
+        aria-label={`${label} angle in degrees`}
+        placeholder="45"
+        inputMode="decimal"
+        spellCheck={false}
+        title={bad ? `Enter an angle from 0° to ${MAX_END_ANGLE}°` : "Degrees off square. Enter to apply, Esc to cancel"}
+        onChange={(e) => {
+          setText(e.target.value);
+          setBad(false);
+        }}
+        onKeyDown={(e) => {
+          e.stopPropagation();
+          if (e.key === "Enter") apply();
+          if (e.key === "Escape") finish(null);
+        }}
+        onBlur={() => {
+          if (!apply()) finish(null);
+        }}
+      />
+      <span className="unit">°</span>
+    </div>
   );
 }
 

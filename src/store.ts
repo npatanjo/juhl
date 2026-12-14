@@ -385,7 +385,9 @@ export const useStore = create<State>((set, get) => ({
     set({ project: reconcile(prev, fn(prev)), dirty: true });
   },
   endDrag: () => {
-    const { past, project } = get();
+    const { past, project, dragging } = get();
+    // Already put back (Escape) or never started.
+    if (!dragging) return;
     // Drop the history entry if nothing actually moved.
     if (past.length && past[past.length - 1] === project) set({ past: past.slice(0, -1) });
     set({ dragging: false });

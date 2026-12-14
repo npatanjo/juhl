@@ -22,7 +22,7 @@ import { buildCutList } from "../core/plan";
 import { partWorldBox, type Joint, type Part } from "../core/model";
 import { formatLength, inches, toInches } from "../core/units";
 import { useStore } from "../store";
-import { MoveHandles, ResizeHandles, RotateHandles } from "./Handles";
+import { CornerHandles, MoveHandles, ResizeHandles, RotateHandles } from "./Handles";
 import { PartMesh, useShapesReady } from "./PartMesh";
 
 /** Camera and canvas, shared with the box-select overlay outside the canvas. */
@@ -417,6 +417,7 @@ function Parts() {
       {showHandles && primary && !attach && gizmo === "move" && <MoveHandles primary={primary} />}
       {showHandles && primary && !attach && gizmo === "rotate" && <RotateHandles />}
       {showHandles && primary && !attach && selection.length === 1 && gizmo === "move" && <ResizeHandles part={primary} />}
+      {showHandles && primary && !attach && selection.length === 1 && gizmo === "move" && <CornerHandles part={primary} />}
       {showHandles && primary && !attach && <DimensionLabel part={primary} />}
       {attach?.step === "to" && <AttachMarker point={attach.from.point} normal={attach.from.normal} />}
     </>
