@@ -93,7 +93,20 @@ const SHARP = Math.cos((20 * Math.PI) / 180);
  * limits it to some of its corners, edges and faces, for resizing where only
  * one end moves.
  */
-export function partShape(part: Part, features: Feature[], keep?: (local: Vec3) => boolean, dims: Dims = localSize(part)): SnapShape {
+export function partShape(part: Part, features: Feature[], keep?: (local: Vec3) => boolean, dims?: Dims): SnapShape {
+  // Whole parts are cached: a drag starts by describing every part, and most haven't changed since the last one.
+  if (keep || dims) return buildShape(part, features, keep, dims ?? localSize(part));
+  const key = featuresKey(features);
+  const hit = shapeCache.get(part);
+  if (hit && hit.key === key && hit.ready === shapesReady()) return hit.shape;
+  const shape = buildShape(part, features, undefined, localSize(part));
+  shapeCache.set(part, { key, ready: shapesReady(), shape });
+  return shape;
+}
+
+const shapeCache = new WeakMap<Part, { key: string; ready: boolean; shape: SnapShape }>();
+
+function buildShape(part: Part, features: Feature[], keep: ((local: Vec3) => boolean) | undefined, dims: Dims): SnapShape {
   const tri = localTriangles(dims, features);
   const m = partMatrix(part);
   const toWorld = (x: number, y: number, z: number): Vec3 => [

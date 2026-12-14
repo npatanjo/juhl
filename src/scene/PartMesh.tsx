@@ -1,6 +1,7 @@
 import { Edges } from "@react-three/drei";
 import type { ThreeEvent } from "@react-three/fiber";
-import { forwardRef, useEffect, useMemo, useState } from "react";
+import { memo, useEffect, useMemo, useState } from "react";
+import { useThree } from "@react-three/fiber";
 import * as THREE from "three";
 import { getStock } from "../core/catalog";
 import { faceFrame, type Dims, type FaceId, type Feature } from "../core/features";
@@ -107,7 +108,16 @@ interface Props {
   highlight?: Feature[];
   /** A face to tint (picked or hovered in the panel). */
   face?: FaceId | null;
-  onSelect: (e: ThreeEvent<MouseEvent>) => void;
+  onSelect: (id: string, e: ThreeEvent<MouseEvent>) => void;
+}
+
+/** A board's own shade: within a few percent of the species color, slightly warmer or cooler. */
+function boardTone(seed: number): THREE.Color {
+  const a = ((seed >>> 3) % 1000) / 1000;
+  const b = ((seed >>> 13) % 1000) / 1000;
+  const light = 0.95 + a * 0.07;
+  const warm = (b - 0.5) * 0.04;
+  return new THREE.Color(light * (1 + warm), light, light * (1 - warm));
 }
 
 /** The part's orientation as a three.js quaternion (inside its frame). */
@@ -133,10 +143,7 @@ export function baseCenter(part: Part): THREE.Vector3 {
  * group sits at the part's center inside that frame (the move handles attach
  * to it), and the mesh carries the 90° orientation.
  */
-export const PartMesh = forwardRef<THREE.Group, Props>(function PartMesh(
-  { part, features, selected, xray, render, highlight, face, onSelect },
-  ref,
-) {
+export const PartMesh = memo(function PartMesh({ part, features, selected, xray, render, highlight, face, onSelect }: Props) {
   const stock = getStock(part.stockId);
   const dims = localSize(part, stock);
   const [L, T, W] = dims.map(toInches);
@@ -180,7 +187,9 @@ export const PartMesh = forwardRef<THREE.Group, Props>(function PartMesh(
         emissive: new THREE.Color(selected && !render ? "#e0772e" : "#000000"),
         emissiveIntensity: selected && !render ? 0.14 : 0,
       });
-      if (finish?.tint) mat.color = new THREE.Color(finish.tint);
+      // No two boards are quite the same color: a small, steady shift per part.
+      mat.color = boardTone(seed);
+      if (finish?.tint) mat.color.multiply(new THREE.Color(finish.tint));
       if (finish?.paint) {
         mat.map = null;
         mat.color = new THREE.Color(finish.paint);
@@ -191,18 +200,20 @@ export const PartMesh = forwardRef<THREE.Group, Props>(function PartMesh(
     const end = mk(woodTexture(species.id, plyEdges ? "ply" : "end"));
     const edge = plyEdges ? mk(woodTexture(species.id, "ply")) : faceMat;
     return [end, end, faceMat, faceMat, edge, edge];
-  }, [species.id, plyEdges, selected, xray, render, finish, sectioned]);
+  }, [species.id, plyEdges, selected, xray, render, finish, sectioned, seed]);
   useEffect(() => () => materials.forEach((m) => m.dispose()), [materials]);
 
   // A soft glow under the pointer, so you can see what a click will pick.
   const [hovered, setHovered] = useState(false);
+  const invalidate = useThree((s) => s.invalidate);
   useEffect(() => {
     if (render || selected) return;
     for (const m of new Set(materials)) {
       m.emissive.set(hovered ? "#e0772e" : "#000000");
       m.emissiveIntensity = hovered ? 0.07 : 0;
     }
-  }, [hovered, materials, render, selected]);
+    invalidate();
+  }, [hovered, materials, render, selected, invalidate]);
 
   const frameQ = useMemo(() => frameQuaternion(part), [part.frame]);
   const position = useMemo(() => baseCenter(part), [part]);
@@ -210,14 +221,14 @@ export const PartMesh = forwardRef<THREE.Group, Props>(function PartMesh(
 
   return (
     <group quaternion={frameQ}>
-      <group ref={ref} position={position} userData={{ partId: part.id }}>
+      <group position={position} userData={{ partId: part.id }}>
         <mesh
           geometry={geo}
           material={materials}
           quaternion={quaternion}
           castShadow
           receiveShadow
-          onClick={onSelect}
+          onClick={(e) => onSelect(part.id, e)}
           onPointerOver={(e) => {
             e.stopPropagation();
             setHovered(true);
@@ -225,7 +236,9 @@ export const PartMesh = forwardRef<THREE.Group, Props>(function PartMesh(
           onPointerOut={() => setHovered(false)}
           userData={{ partId: part.id }}
         >
-          {!render && <Edges threshold={20} color={selected ? "#e0772e" : xray ? "#6d5236" : "#4b3725"} lineWidth={selected ? 2 : 1} />}
+          {!render && (
+            <Edges threshold={20} color={selected ? "#e0772e" : xray ? "#6d5236" : "#2a1d12"} lineWidth={selected ? 2 : 1} transparent opacity={selected ? 1 : 0.42} />
+          )}
           {removed && (
             <mesh geometry={removed} renderOrder={5}>
               <meshBasicMaterial color="#ff7a00" transparent opacity={0.45} depthTest={false} depthWrite={false} />

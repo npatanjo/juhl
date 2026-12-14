@@ -24,6 +24,8 @@ export interface Species {
   figure: Figure;
   /** Open pores (0 = none, 1 = very open like oak). */
   pores: number;
+  /** Mineral or heartwood streaks of another color (poplar's green). */
+  streak?: string;
   /** Janka hardness in lbf, when it applies. */
   hardness?: number;
   notes?: string;
@@ -48,28 +50,28 @@ const sheet = (d: Def & { groups: SpeciesGroup[] }): Species => ({ type: "sheet"
 
 export const SPECIES: Species[] = [
   // Softwoods
-  soft({ id: "spf", name: "SPF (spruce-pine-fir)", groups: ["softwood-dimensional"], color: "#e8cf9f", grain: "#c9a46a", figure: "cathedral", pores: 0, hardness: 450 }),
-  soft({ id: "douglas-fir", name: "Douglas fir", groups: ["softwood-dimensional", "board"], color: "#e2b98a", grain: "#b9835a", figure: "cathedral", pores: 0, hardness: 660 }),
-  soft({ id: "syp", name: "Southern yellow pine", groups: ["softwood-dimensional"], color: "#eccb8c", grain: "#c38f4c", figure: "cathedral", pores: 0, hardness: 690 }),
+  soft({ id: "spf", name: "SPF (spruce-pine-fir)", groups: ["softwood-dimensional"], color: "#ecdcb8", grain: "#cdb58a", figure: "cathedral", pores: 0, hardness: 450 }),
+  soft({ id: "douglas-fir", name: "Douglas fir", groups: ["softwood-dimensional", "board"], color: "#e0b78c", grain: "#ad7246", figure: "cathedral", pores: 0, hardness: 660 }),
+  soft({ id: "syp", name: "Southern yellow pine", groups: ["softwood-dimensional"], color: "#ebc98f", grain: "#bf833f", figure: "cathedral", pores: 0, hardness: 690 }),
   soft({ id: "hem-fir", name: "Hem-fir", groups: ["softwood-dimensional"], color: "#e8d4ae", grain: "#c6a77a", figure: "straight", pores: 0, hardness: 500 }),
-  soft({ id: "pine", name: "Pine (common board)", color: "#efd5a6", grain: "#cda46c", figure: "cathedral", pores: 0, hardness: 420 }),
-  soft({ id: "cedar", name: "Western red cedar", groups: ["board", "softwood-dimensional"], color: "#c98e64", grain: "#9a6642", figure: "cathedral", pores: 0, hardness: 350, notes: "Soft and weather-resistant. Use stainless or coated screws outdoors." }),
+  soft({ id: "pine", name: "Pine (common board)", color: "#eacfa0", grain: "#c99a62", figure: "cathedral", pores: 0, hardness: 420 }),
+  soft({ id: "cedar", name: "Western red cedar", groups: ["board", "softwood-dimensional"], color: "#c58b63", grain: "#8d5737", figure: "cathedral", pores: 0, hardness: 350, notes: "Soft and weather-resistant. Use stainless or coated screws outdoors." }),
   soft({ id: "cypress", name: "Cypress", groups: ["board", "softwood-dimensional"], source: "lumberyard", color: "#e0c39a", grain: "#b89464", figure: "cathedral", pores: 0, hardness: 510 }),
   soft({ id: "redwood", name: "Redwood", groups: ["board", "softwood-dimensional"], source: "lumberyard", color: "#b9654a", grain: "#8c4532", figure: "straight", pores: 0, hardness: 420 }),
 
   // Domestic hardwoods
-  hard({ id: "poplar", name: "Poplar", source: "big-box", color: "#dcd3a8", grain: "#a9a67c", figure: "straight", pores: 0.1, hardness: 540, notes: "Easy to work and paints well. Often has green streaks." }),
-  hard({ id: "red-oak", name: "Red oak", source: "big-box", color: "#d4a77c", grain: "#a36e48", figure: "cathedral", pores: 0.9, hardness: 1290 }),
-  hard({ id: "white-oak", name: "White oak", color: "#c9a77a", grain: "#94704a", figure: "cathedral", pores: 0.8, hardness: 1360 }),
+  hard({ id: "poplar", name: "Poplar", source: "big-box", color: "#e1d9b8", grain: "#b2ab84", figure: "straight", pores: 0.1, streak: "#a4a77c", hardness: 540, notes: "Easy to work and paints well. Often has green streaks." }),
+  hard({ id: "red-oak", name: "Red oak", source: "big-box", color: "#d3a57c", grain: "#9d6943", figure: "cathedral", pores: 0.9, hardness: 1290 }),
+  hard({ id: "white-oak", name: "White oak", color: "#c6a57a", grain: "#896a44", figure: "cathedral", pores: 0.8, hardness: 1360 }),
   hard({ id: "qs-white-oak", name: "Quartersawn white oak", source: "specialty", color: "#c7a476", grain: "#8f6d45", figure: "ray", pores: 0.6, hardness: 1360 }),
-  hard({ id: "maple", name: "Hard maple", source: "big-box", color: "#efdcbc", grain: "#cfb48a", figure: "straight", pores: 0.05, hardness: 1450, notes: "Pre-drill pilot holes. Burns easily with dull blades." }),
+  hard({ id: "maple", name: "Hard maple", source: "big-box", color: "#efdfc3", grain: "#d3b98f", figure: "straight", pores: 0.05, hardness: 1450, notes: "Pre-drill pilot holes. Burns easily with dull blades." }),
   hard({ id: "soft-maple", name: "Soft maple", color: "#e8d2ad", grain: "#c5a678", figure: "straight", pores: 0.05, hardness: 950 }),
-  hard({ id: "cherry", name: "Cherry", color: "#c58a62", grain: "#94583a", figure: "straight", pores: 0.1, hardness: 950, notes: "Darkens a lot in sunlight over the first months. Pre-drill pilot holes." }),
-  hard({ id: "walnut", name: "Black walnut", color: "#7a5338", grain: "#4e3222", figure: "cathedral", pores: 0.5, hardness: 1010 }),
-  hard({ id: "ash", name: "White ash", color: "#e3d3b0", grain: "#b39a6e", figure: "cathedral", pores: 0.8, hardness: 1320 }),
+  hard({ id: "cherry", name: "Cherry", color: "#cb9068", grain: "#95573a", figure: "straight", pores: 0.1, hardness: 950, notes: "Darkens a lot in sunlight over the first months. Pre-drill pilot holes." }),
+  hard({ id: "walnut", name: "Black walnut", color: "#6d4b36", grain: "#3f281b", figure: "cathedral", pores: 0.5, hardness: 1010 }),
+  hard({ id: "ash", name: "White ash", color: "#e2d1ad", grain: "#a68b5e", figure: "cathedral", pores: 0.8, hardness: 1320 }),
   hard({ id: "hickory", name: "Hickory", color: "#dcc3a0", grain: "#a07850", figure: "cathedral", pores: 0.6, hardness: 1820, notes: VERY_HARD }),
   hard({ id: "beech", name: "Beech", color: "#e6c9a2", grain: "#c79f72", figure: "ray", pores: 0.05, hardness: 1300 }),
-  hard({ id: "birch", name: "Yellow birch", color: "#e6cfa5", grain: "#c3a273", figure: "straight", pores: 0.05, hardness: 1260 }),
+  hard({ id: "birch", name: "Yellow birch", color: "#e9d4ad", grain: "#c7a575", figure: "straight", pores: 0.05, hardness: 1260 }),
   hard({ id: "alder", name: "Red alder", color: "#d9a679", grain: "#b07b50", figure: "straight", pores: 0.05, hardness: 590, notes: "Soft for a hardwood. Takes stain evenly." }),
   hard({ id: "aspen", name: "Aspen", color: "#ece0c6", grain: "#d1c09c", figure: "straight", pores: 0, hardness: 420 }),
   hard({ id: "basswood", name: "Basswood", color: "#eee1c5", grain: "#d8c6a2", figure: "straight", pores: 0, hardness: 410, notes: "Very soft and even. Great for carving." }),
@@ -100,8 +102,8 @@ export const SPECIES: Species[] = [
   hard({ id: "tigerwood", name: "Tigerwood", source: "specialty", color: "#c08a4e", grain: "#5b3a22", figure: "stripe", pores: 0.2, hardness: 2170, notes: `${VERY_HARD} ${OILY}` }),
 
   // Sheet goods
-  sheet({ id: "birch-ply", name: "Birch plywood", groups: ["plywood"], color: "#ecd9b6", grain: "#cdb78f", figure: "straight", pores: 0 }),
-  sheet({ id: "baltic-birch", name: "Baltic birch plywood", groups: ["plywood"], source: "lumberyard", color: "#efdfc0", grain: "#d2bd96", figure: "straight", pores: 0, notes: "Void-free plies; edges look good left exposed." }),
+  sheet({ id: "birch-ply", name: "Birch plywood", groups: ["plywood"], color: "#ecdab8", grain: "#cdb78f", figure: "straight", pores: 0 }),
+  sheet({ id: "baltic-birch", name: "Baltic birch plywood", groups: ["plywood"], source: "lumberyard", color: "#efdfc2", grain: "#d2bd96", figure: "straight", pores: 0, notes: "Void-free plies; edges look good left exposed." }),
   sheet({ id: "pine-ply", name: "Sanded pine plywood", groups: ["plywood"], color: "#e7c792", grain: "#c39a5e", figure: "cathedral", pores: 0 }),
   sheet({ id: "oak-ply", name: "Red oak plywood", groups: ["plywood"], color: "#d7ad84", grain: "#a6764f", figure: "cathedral", pores: 0.6 }),
   sheet({ id: "white-oak-ply", name: "White oak plywood", groups: ["plywood"], source: "lumberyard", color: "#cdab7e", grain: "#977450", figure: "cathedral", pores: 0.5 }),
@@ -112,8 +114,8 @@ export const SPECIES: Species[] = [
     id: "mdf",
     name: "MDF",
     groups: ["mdf"],
-    color: "#b89a74",
-    grain: "#b89a74",
+    color: "#c4a77f",
+    grain: "#c4a77f",
     figure: "none",
     pores: 0,
     notes: "Pre-drill and use coarse screws; MDF splits near edges.",

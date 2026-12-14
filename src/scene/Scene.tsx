@@ -12,18 +12,18 @@ import {
   RandomizedLight,
 } from "@react-three/drei";
 import { Canvas, useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import * as THREE from "three";
 import { getStock } from "../core/catalog";
-import { faceFromNormal, type Feature } from "../core/features";
+import { faceFromNormal, featuresKey, type Feature } from "../core/features";
 import { center, size, unionBoxes, type Box, type Vec3 } from "../core/geometry";
 import { partFeatures, screwPlacements } from "../core/joints";
 import { buildCutList } from "../core/plan";
-import { partWorldBox, type Part } from "../core/model";
+import { partWorldBox, type Joint, type Part } from "../core/model";
 import { formatLength, inches, toInches } from "../core/units";
 import { useStore } from "../store";
 import { MoveHandles, ResizeHandles, RotateHandles } from "./Handles";
-import { PartMesh } from "./PartMesh";
+import { PartMesh, useShapesReady } from "./PartMesh";
 
 /** Camera and canvas, shared with the box-select overlay outside the canvas. */
 export const viewRef: { camera: THREE.Camera | null; canvas: HTMLCanvasElement | null; controls: { enabled: boolean } | null } = {
@@ -38,12 +38,20 @@ export function Scene() {
   const renderMode = useStore((s) => s.renderMode);
   return (
     <Canvas
+      // Draw only when something changes (moving the view, editing), not 60 times a second while idle.
+      // The photo render accumulates soft shadows over many frames, so it keeps drawing.
+      frameloop={renderMode ? "always" : "demand"}
       shadows
       dpr={[1, 2]}
       onPointerMissed={(e) => {
         if (e.type === "click" && !e.shiftKey && !useStore.getState().measuring) select(null);
       }}
       gl={{ preserveDrawingBuffer: true, antialias: true }}
+      onCreated={({ gl }) => {
+        // Neutral tone mapping keeps wood colors true (ACES shifts warm colors toward orange and darkens them).
+        gl.toneMapping = THREE.NeutralToneMapping;
+        gl.toneMappingExposure = 1;
+      }}
     >
       <color attach="background" args={[renderMode ? "#f3efe9" : "#eef0f3"]} />
       <PerspectiveCamera makeDefault={view === "3d"} position={[60, 50, 80]} fov={40} near={0.5} far={5000} />
@@ -51,6 +59,7 @@ export function Scene() {
       {renderMode ? <RenderLighting /> : <WorkLighting />}
       {!renderMode && <Floor />}
       <Parts />
+      <ShadowUpdates />
       <Screws />
       <PartLabels />
       <MeasureTool />
@@ -67,13 +76,18 @@ export function Scene() {
   );
 }
 
+/**
+ * Light for modeling. Calibrated so a face turned up shows the wood's true
+ * color (total light on it is about pi, which a matte surface turns back into
+ * its own color), while sides fall off to about two thirds for shape.
+ */
 function WorkLighting() {
   return (
     <>
-      <hemisphereLight args={["#ffffff", "#b9a88f", 0.9]} />
+      <hemisphereLight args={["#ffffff", "#c9bba6", 1.45]} />
       <directionalLight
         position={[80, 140, 60]}
-        intensity={1.6}
+        intensity={1.75}
         castShadow
         shadow-mapSize={[2048, 2048]}
         shadow-camera-left={-150}
@@ -81,8 +95,9 @@ function WorkLighting() {
         shadow-camera-top={150}
         shadow-camera-bottom={-150}
         shadow-bias={-0.0005}
+        shadow-normalBias={0.02}
       />
-      <directionalLight position={[-60, 40, -80]} intensity={0.4} />
+      <directionalLight position={[-60, 40, -80]} intensity={0.45} />
     </>
   );
 }
@@ -150,10 +165,35 @@ function Floor() {
 }
 
 /** Moves the camera when a view button is pressed, framing the design, with a short eased glide. */
+/**
+ * The light doesn't move, so its shadow map only needs drawing again when the
+ * design changes, not every time the view turns.
+ */
+function ShadowUpdates() {
+  const gl = useThree((s) => s.gl);
+  const invalidate = useThree((s) => s.invalidate);
+  const project = useStore((s) => s.project);
+  const isolated = useStore((s) => s.isolated);
+  const section = useStore((s) => s.section);
+  const ready = useShapesReady();
+  useEffect(() => {
+    gl.shadowMap.autoUpdate = false;
+    return () => {
+      gl.shadowMap.autoUpdate = true;
+    };
+  }, [gl]);
+  // After each change is on screen (effects run after the parts have updated).
+  useEffect(() => {
+    gl.shadowMap.needsUpdate = true;
+    invalidate();
+  }, [gl, invalidate, project, isolated, section, ready]);
+  return null;
+}
+
 function ViewController() {
   const view = useStore((s) => s.view);
   const nonce = useStore((s) => s.viewNonce);
-  const { camera, controls, size: viewport } = useThree() as any;
+  const { camera, controls, size: viewport, invalidate } = useThree() as any;
   const anim = useRef<{
     camera: THREE.Camera;
     p0: THREE.Vector3;
@@ -209,6 +249,7 @@ function ViewController() {
         controls.target.copy(target);
         controls.update();
       }
+      invalidate();
       return;
     }
     anim.current = {
@@ -221,6 +262,7 @@ function ViewController() {
       z1: zoom,
       start: performance.now(),
     };
+    invalidate();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [view, nonce, camera, controls]);
 
@@ -232,9 +274,10 @@ function ViewController() {
     return () => controls.removeEventListener("start", stop);
   }, [controls]);
 
-  useFrame(() => {
+  useFrame((state) => {
     const a = anim.current;
     if (!a || a.camera !== camera || !controls) return;
+    state.invalidate(); // keep drawing until the glide ends
     const t = Math.min(1, (performance.now() - a.start) / 420);
     const k = 1 - Math.pow(1 - t, 3);
     camera.position.lerpVectors(a.p0, a.p1, k);
@@ -254,7 +297,9 @@ function SectionPlane() {
   const section = useStore((s) => s.section);
   const parts = useStore((s) => s.project.parts);
   const gl = useThree((s) => s.gl);
+  const invalidate = useThree((s) => s.invalidate);
   useEffect(() => {
+    invalidate();
     if (!section) {
       gl.clippingPlanes = [];
       return;
@@ -266,7 +311,7 @@ function SectionPlane() {
     return () => {
       gl.clippingPlanes = [];
     };
-  }, [section, gl]);
+  }, [section, gl, invalidate]);
   const box = useMemo(() => unionBoxes(parts.filter((p) => !p.hidden).map(partWorldBox)), [parts]);
   if (!section || !box) return null;
   const s = size(box).map(toInches);
@@ -284,6 +329,19 @@ function SectionPlane() {
   );
 }
 
+const NO_JOINTS: Joint[] = [];
+
+/** The same array for a part's cuts while they don't change, so its mesh can skip redrawing. */
+const featureCache = new Map<string, { key: string; features: Feature[] }>();
+function stableFeatures(p: Part, features: Feature[]): Feature[] {
+  const key = featuresKey(features);
+  const hit = featureCache.get(p.id);
+  if (hit && hit.key === key) return hit.features;
+  if (featureCache.size > 2000) featureCache.clear();
+  featureCache.set(p.id, { key, features });
+  return features;
+}
+
 function Parts() {
   const project = useStore((s) => s.project);
   const { parts, joints } = project;
@@ -299,8 +357,15 @@ function Parts() {
   const attach = useStore((s) => s.attach);
   const primaryId = selection[selection.length - 1];
   const byId = useMemo(() => new Map(parts.map((p) => [p.id, p])), [parts]);
+  // Each part's joints, so working out a part's cuts doesn't scan every joint in the design.
+  const jointsOf = useMemo(() => {
+    const m = new Map<string, Joint[]>();
+    for (const j of joints) for (const id of [j.a, j.b]) m.set(id, [...(m.get(id) ?? []), j]);
+    return m;
+  }, [joints]);
 
-  const onSelect = (id: string) => (e: ThreeEvent<MouseEvent>) => {
+  // One handler for every part, so unchanged parts don't redraw when others change.
+  const onSelect = useCallback((id: string, e: ThreeEvent<MouseEvent>) => {
     e.stopPropagation();
     if (e.delta > 4) return; // it was an orbit drag, not a click
     const st = useStore.getState();
@@ -321,7 +386,7 @@ function Parts() {
       return;
     }
     select(id, additive);
-  };
+  }, [select]);
 
   const visible = parts.filter((p) => !p.hidden && (!isolated || isolated.includes(p.id)));
   const primary = visible.find((p) => p.id === primaryId);
@@ -329,7 +394,7 @@ function Parts() {
   return (
     <>
       {visible.map((p) => {
-        const features = partFeatures(p, joints, byId);
+        const features = stableFeatures(p, partFeatures(p, jointsOf.get(p.id) ?? NO_JOINTS, byId));
         const isPrimary = p.id === primaryId;
         const highlight =
           selectedFeature?.partId === p.id ? features.filter((f) => f.id === selectedFeature.featureId) : undefined;
@@ -345,7 +410,7 @@ function Parts() {
             render={renderMode}
             highlight={highlight as Feature[] | undefined}
             face={showHandles ? face : null}
-            onSelect={onSelect(p.id)}
+            onSelect={onSelect}
           />
         );
       })}
@@ -402,13 +467,14 @@ function PartLabels() {
   const tools = useStore((s) => s.tools);
   const isolated = useStore((s) => s.isolated);
   const dragging = useStore((s) => s.dragging);
+  // Not worked out while dragging (they're hidden then, and the cut list changes every frame).
   const labels = useMemo(() => {
-    if (!show) return null;
+    if (!show || dragging) return null;
     const m = new Map<string, string>();
     for (const g of buildCutList(parts, tools, joints)) for (const p of g.parts) m.set(p.id, g.label);
     return m;
-  }, [show, parts, joints, tools]);
-  if (!labels || dragging) return null;
+  }, [show, dragging, parts, joints, tools]);
+  if (!labels) return null;
   return (
     <group>
       {parts
@@ -437,7 +503,7 @@ function DimensionLabel({ part }: { part: Part }) {
   const many = selection.length > 1 ? parts.filter((p) => selection.includes(p.id)) : null;
   const box = many ? unionBoxes(many.map(partWorldBox))! : partWorldBox(part);
   const c = center(box).map(toInches);
-  const top = toInches(box.max[1]);
+  const bottom = toInches(box.min[1]);
   let text: ReactNode;
   if (many) {
     const sz = size(box).map((x) => formatLength(Math.round(x)));
@@ -454,8 +520,9 @@ function DimensionLabel({ part }: { part: Part }) {
       </>
     );
   return (
-    <Html position={[c[0], top + 2, c[2]]} center style={{ pointerEvents: "none" }} zIndexRange={[10, 0]}>
-      <div className="dim-label">{text}</div>
+    // Under the part, clear of the move arrows above it.
+    <Html position={[c[0], bottom, c[2]]} center style={{ pointerEvents: "none" }} zIndexRange={[10, 0]}>
+      <div className="dim-label below">{text}</div>
     </Html>
   );
 }
@@ -464,13 +531,11 @@ function Screws() {
   const parts = useStore((s) => s.project.parts);
   const joints = useStore((s) => s.project.joints);
   const selectedJoint = useStore((s) => s.selectedJoint);
-  const selectJoint = useStore((s) => s.selectJoint);
   const isolated = useStore((s) => s.isolated);
   const renderMode = useStore((s) => s.renderMode);
   const xray = useStore((s) => s.xray);
   const selection = useStore((s) => s.selection);
   const byId = useMemo(() => new Map(parts.map((p) => [p.id, p])), [parts]);
-  const up = new THREE.Vector3(0, 1, 0);
   if (renderMode) return null;
   const shown = (p: Part | undefined) => p && !p.hidden && (!isolated || isolated.includes(p.id));
   return (
@@ -483,38 +548,50 @@ function Screws() {
         // Screws show through the wood only when you're looking at them: the joint or one of its parts is
         // selected, or X-ray is on. Otherwise only the heads show, like the real thing.
         const through = selected || xray || (selection.length === 1 && (selection[0] === a.id || selection[0] === b.id));
-        return screwPlacements(j, a, b).map((s, i) => {
-          const len = toInches(s.length);
-          const r = toInches(s.diameter) / 2;
-          const dir = new THREE.Vector3(...s.dir);
-          const head = new THREE.Vector3(...s.head.map(toInches));
-          const mid = head.clone().add(dir.clone().multiplyScalar(len / 2));
-          const q = new THREE.Quaternion().setFromUnitVectors(up, dir);
-          const color = selected ? "#e0772e" : s.dowel ? "#d9b98a" : s.pocket ? "#6b5a2a" : "#8a8f98";
-          return (
-            <group key={`${j.id}-${i}`} position={mid} quaternion={q}>
-              <mesh
-                onClick={(e) => {
-                  e.stopPropagation();
-                  selectJoint(j.id);
-                }}
-              >
-                <cylinderGeometry args={[s.dowel ? r : r * 0.4, r, len, 10]} />
-                <meshStandardMaterial color={color} metalness={s.dowel ? 0 : 0.7} roughness={s.dowel ? 0.8 : 0.35} depthTest={!through} transparent opacity={0.95} />
-              </mesh>
-              {!s.dowel && (
-                <mesh position={[0, -len / 2, 0]}>
-                  <cylinderGeometry args={[r * 2.2, r * 2.2, 0.06, 16]} />
-                  <meshStandardMaterial color={selected ? "#e0772e" : "#6d727a"} metalness={0.7} roughness={0.35} depthTest={!through} transparent />
-                </mesh>
-              )}
-            </group>
-          );
-        });
+        return <JointScrews key={j.id} joint={j} a={a} b={b} selected={selected} through={through} />;
       })}
     </group>
   );
 }
+
+const UP = new THREE.Vector3(0, 1, 0);
+
+/** One joint's screws or dowels. Redrawn only when the joint or its two parts change. */
+const JointScrews = memo(function JointScrews({ joint: j, a, b, selected, through }: { joint: Joint; a: Part; b: Part; selected: boolean; through: boolean }) {
+  const placements = useMemo(() => screwPlacements(j, a, b), [j, a, b]);
+  return (
+    <>
+      {placements.map((s, i) => {
+        const len = toInches(s.length);
+        const r = toInches(s.diameter) / 2;
+        const dir = new THREE.Vector3(...s.dir);
+        const head = new THREE.Vector3(...s.head.map(toInches));
+        const mid = head.clone().add(dir.clone().multiplyScalar(len / 2));
+        const q = new THREE.Quaternion().setFromUnitVectors(UP, dir);
+        const color = selected ? "#e0772e" : s.dowel ? "#d9b98a" : s.pocket ? "#6b5a2a" : "#8a8f98";
+        return (
+          <group key={i} position={mid} quaternion={q}>
+            <mesh
+              onClick={(e) => {
+                e.stopPropagation();
+                useStore.getState().selectJoint(j.id);
+              }}
+            >
+              <cylinderGeometry args={[s.dowel ? r : r * 0.4, r, len, 10]} />
+              <meshStandardMaterial color={color} metalness={s.dowel ? 0 : 0.7} roughness={s.dowel ? 0.8 : 0.35} depthTest={!through} transparent opacity={0.95} />
+            </mesh>
+            {!s.dowel && (
+              <mesh position={[0, -len / 2, 0]}>
+                <cylinderGeometry args={[r * 2.2, r * 2.2, 0.06, 16]} />
+                <meshStandardMaterial color={selected ? "#e0772e" : "#6d727a"} metalness={0.7} roughness={0.35} depthTest={!through} transparent />
+              </mesh>
+            )}
+          </group>
+        );
+      })}
+    </>
+  );
+});
 
 /**
  * Tape measure: click two points on parts. Points snap to the corners of the
@@ -602,7 +679,7 @@ function MeasureTool() {
 
 /** Shares the camera with code outside the canvas, and exposes test helpers with ?debug. */
 function ViewBridge() {
-  const { camera, gl, controls } = useThree() as any;
+  const { camera, gl, controls, scene } = useThree() as any;
   useEffect(() => {
     viewRef.camera = camera;
     viewRef.canvas = gl.domElement;
@@ -611,13 +688,15 @@ function ViewBridge() {
     const w = window as any;
     w.__furnature = {
       store: useStore,
+      camera,
+      scene,
       toScreen: (x: number, y: number, z: number) => {
         const v = new THREE.Vector3(x, y, z).project(camera);
         const r = gl.domElement.getBoundingClientRect();
         return { x: r.left + ((v.x + 1) / 2) * r.width, y: r.top + ((1 - v.y) / 2) * r.height };
       },
     };
-  }, [camera, gl, controls]);
+  }, [camera, gl, controls, scene]);
   return null;
 }
 

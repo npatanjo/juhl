@@ -573,20 +573,17 @@ export function RotateHandles() {
           hidden={active !== null && active !== i}
           dragging={active === i}
           sweep={active === i ? sweep : null}
+          label={active === i ? hint : null}
           bind={drags[i].bind}
         />
       ))}
-      {hint && (
-        <Html position={[0, 0, 0]} center zIndexRange={[30, 20]} style={{ pointerEvents: "none" }}>
-          <div className="snap-hint">{hint}</div>
-        </Html>
-      )}
     </OnScreen>
   );
 }
 
 /** Rotation that lays a ring (made in the xy plane) square to an axis. */
-const RING_TURN: Record<Axis, [number, number, number]> = { 0: [0, Math.PI / 2, 0], 1: [Math.PI / 2, 0, 0], 2: [0, 0, 0] };
+// Each turn takes the ring's own +z onto the +axis, so angles in the ring run the same way as the drag.
+const RING_TURN: Record<Axis, [number, number, number]> = { 0: [0, Math.PI / 2, 0], 1: [-Math.PI / 2, 0, 0], 2: [0, 0, 0] };
 
 /** Angle of a vector within a ring's own plane (after RING_TURN), for drawing the swept wedge. */
 function ringAngle(axis: Axis, v: THREE.Vector3): number {
@@ -602,12 +599,14 @@ function Ring({
   hidden,
   dragging,
   sweep,
+  label,
   bind,
 }: {
   axis: Axis;
   hidden: boolean;
   dragging: boolean;
   sweep: { start: number; angle: number } | null;
+  label: string | null;
   bind: ReturnType<typeof useDrag>["bind"];
 }) {
   const [hover, hoverBind] = useHover("grab");
@@ -615,11 +614,32 @@ function Ring({
   const hot = hover || dragging;
   const color = dragging ? HOT : hot ? AXIS_HOVER[axis] : AXIS_COLORS[axis];
   // The wedge turns the other way for negative angles; Three's circles only go counter-clockwise.
-  const wedge = sweep && Math.abs(sweep.angle) > 1e-4 && (
-    <mesh renderOrder={RENDER_ORDER - 1} rotation={[0, 0, sweep.angle >= 0 ? sweep.start : sweep.start + sweep.angle]}>
-      <circleGeometry args={[RING_R, 64, 0, Math.min(Math.abs(sweep.angle), Math.PI * 2)]} />
-      <meshBasicMaterial {...flat} side={THREE.DoubleSide} color={HOT} opacity={0.16} />
-    </mesh>
+  const spoke = (a: number) => [
+    [0, 0, 0],
+    [Math.cos(a) * RING_R, Math.sin(a) * RING_R, 0],
+  ] as [number, number, number][];
+  const wedge = sweep && (
+    <>
+      {Math.abs(sweep.angle) > 1e-4 && (
+        <mesh renderOrder={RENDER_ORDER - 1} rotation={[0, 0, sweep.angle >= 0 ? sweep.start : sweep.start + sweep.angle]}>
+          <circleGeometry args={[RING_R, 64, 0, Math.min(Math.abs(sweep.angle), Math.PI * 2)]} />
+          <meshBasicMaterial {...flat} side={THREE.DoubleSide} color={HOT} opacity={0.38} />
+        </mesh>
+      )}
+      <Line points={spoke(sweep.start)} color="#1c2026" lineWidth={1.25} transparent opacity={0.5} depthTest={false} renderOrder={RENDER_ORDER + 1} />
+      <Line points={spoke(sweep.start + sweep.angle)} color={HOT} lineWidth={2.25} depthTest={false} renderOrder={RENDER_ORDER + 1} />
+      {label && (
+        // The angle rides just outside the ring, at the edge being turned.
+        <Html
+          position={[Math.cos(sweep.start + sweep.angle) * (RING_R + 26), Math.sin(sweep.start + sweep.angle) * (RING_R + 26), 0]}
+          center
+          zIndexRange={[30, 20]}
+          style={{ pointerEvents: "none" }}
+        >
+          <div className="snap-hint">{label}</div>
+        </Html>
+      )}
+    </>
   );
   return (
     <group rotation={RING_TURN[axis]}>

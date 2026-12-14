@@ -1,7 +1,9 @@
 /**
- * Procedural wood textures for the live 3D view, drawn once per species on a
+ * Procedural wood textures for the 3D view, drawn once per species on a
  * canvas: long grain for faces, rings for end grain, and plies for plywood
- * edges. Realistic rendering is a later phase.
+ * edges. The species' base color is the color of freshly planed wood; the
+ * renderer's neutral tone mapping and calibrated lights keep it true on
+ * screen (a face square to the light shows the base color).
  */
 import * as THREE from "three";
 import { getSpecies, type Species } from "../core/species";
@@ -39,7 +41,7 @@ function finish(canvas: HTMLCanvasElement): THREE.Texture {
   const tex = new THREE.CanvasTexture(canvas);
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
+  tex.anisotropy = 8;
   return tex;
 }
 
@@ -49,16 +51,22 @@ function finish(canvas: HTMLCanvasElement): THREE.Texture {
  * flecks, ribbon bands or bold stripes; pores add short dark dashes.
  */
 function faceGrain(sp: Species): THREE.Texture {
-  const [c, g] = makeCanvas(1024, 256);
-  const W = c.width;
-  const H = c.height;
+  // About 85 pixels per inch: crisp up close, mipmapped further out.
+  const [c, g] = makeCanvas(2048, 512);
+  const W0 = c.width;
+  const H0 = c.height;
+  const W = 1024;
+  const H = 256;
   const r = rng(hash(sp.id));
+  // Drawn at 1024 x 256 units and scaled up, so the patterns keep their proportions.
+  g.scale(W0 / W, H0 / H);
   g.fillStyle = sp.color;
-  g.fillRect(0, 0, W, H);
+  g.fillRect(0, 0, 1024, 256);
   if (sp.figure === "none") {
-    for (let i = 0; i < 4000; i++) {
-      g.fillStyle = `rgba(80,55,30,${r() * 0.08})`;
-      g.fillRect(r() * W, r() * H, 2, 2);
+    // MDF: fine, even speckle.
+    for (let i = 0; i < 16000; i++) {
+      g.fillStyle = r() < 0.5 ? `rgba(90,62,35,${r() * 0.07})` : `rgba(255,248,235,${r() * 0.06})`;
+      g.fillRect(r() * 1024, r() * 256, 1.2, 1.2);
     }
     return finish(c);
   }
@@ -66,20 +74,27 @@ function faceGrain(sp: Species): THREE.Texture {
   const wrapped = (draw: (dx: number, dy: number) => void) => {
     for (const dx of [-W, 0, W]) for (const dy of [-H, 0, H]) draw(dx, dy);
   };
+  // Lines and bands that run the full length already tile along it (whole sine cycles), so they
+  // only need a copy across the top/bottom edge, and only when they come near it.
+  const wrapY = (y: number, reach: number, draw: (dy: number) => void) => {
+    draw(0);
+    if (y - reach < 0) draw(H);
+    if (y + reach > H) draw(-H);
+  };
   // Broad color variation along the board.
   for (let i = 0; i < 6; i++) {
     const y = r() * H;
     const h = 20 + r() * 60;
     g.globalAlpha = 0.05 + r() * 0.07;
     g.fillStyle = r() < 0.5 ? sp.grain : "#ffffff";
-    wrapped((_, dy) => g.fillRect(0, y + dy, W, h));
+    wrapY(y, h, (dy) => g.fillRect(0, y + dy, W, h));
   }
   g.globalAlpha = 1;
   g.strokeStyle = sp.grain;
   const wavy = (y0: number, amp: number, cycles: number, phase: number, width: number, alpha: number) => {
     g.globalAlpha = alpha;
     g.lineWidth = width;
-    wrapped((_, dy) => {
+    wrapY(y0, amp * 1.2 + width, (dy) => {
       g.beginPath();
       for (let x = 0; x <= W; x += 8) {
         const t = (x / W) * Math.PI * 2;
@@ -142,6 +157,20 @@ function faceGrain(sp: Species): THREE.Texture {
   } else if (sp.figure === "stripe") {
     // Bold dark stripes.
     for (let i = 0; i < 14; i++) wavy(r() * H, 2 + r() * 8, 1 + Math.floor(r() * 2), r() * 6.28, 2 + r() * 6, 0.45 + r() * 0.4);
+  }
+
+  // Fine fibers: many faint hairlines along the grain give the surface its silky look.
+  for (let i = 0; i < 260; i++) wavy(r() * H, 0.3 + r() * 1.2, 1 + Math.floor(r() * 2), r() * 6.28, 0.35 + r() * 0.5, 0.04 + r() * 0.08);
+
+  // Colored streaks (poplar's green heartwood).
+  if (sp.streak) {
+    g.fillStyle = sp.streak;
+    for (let i = 0; i < 2; i++) {
+      const y = r() * H;
+      const h = 8 + r() * 30;
+      g.globalAlpha = 0.1 + r() * 0.12;
+      wrapY(y, h, (dy) => g.fillRect(0, y + dy, W, h));
+    }
   }
 
   // Pores: short dark dashes along the grain.
@@ -211,8 +240,9 @@ export function woodTexture(speciesId: string, kind: TexKind): THREE.Texture {
 export function swatch(speciesId: string): string {
   const tex = woodTexture(speciesId, "face");
   const img = tex.image as HTMLCanvasElement;
-  const [c, g] = makeCanvas(64, 32);
-  g.drawImage(img, 0, 0, 256, 128, 0, 0, 64, 32);
+  const [c, g] = makeCanvas(128, 64);
+  // About 6" x 3" of board.
+  g.drawImage(img, 0, 0, img.width / 4, img.height / 2, 0, 0, 128, 64);
   return c.toDataURL();
 }
 

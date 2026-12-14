@@ -132,7 +132,7 @@ function AddTab() {
           </button>
         ))}
       </div>
-      <p className="muted small add-note">Drag the arrows to size a part, or click one and type. Which boards and sheets to buy is worked out in the plan.</p>
+      <p className="muted small add-note">Drag the dots on a part’s ends and edges to size it, or click one and type. Which boards and sheets to buy is worked out in the plan.</p>
     </>
   );
 }

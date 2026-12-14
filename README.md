@@ -37,8 +37,21 @@ OpenCutList (part letters, sheet layouts, CSV export).
   tree, every joint, and the overall size.
 - **Library.** Save a selection (a drawer, a leg, a face frame) and drop it
   into any design.
-- **Push and pull.** Drag a size cone, or click it and type the size. Start
-  typing a number mid-drag to switch to typing.
+- **Start with a wood and a shape.** The *Add* panel asks only what you're
+  making it from (pine, oak, walnut, cherry…) and what shape (board, wide
+  board, strip, rail, leg, post, thick top, panel). Sizes are dragged or typed
+  on the model; which boards and sheets to buy is worked out in the plan, where
+  each cut list line can be switched to other lumber.
+- **Push and pull.** Drag the dot on a part's end or edge, or click it and type
+  the size. Start typing a number mid-drag to switch to typing.
+- **Snapping to the real shape.** Moving and push/pull snap to where parts
+  actually touch, cuts included: a board slid toward a miter, a bevel, a
+  compound cut, a tapered leg or a part turned to an angle stops against the
+  cut face, never inside it. Parallel faces line up flush. Hold Alt to drag
+  without snapping.
+- **Attach face to face (A).** Click a face on the selection, then the face it
+  should sit against, angled cuts included; the part turns and moves so the
+  faces meet.
 - **Sketch.** Draw any outline on a face (click to add points, drag them,
   double-click to round one, type exact positions) and cut it through or to a
   depth. Presets for rectangles, circles, arches and corners.
@@ -47,7 +60,10 @@ OpenCutList (part letters, sheet layouts, CSV export).
 - **Section view.** Cut the model open left to right, top to bottom or front to
   back and slide the cut through it.
 - Camera moves glide; parts glow under the pointer; screws only show through
-  the wood for the part or joint you're looking at.
+  the wood for the part or joint you're looking at; every tool names itself
+  (and its key) when you point at it.
+- The view only draws when something changes, so an idle window costs no
+  battery.
 
 ### Designing
 
@@ -60,7 +76,9 @@ OpenCutList (part letters, sheet layouts, CSV export).
 - **About 55 wood species.** Softwoods, domestic and imported hardwoods (oaks,
   ash, hickory, maples, cherry, walnut, mahogany, sapele, teak and more), and
   sheet goods like Baltic birch and hardwood plywoods. Each shows its color,
-  grain figure, Janka hardness and where you can buy it.
+  grain figure, Janka hardness and where you can buy it. Colors are those of
+  freshly planed wood, and the view is lit and tone-mapped so a face toward the
+  light shows that color; no two boards are quite the same shade.
 - **Finishes.** Clear oil, polyurethane, five stains and four paints per part,
   shown in 3D and added to the plan with quantities and steps.
 - **Cuts and shaping.** Click a selected part again on a face to put a cut
@@ -68,9 +86,10 @@ OpenCutList (part letters, sheet layouts, CSV export).
   mortises, holes, rows of shelf-pin holes, chamfers, round-overs and coves,
   arches and sketched shapes. Each cut has its own
   card with sizes, and the removed wood highlights in orange.
-- **Move and rotate freely.** Drag arrows to move (snaps to 1/16" and to other
-  parts' faces), cones to resize, and rings (Q) to rotate to any angle in 15°
-  steps, or type Turn, Tilt and Lean angles. Rotated groups stay exactly
+- **Move and rotate freely.** Drag arrows to move (or the squares between
+  them to slide in a plane; type a number mid-drag for an exact distance),
+  dots to resize, and rings (Q) to rotate to any angle in 15° steps, or type
+  Turn, Tilt and Lean angles. Rotated groups stay exactly
   aligned. Turn, tip and stand up in 90° steps (R, Shift+R, T), mirror, drop to
   the floor, nudge with the arrow keys.
 - **Selecting and seeing.** Shift+drag to box-select, hide (H) and isolate (I)

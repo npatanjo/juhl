@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { EXAMPLES } from "../examples";
 import {
   clearAutosave,
@@ -19,10 +19,13 @@ import { SmartBar } from "./SmartBar";
 import { ViewBar } from "./ViewBar";
 import { Inspector } from "./Inspector";
 import { Marquee } from "./Marquee";
-import { PlanView } from "./PlanView";
 import { ShortcutHelp } from "./ShortcutHelp";
 import { ToolsView } from "./ToolsView";
 import { Tooltips } from "./Tooltip";
+
+// The plan (cut list, drawings, steps) loads separately, so the modeler starts faster.
+const loadPlan = () => import("./PlanView");
+const PlanView = lazy(() => loadPlan().then((m) => ({ default: m.PlanView })));
 
 const VIEW_KEYS: Record<string, ViewName> = { "1": "3d", "2": "top", "3": "front", "4": "side" };
 
@@ -94,6 +97,13 @@ export function App() {
     [],
   );
 
+  // Fetch the plan screen once things are quiet, so opening it is instant.
+  useEffect(() => {
+    const idle = (window as any).requestIdleCallback as ((fn: () => void) => number) | undefined;
+    if (idle) idle(() => void loadPlan());
+    else setTimeout(() => void loadPlan(), 2000);
+  }, []);
+
   // Keyboard shortcuts
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -128,7 +138,7 @@ export function App() {
       } else if (mod && k === "p") {
         e.preventDefault();
         st.setScreen("plan");
-        setTimeout(() => window.print(), 100);
+        void loadPlan().then(() => setTimeout(() => window.print(), 150));
       } else if (mod && k === "g") {
         e.preventDefault();
         if (e.shiftKey) st.ungroupSelection();
@@ -328,7 +338,11 @@ export function App() {
           )}
           <Dialogs />
         </div>
-        {screen === "plan" && <PlanView />}
+        {screen === "plan" && (
+          <Suspense fallback={null}>
+            <PlanView />
+          </Suspense>
+        )}
         {screen === "tools" && <ToolsView />}
       </main>
       {showKeys && <ShortcutHelp onClose={() => setShowKeys(false)} />}
