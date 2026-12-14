@@ -1,12 +1,13 @@
 import { useState } from "react";
 import { STOCK, type SpeciesGroup, type Stock } from "../core/catalog";
-import { defaultSpecies, getSpecies, speciesFor } from "../core/species";
+import { defaultSpecies, getSpecies, speciesFor, speciesSections } from "../core/species";
 import { formatLength } from "../core/units";
 import { useStore } from "../store";
 
 const SECTIONS: { title: string; filter: (s: Stock) => boolean; group: SpeciesGroup }[] = [
   { title: "Boards (3/4\" thick)", filter: (s) => s.kind === "board" && s.nominal.startsWith("1x"), group: "board" },
   { title: "5/4 boards (1\" thick)", filter: (s) => s.nominal.startsWith("5/4"), group: "board" },
+  { title: "Thick hardwood (6/4, 8/4)", filter: (s) => s.speciesGroup === "hardwood", group: "hardwood" },
   { title: "Framing lumber", filter: (s) => s.speciesGroup === "softwood-dimensional", group: "softwood-dimensional" },
   { title: "Plywood (4' x 8')", filter: (s) => s.speciesGroup === "plywood", group: "plywood" },
   { title: "MDF (4' x 8')", filter: (s) => s.speciesGroup === "mdf", group: "mdf" },
@@ -18,6 +19,7 @@ export function Catalog() {
   const parts = useStore((s) => s.project.parts);
   const selection = useStore((s) => s.selection);
   const select = useStore((s) => s.select);
+  const updatePart = useStore((s) => s.updatePart);
   return (
     <aside className="panel left">
       <h2>Add a part</h2>
@@ -36,10 +38,14 @@ export function Catalog() {
                   value={chosen}
                   onChange={(e) => setSpecies({ ...species, [key]: e.target.value })}
                 >
-                  {options.map((o) => (
-                    <option key={o.id} value={o.id}>
-                      {o.name}
-                    </option>
+                  {speciesSections(options).map((g) => (
+                    <optgroup key={g.title} label={g.title}>
+                      {g.items.map((o) => (
+                        <option key={o.id} value={o.id}>
+                          {o.name}
+                        </option>
+                      ))}
+                    </optgroup>
                   ))}
                 </select>
               )}
@@ -65,14 +71,27 @@ export function Catalog() {
       <h2 className="parts-head">Parts ({parts.length})</h2>
       <ul className="part-list">
         {parts.map((p) => (
-          <li key={p.id}>
+          <li key={p.id} className={p.hidden ? "is-hidden" : ""}>
             <button
               className={selection.includes(p.id) ? "selected" : ""}
               onClick={(e) => select(p.id, e.shiftKey || e.metaKey || e.ctrlKey)}
             >
               <span className="swatch" style={{ background: getSpecies(p.speciesId).color }} />
               <span className="name">{p.name}</span>
+              {(p.features?.length ?? 0) > 0 && (
+                <span className="cut-count" title={`${p.features!.length} cut${p.features!.length > 1 ? "s" : ""}`}>
+                  ✂{p.features!.length}
+                </span>
+              )}
               <span className="muted small">{formatLength(p.length)}</span>
+            </button>
+            <button
+              className="eye"
+              title={p.hidden ? "Show" : "Hide"}
+              aria-label={p.hidden ? `Show ${p.name}` : `Hide ${p.name}`}
+              onClick={() => updatePart(p.id, { hidden: p.hidden ? undefined : true })}
+            >
+              {p.hidden ? "◌" : "●"}
             </button>
           </li>
         ))}

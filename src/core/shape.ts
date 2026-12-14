@@ -271,3 +271,49 @@ export function partMeshData(key: string, d: Dims, features: Feature[], others: 
   meshCache.set(key, data);
   return data;
 }
+
+/** The material a set of features removes (for highlighting a cut), as mesh data. */
+export function removedMeshData(key: string, d: Dims, features: Feature[]): MeshData | null {
+  const m = wasm;
+  if (!m) return null;
+  const hit = meshCache.get(`removed|${key}`);
+  if (hit !== undefined) return hit;
+  let data: MeshData | null = null;
+  try {
+    const box = cube(m, { min: [0, 0, 0], max: d });
+    const cutters: Manifold[] = [];
+    for (const f of features)
+      for (const c of cuttersFor(f, d)) {
+        const s = cutterSolid(m, c, d);
+        if (s) cutters.push(s);
+      }
+    if (box && cutters.length) {
+      const all = m.Manifold.union(cutters);
+      const r = box.intersect(all);
+      data = r.numTri() > 0 ? solidMesh(r) : null;
+      r.delete();
+      all.delete();
+    }
+    box?.delete();
+    for (const c of cutters) c.delete();
+  } catch (e) {
+    console.error("Couldn't build the cut highlight", e);
+  }
+  meshCache.set(`removed|${key}`, data);
+  return data;
+}
+
+const readyListeners = new Set<() => void>();
+/** Subscribe to the CSG engine finishing loading (for React). */
+export function onShapesReady(fn: () => void): () => void {
+  if (wasm) {
+    fn();
+    return () => {};
+  }
+  readyListeners.add(fn);
+  void initShapes().then(() => {
+    for (const l of readyListeners) l();
+    readyListeners.clear();
+  });
+  return () => readyListeners.delete(fn);
+}

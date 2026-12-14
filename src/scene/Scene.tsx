@@ -1,34 +1,76 @@
-import { GizmoHelper, GizmoViewport, Grid, Html, OrbitControls, OrthographicCamera, PerspectiveCamera, TransformControls } from "@react-three/drei";
+import {
+  AccumulativeShadows,
+  Environment,
+  GizmoHelper,
+  GizmoViewport,
+  Grid,
+  Html,
+  Lightformer,
+  OrbitControls,
+  OrthographicCamera,
+  PerspectiveCamera,
+  RandomizedLight,
+  TransformControls,
+} from "@react-three/drei";
 import { Canvas, useThree, type ThreeEvent } from "@react-three/fiber";
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { getStock } from "../core/catalog";
+import { faceFromNormal, type Feature } from "../core/features";
+import { qrot, qSame, type Quat } from "../core/frame";
 import { center, size, snapToFaces, unionBoxes, worldAxisOf, type Axis, type Box, type Vec3 } from "../core/geometry";
-import { getScrew } from "../core/hardware";
-import { screwPlacements } from "../core/joints";
-import { partBox, partSize, sizeLimits, type Part } from "../core/model";
+import { partFeatures, screwPlacements } from "../core/joints";
+import { partBox, partFrame, partSize, partWorldBox, sizeLimits, type Part } from "../core/model";
 import { formatLength, inches, snap, toInches } from "../core/units";
-import { useStore } from "../store";
-import { PartMesh } from "./PartMesh";
+import { rotateParts, translateParts, useStore } from "../store";
+import { frameQuaternion, PartMesh } from "./PartMesh";
 
 /** Faces within this distance pull together while moving or resizing. */
 const FACE_SNAP = inches(3 / 8);
 
+/** Camera and canvas, shared with the box-select overlay outside the canvas. */
+export const viewRef: { camera: THREE.Camera | null; canvas: HTMLCanvasElement | null; controls: { enabled: boolean } | null } = {
+  camera: null,
+  canvas: null,
+  controls: null,
+};
+
 export function Scene() {
   const select = useStore((s) => s.select);
   const view = useStore((s) => s.view);
+  const renderMode = useStore((s) => s.renderMode);
   return (
     <Canvas
       shadows
       dpr={[1, 2]}
       onPointerMissed={(e) => {
-        if (e.type === "click" && !e.shiftKey) select(null);
+        if (e.type === "click" && !e.shiftKey && !useStore.getState().measuring) select(null);
       }}
       gl={{ preserveDrawingBuffer: true, antialias: true }}
     >
-      <color attach="background" args={["#eef0f3"]} />
+      <color attach="background" args={[renderMode ? "#f3efe9" : "#eef0f3"]} />
       <PerspectiveCamera makeDefault={view === "3d"} position={[60, 50, 80]} fov={40} near={0.5} far={5000} />
       <OrthographicCamera makeDefault={view !== "3d"} position={[0, 200, 0]} zoom={6} near={-5000} far={5000} />
+      {renderMode ? <RenderLighting /> : <WorkLighting />}
+      {!renderMode && <Floor />}
+      <Parts />
+      <Screws />
+      <MeasureTool />
+      <ViewController />
+      <ViewBridge />
+      <OrbitControls makeDefault enableRotate={view === "3d"} enableDamping={false} />
+      {!renderMode && (
+        <GizmoHelper alignment="bottom-right" margin={[70, 70]}>
+          <GizmoViewport labelColor="white" axisHeadScale={0.9} />
+        </GizmoHelper>
+      )}
+    </Canvas>
+  );
+}
+
+function WorkLighting() {
+  return (
+    <>
       <hemisphereLight args={["#ffffff", "#b9a88f", 0.9]} />
       <directionalLight
         position={[80, 140, 60]}
@@ -42,16 +84,41 @@ export function Scene() {
         shadow-bias={-0.0005}
       />
       <directionalLight position={[-60, 40, -80]} intensity={0.4} />
-      <Floor />
-      <Parts />
-      <Screws />
-      <ViewController />
-      <DebugHook />
-      <OrbitControls makeDefault enableRotate={view === "3d"} enableDamping={false} />
-      <GizmoHelper alignment="bottom-right" margin={[70, 70]}>
-        <GizmoViewport labelColor="white" axisHeadScale={0.9} />
-      </GizmoHelper>
-    </Canvas>
+    </>
+  );
+}
+
+/** Softer, more photographic light: a studio environment and soft contact shadows. Works offline. */
+function RenderLighting() {
+  const parts = useStore((s) => s.project.parts);
+  const box = unionBoxes(parts.filter((p) => !p.hidden).map(partWorldBox)) ?? { min: [0, 0, 0], max: [inches(36), inches(30), inches(18)] };
+  const c = center(box).map(toInches);
+  const s = size(box).map(toInches);
+  const radius = Math.max(24, Math.hypot(s[0], s[2]));
+  const key = parts.map((p) => `${p.id}${p.pos.join()}${p.length}${p.width}${p.rot.join()}${p.frame?.join() ?? ""}${p.hidden ? 1 : 0}`).join("|");
+  return (
+    <>
+      <ambientLight intensity={0.25} />
+      <directionalLight position={[c[0] + 60, 120, c[2] + 80]} intensity={1.1} />
+      <Environment resolution={256} background={false}>
+        <Lightformer form="rect" intensity={2.2} position={[0, 60, 0]} rotation-x={Math.PI / 2} scale={[120, 120, 1]} />
+        <Lightformer form="rect" intensity={1.2} position={[-80, 30, 40]} rotation-y={Math.PI / 2} scale={[60, 40, 1]} color="#fff3e2" />
+        <Lightformer form="rect" intensity={0.9} position={[80, 30, -40]} rotation-y={-Math.PI / 2} scale={[60, 40, 1]} color="#e8f0ff" />
+        <Lightformer form="ring" intensity={0.8} position={[0, 20, 100]} scale={30} />
+      </Environment>
+      <AccumulativeShadows
+        key={key}
+        temporal
+        frames={60}
+        alphaTest={0.75}
+        opacity={0.75}
+        scale={radius * 3}
+        position={[c[0], 0.01, c[2]]}
+        color="#3d2b1c"
+      >
+        <RandomizedLight amount={8} radius={radius / 2} ambient={0.5} intensity={1} position={[c[0] + 40, 120, c[2] + 60]} bias={0.001} />
+      </AccumulativeShadows>
+    </>
   );
 }
 
@@ -85,8 +152,10 @@ function ViewController() {
   const nonce = useStore((s) => s.viewNonce);
   const { camera, controls, size: viewport } = useThree() as any;
   useEffect(() => {
-    const parts = useStore.getState().project.parts;
-    const box: Box = unionBoxes(parts.map(partBox)) ?? { min: [0, 0, 0], max: [inches(36), inches(30), inches(18)] };
+    const st = useStore.getState();
+    const sel = st.selection.length ? st.project.parts.filter((p) => st.selection.includes(p.id)) : [];
+    const parts = (sel.length && st.isolated ? sel : st.project.parts).filter((p) => !p.hidden);
+    const box: Box = unionBoxes(parts.map(partWorldBox)) ?? { min: [0, 0, 0], max: [inches(36), inches(30), inches(18)] };
     const c = center(box).map(toInches);
     const s = size(box).map(toInches);
     const radius = Math.max(12, Math.hypot(s[0], s[1], s[2]) / 2);
@@ -100,7 +169,7 @@ function ViewController() {
             ? new THREE.Vector3(1, 0, 0)
             : new THREE.Vector3(0.75, 0.6, 1).normalize();
     if (camera instanceof THREE.PerspectiveCamera) {
-      const dist = radius / Math.sin(THREE.MathUtils.degToRad(camera.fov / 2)) * 1.15;
+      const dist = (radius / Math.sin(THREE.MathUtils.degToRad(camera.fov / 2))) * 1.15;
       camera.position.copy(target.clone().add(dir.multiplyScalar(dist)));
     } else if (camera instanceof THREE.OrthographicCamera) {
       camera.position.copy(target.clone().add(dir.multiplyScalar(1000)));
@@ -121,50 +190,86 @@ function ViewController() {
 }
 
 function Parts() {
-  const parts = useStore((s) => s.project.parts);
+  const project = useStore((s) => s.project);
+  const { parts, joints } = project;
   const selection = useStore((s) => s.selection);
   const select = useStore((s) => s.select);
+  const xray = useStore((s) => s.xray);
+  const isolated = useStore((s) => s.isolated);
+  const renderMode = useStore((s) => s.renderMode);
+  const selectedFeature = useStore((s) => s.selectedFeature);
+  const pickedFace = useStore((s) => s.pickedFace);
+  const hoverFace = useStore((s) => s.hoverFace);
+  const gizmo = useStore((s) => s.gizmo);
   const [primaryObj, setPrimaryObj] = useState<THREE.Group | null>(null);
   const primaryId = selection[selection.length - 1];
+  const byId = useMemo(() => new Map(parts.map((p) => [p.id, p])), [parts]);
 
   const onSelect = (id: string) => (e: ThreeEvent<MouseEvent>) => {
     e.stopPropagation();
     if (e.delta > 4) return; // it was an orbit drag, not a click
-    select(id, e.shiftKey || e.metaKey || e.ctrlKey);
+    const st = useStore.getState();
+    if (st.measuring) return;
+    const additive = e.shiftKey || e.metaKey || e.ctrlKey;
+    // Clicking the part that's already selected picks the face that was clicked (for adding cuts).
+    if (!additive && st.selection.length === 1 && st.selection[0] === id && e.face) {
+      const n = e.face.normal;
+      st.setViewOption({ pickedFace: { partId: id, face: faceFromNormal([n.x, n.y, n.z]) } });
+      return;
+    }
+    select(id, additive);
   };
 
-  const primary = parts.find((p) => p.id === primaryId);
+  const visible = parts.filter((p) => !p.hidden && (!isolated || isolated.includes(p.id)));
+  const primary = visible.find((p) => p.id === primaryId);
+  const showHandles = !renderMode;
   return (
     <>
-      {parts.map((p) => (
-        <PartMesh
-          key={p.id}
-          ref={p.id === primaryId ? setPrimaryObj : undefined}
-          part={p}
-          selected={selection.includes(p.id)}
-          primary={p.id === primaryId}
-          onSelect={onSelect(p.id)}
-        />
-      ))}
-      {primary && primaryObj && <MoveGizmo object={primaryObj} primary={primary} />}
-      {primary && selection.length === 1 && <ResizeHandles part={primary} />}
-      {primary && <DimensionLabel part={primary} />}
+      {visible.map((p) => {
+        const features = partFeatures(p, joints, byId);
+        const isPrimary = p.id === primaryId;
+        const highlight =
+          selectedFeature?.partId === p.id ? features.filter((f) => f.id === selectedFeature.featureId) : undefined;
+        const face = hoverFace?.partId === p.id ? hoverFace.face : pickedFace?.partId === p.id && isPrimary ? pickedFace.face : null;
+        return (
+          <PartMesh
+            key={p.id}
+            ref={isPrimary ? setPrimaryObj : undefined}
+            part={p}
+            features={features}
+            selected={selection.includes(p.id)}
+            primary={isPrimary}
+            xray={xray}
+            render={renderMode}
+            highlight={highlight as Feature[] | undefined}
+            face={showHandles ? face : null}
+            onSelect={onSelect(p.id)}
+          />
+        );
+      })}
+      {showHandles && primary && primaryObj && gizmo === "move" && <MoveGizmo object={primaryObj} primary={primary} />}
+      {showHandles && primary && gizmo === "rotate" && <RotateGizmo />}
+      {showHandles && primary && selection.length === 1 && gizmo === "move" && <ResizeHandles part={primary} />}
+      {showHandles && primary && <DimensionLabel part={primary} />}
     </>
   );
 }
 
 /** Arrow gizmo that moves the selection, snapping to fractions and other parts' faces. */
 function MoveGizmo({ object, primary }: { object: THREE.Group; primary: Part }) {
-  const start = useRef<{ pos: Map<string, Vec3>; others: Box[]; primary: Part } | null>(null);
+  const start = useRef<{ parts: Map<string, Part>; others: Box[]; primary: Part } | null>(null);
   const [hint, setHint] = useState<string | null>(null);
 
   const onDown = () => {
     const st = useStore.getState();
     const sel = new Set(st.selection);
+    const prim = st.project.parts.find((p) => p.id === primary.id)!;
+    const f = partFrame(prim);
     start.current = {
-      pos: new Map(st.project.parts.filter((p) => sel.has(p.id)).map((p) => [p.id, [...p.pos] as Vec3])),
-      others: st.project.parts.filter((p) => !sel.has(p.id)).map(partBox),
-      primary: st.project.parts.find((p) => p.id === primary.id)!,
+      parts: new Map(st.project.parts.filter((p) => sel.has(p.id)).map((p) => [p.id, p])),
+      // Only parts square to the same frame can line up face to face.
+      others: st.project.parts.filter((p) => !sel.has(p.id) && !p.hidden && qSame(partFrame(p), f, 1e-9)).map(partBox),
+      primary: prim,
     };
     st.beginDrag();
   };
@@ -173,30 +278,28 @@ function MoveGizmo({ object, primary }: { object: THREE.Group; primary: Part }) 
     if (!s0) return;
     const st = useStore.getState();
     const step = st.project.settings.snap;
+    const f = partFrame(s0.primary);
     const sz = partSize(s0.primary);
+    // The handle moves the part's center within its frame.
     const rawMin: Vec3 = [0, 1, 2].map((i) => Math.round(object.position.getComponent(i) * 64 - sz[i] / 2)) as Vec3;
-    // Whole selection as one box, so any selected part can snap to a face.
-    const startMin = s0.pos.get(s0.primary.id)!;
-    const selBoxes = st.project.parts.filter((p) => s0.pos.has(p.id)).map((p) => {
-      const b = partBox({ ...p, pos: s0.pos.get(p.id)! });
-      return b;
-    });
-    const group = unionBoxes(selBoxes)!;
+    const startMin = s0.primary.pos;
+    const sameFrame = [...s0.parts.values()].filter((p) => qSame(partFrame(p), f, 1e-9));
+    const group = unionBoxes(sameFrame.map(partBox))!;
     const groupOffset = [0, 1, 2].map((i) => group.min[i] - startMin[i]);
-    const gSize = size(group);
     const gMin: Vec3 = [0, 1, 2].map((i) => rawMin[i] + groupOffset[i]) as Vec3;
-    const faces = snapToFaces(gMin, gSize, s0.others, FACE_SNAP);
-    const newMin: Vec3 = [0, 1, 2].map((i) =>
-      faces.snapped[i] ? faces.min[i] - groupOffset[i] : snap(rawMin[i], step),
-    ) as Vec3;
-    const delta = [0, 1, 2].map((i) => newMin[i] - startMin[i]);
+    const faces = snapToFaces(gMin, size(group), s0.others, FACE_SNAP);
+    const newMin: Vec3 = [0, 1, 2].map((i) => (faces.snapped[i] ? faces.min[i] - groupOffset[i] : snap(rawMin[i], step))) as Vec3;
+    const delta: Vec3 = [0, 1, 2].map((i) => newMin[i] - startMin[i]) as Vec3;
     object.position.set(...(newMin.map((v, i) => toInches(v + sz[i] / 2)) as [number, number, number]));
-    setHint(faces.snapped.some(Boolean) ? "On face" : null);
+    setHint(faces.snapped.some(Boolean) ? "On face" : formatLength(Math.hypot(...delta)));
+    const worldDelta = qrot(f, delta);
     st.dragUpdate((p) => ({
       ...p,
       parts: p.parts.map((x) => {
-        const p0 = s0.pos.get(x.id);
-        return p0 ? { ...x, pos: [p0[0] + delta[0], p0[1] + delta[1], p0[2] + delta[2]] as Vec3 } : x;
+        const p0 = s0.parts.get(x.id);
+        if (!p0) return x;
+        if (qSame(partFrame(p0), f, 1e-9)) return { ...p0, pos: [p0.pos[0] + delta[0], p0.pos[1] + delta[1], p0.pos[2] + delta[2]] as Vec3 };
+        return translateParts([p0], worldDelta)[0];
       }),
     }));
   };
@@ -205,18 +308,90 @@ function MoveGizmo({ object, primary }: { object: THREE.Group; primary: Part }) 
     setHint(null);
     useStore.getState().endDrag();
   };
+  const hintPos = useMemo(() => new THREE.Vector3(), []);
+  object.getWorldPosition(hintPos);
   return (
     <>
       <TransformControls
         object={object}
         mode="translate"
+        space="local"
         size={0.8}
         onMouseDown={onDown}
         onObjectChange={onChange}
         onMouseUp={onUp}
       />
       {hint && (
-        <Html position={object.position} center style={{ pointerEvents: "none" }}>
+        <Html position={hintPos} center style={{ pointerEvents: "none" }}>
+          <div className="snap-hint">{hint}</div>
+        </Html>
+      )}
+    </>
+  );
+}
+
+/** Rings that turn the selection to any angle about its center, snapping to the angle step. */
+function RotateGizmo() {
+  const selection = useStore((s) => s.selection);
+  const parts = useStore((s) => s.project.parts);
+  const angleStep = useStore((s) => s.angleStep);
+  const pivotObj = useMemo(() => new THREE.Object3D(), []);
+  const start = useRef<{ parts: Part[]; pivot: Vec3 } | null>(null);
+  const [hint, setHint] = useState<string | null>(null);
+  const sel = parts.filter((p) => selection.includes(p.id));
+  const box = unionBoxes(sel.map(partWorldBox));
+  const c = box ? center(box) : ([0, 0, 0] as Vec3);
+  useEffect(() => {
+    if (!start.current) {
+      pivotObj.position.set(toInches(c[0]), toInches(c[1]), toInches(c[2]));
+      pivotObj.quaternion.identity();
+    }
+  });
+  const { scene } = useThree();
+  useEffect(() => {
+    scene.add(pivotObj);
+    return () => {
+      scene.remove(pivotObj);
+    };
+  }, [scene, pivotObj]);
+  if (!box) return null;
+  const onDown = () => {
+    const st = useStore.getState();
+    start.current = { parts: st.project.parts.filter((p) => st.selection.includes(p.id)), pivot: c };
+    pivotObj.quaternion.identity();
+    st.beginDrag();
+  };
+  const onChange = () => {
+    const s0 = start.current;
+    if (!s0) return;
+    const q = pivotObj.quaternion;
+    const qq: Quat = [q.x, q.y, q.z, q.w];
+    const deg = (2 * Math.acos(Math.min(1, Math.abs(q.w))) * 180) / Math.PI;
+    setHint(`${Math.round(deg * 10) / 10}°`);
+    const rotated = rotateParts(s0.parts, qq, s0.pivot);
+    const byId = new Map(rotated.map((p) => [p.id, p]));
+    useStore.getState().dragUpdate((p) => ({ ...p, parts: p.parts.map((x) => byId.get(x.id) ?? x) }));
+  };
+  const onUp = () => {
+    start.current = null;
+    setHint(null);
+    pivotObj.quaternion.identity();
+    useStore.getState().endDrag();
+  };
+  return (
+    <>
+      <TransformControls
+        object={pivotObj}
+        mode="rotate"
+        space="world"
+        size={0.9}
+        rotationSnap={angleStep > 0 ? THREE.MathUtils.degToRad(angleStep) : null}
+        onMouseDown={onDown}
+        onObjectChange={onChange}
+        onMouseUp={onUp}
+      />
+      {hint && (
+        <Html position={pivotObj.position} center style={{ pointerEvents: "none" }}>
           <div className="snap-hint">{hint}</div>
         </Html>
       )}
@@ -231,6 +406,7 @@ function MoveGizmo({ object, primary }: { object: THREE.Group; primary: Part }) 
 function ResizeHandles({ part }: { part: Part }) {
   const stock = getStock(part.stockId);
   const box = partBox(part);
+  const frameQ = useMemo(() => frameQuaternion(part), [part.frame]);
   const handles: { localAxis: Axis; end: 1 | -1 }[] = [
     { localAxis: 0, end: 1 },
     { localAxis: 0, end: -1 },
@@ -238,7 +414,7 @@ function ResizeHandles({ part }: { part: Part }) {
     { localAxis: 2, end: -1 },
   ];
   return (
-    <>
+    <group quaternion={frameQ}>
       {handles.map((h) => {
         const { axis, sign } = worldAxisOf(part.rot, h.localAxis);
         const atMax = sign * h.end > 0;
@@ -257,18 +433,11 @@ function ResizeHandles({ part }: { part: Part }) {
           />
         );
       })}
-    </>
+    </group>
   );
 }
 
-function ResizeHandle(props: {
-  part: Part;
-  axis: Axis;
-  atMax: boolean;
-  localAxis: Axis;
-  position: Vec3;
-  maxExtent: number;
-}) {
+function ResizeHandle(props: { part: Part; axis: Axis; atMax: boolean; localAxis: Axis; position: Vec3; maxExtent: number }) {
   const { part, axis, atMax, localAxis, position, maxExtent } = props;
   const { camera, controls, raycaster } = useThree() as any;
   const [hover, setHover] = useState(false);
@@ -281,17 +450,19 @@ function ResizeHandle(props: {
     return v;
   }, [axis]);
 
-  // Closest point on the handle's axis line to the mouse ray.
+  // Closest point on the handle's axis line to the mouse ray, in the part's frame.
   const hitOnAxis = (e: ThreeEvent<PointerEvent>): number => {
     raycaster.setFromCamera(e.pointer, camera);
-    const ray: THREE.Ray = raycaster.ray;
+    const inv = frameQuaternion(part).invert();
+    const origin = raycaster.ray.origin.clone().applyQuaternion(inv);
+    const direction = raycaster.ray.direction.clone().applyQuaternion(inv);
     const p0 = new THREE.Vector3(...position);
-    const w0 = p0.clone().sub(ray.origin);
+    const w0 = p0.clone().sub(origin);
     const a = axisDir.dot(axisDir);
-    const b = axisDir.dot(ray.direction);
-    const c = ray.direction.dot(ray.direction);
+    const b = axisDir.dot(direction);
+    const c = direction.dot(direction);
     const d = axisDir.dot(w0);
-    const e2 = ray.direction.dot(w0);
+    const e2 = direction.dot(w0);
     const den = a * c - b * b;
     const t = Math.abs(den) < 1e-6 ? 0 : (b * e2 - c * d) / den;
     return p0.getComponent(axis) + t;
@@ -302,7 +473,11 @@ function ResizeHandle(props: {
     (e.target as any).setPointerCapture(e.pointerId);
     if (controls) controls.enabled = false;
     const st = useStore.getState();
-    drag.current = { box: partBox(part), others: st.project.parts.filter((p) => p.id !== part.id).map(partBox) };
+    const f = partFrame(part);
+    drag.current = {
+      box: partBox(part),
+      others: st.project.parts.filter((p) => p.id !== part.id && !p.hidden && qSame(partFrame(p), f, 1e-9)).map(partBox),
+    };
     st.beginDrag();
   };
   const onMove = (e: ThreeEvent<PointerEvent>) => {
@@ -339,10 +514,10 @@ function ResizeHandle(props: {
     useStore.getState().endDrag();
   };
 
-  const rot = useMemo(() => {
-    const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), axisDir.clone().multiplyScalar(atMax ? 1 : -1));
-    return q;
-  }, [axisDir, atMax]);
+  const rot = useMemo(
+    () => new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), axisDir.clone().multiplyScalar(atMax ? 1 : -1)),
+    [axisDir, atMax],
+  );
 
   return (
     <group position={position}>
@@ -363,7 +538,12 @@ function ResizeHandle(props: {
         userData={{ handle: true }}
       >
         <coneGeometry args={[0.9, 2.2, 16]} />
-        <meshBasicMaterial color={hover || label ? "#ff7a00" : localAxis === 0 ? "#2f6fdf" : "#2aa76a"} depthTest={false} transparent opacity={0.9} />
+        <meshBasicMaterial
+          color={hover || label ? "#ff7a00" : localAxis === 0 ? "#2f6fdf" : "#2aa76a"}
+          depthTest={false}
+          transparent
+          opacity={0.9}
+        />
       </mesh>
       {label && (
         <Html center style={{ pointerEvents: "none" }} position={[0, 3, 0]}>
@@ -377,7 +557,7 @@ function ResizeHandle(props: {
 function DimensionLabel({ part }: { part: Part }) {
   const dragging = useStore((s) => s.dragging);
   const stock = getStock(part.stockId);
-  const box = partBox(part);
+  const box = partWorldBox(part);
   const c = center(box).map(toInches);
   const top = toInches(box.max[1]);
   if (dragging) return null;
@@ -395,23 +575,27 @@ function Screws() {
   const joints = useStore((s) => s.project.joints);
   const selectedJoint = useStore((s) => s.selectedJoint);
   const selectJoint = useStore((s) => s.selectJoint);
+  const isolated = useStore((s) => s.isolated);
+  const renderMode = useStore((s) => s.renderMode);
   const byId = useMemo(() => new Map(parts.map((p) => [p.id, p])), [parts]);
   const up = new THREE.Vector3(0, 1, 0);
+  if (renderMode) return null;
+  const shown = (p: Part | undefined) => p && !p.hidden && (!isolated || isolated.includes(p.id));
   return (
     <group>
       {joints.map((j) => {
         const a = byId.get(j.a);
         const b = byId.get(j.b);
-        if (!a || !b) return null;
-        const screw = getScrew(j.screwId);
-        const r = (0.06 + 0.013 * screw.gauge) / 2;
+        if (!a || !b || !shown(a) || !shown(b)) return null;
         const selected = selectedJoint === j.id;
         return screwPlacements(j, a, b).map((s, i) => {
           const len = toInches(s.length);
+          const r = toInches(s.diameter) / 2;
           const dir = new THREE.Vector3(...s.dir);
           const head = new THREE.Vector3(...s.head.map(toInches));
           const mid = head.clone().add(dir.clone().multiplyScalar(len / 2));
           const q = new THREE.Quaternion().setFromUnitVectors(up, dir);
+          const color = selected ? "#ff7a00" : s.dowel ? "#d9b98a" : s.pocket ? "#6b5a2a" : "#8a8f98";
           return (
             <group key={`${j.id}-${i}`} position={mid} quaternion={q}>
               <mesh
@@ -420,20 +604,15 @@ function Screws() {
                   selectJoint(j.id);
                 }}
               >
-                <cylinderGeometry args={[r * 0.4, r, len, 10]} />
-                <meshStandardMaterial
-                  color={selected ? "#ff7a00" : s.pocket ? "#6b5a2a" : "#8a8f98"}
-                  metalness={0.7}
-                  roughness={0.35}
-                  depthTest={false}
-                  transparent
-                  opacity={0.95}
-                />
+                <cylinderGeometry args={[s.dowel ? r : r * 0.4, r, len, 10]} />
+                <meshStandardMaterial color={color} metalness={s.dowel ? 0 : 0.7} roughness={s.dowel ? 0.8 : 0.35} depthTest={false} transparent opacity={0.95} />
               </mesh>
-              <mesh position={[0, -len / 2, 0]}>
-                <cylinderGeometry args={[r * 2.2, r * 2.2, 0.06, 16]} />
-                <meshStandardMaterial color={selected ? "#ff7a00" : "#6d727a"} metalness={0.7} roughness={0.35} depthTest={false} transparent />
-              </mesh>
+              {!s.dowel && (
+                <mesh position={[0, -len / 2, 0]}>
+                  <cylinderGeometry args={[r * 2.2, r * 2.2, 0.06, 16]} />
+                  <meshStandardMaterial color={selected ? "#ff7a00" : "#6d727a"} metalness={0.7} roughness={0.35} depthTest={false} transparent />
+                </mesh>
+              )}
             </group>
           );
         });
@@ -442,10 +621,97 @@ function Screws() {
   );
 }
 
-/** With ?debug in the URL, exposes helpers that automated UI tests use. */
-function DebugHook() {
-  const { camera, gl } = useThree();
+/**
+ * Tape measure: click two points on parts. Points snap to the corners of the
+ * part's box when close.
+ */
+function MeasureTool() {
+  const measuring = useStore((s) => s.measuring);
+  const parts = useStore((s) => s.project.parts);
+  const [pts, setPts] = useState<THREE.Vector3[]>([]);
+  const { gl, camera, scene, raycaster, pointer } = useThree();
   useEffect(() => {
+    if (!measuring) {
+      setPts([]);
+      return;
+    }
+    const onClick = (ev: MouseEvent) => {
+      if (ev.button !== 0) return;
+      raycaster.setFromCamera(pointer, camera);
+      const hits = raycaster.intersectObjects(scene.children, true).filter((h) => h.object.userData?.partId && (h.object as THREE.Mesh).isMesh);
+      if (!hits.length) return;
+      const h = hits[0];
+      const part = parts.find((p) => p.id === h.object.userData.partId);
+      let p = h.point.clone();
+      if (part) {
+        // Snap to the nearest box corner within 3/4".
+        const box = partWorldBox(part);
+        let best = 0.75;
+        for (const x of [box.min[0], box.max[0]])
+          for (const y of [box.min[1], box.max[1]])
+            for (const z of [box.min[2], box.max[2]]) {
+              const v = new THREE.Vector3(toInches(x), toInches(y), toInches(z));
+              const d = v.distanceTo(h.point);
+              if (d < best) {
+                best = d;
+                p = v;
+              }
+            }
+      }
+      setPts((old) => (old.length >= 2 ? [p] : [...old, p]));
+    };
+    const el = gl.domElement;
+    let down = { x: 0, y: 0 };
+    const onDown = (e: PointerEvent) => (down = { x: e.clientX, y: e.clientY });
+    const onUp = (e: PointerEvent) => {
+      if (Math.hypot(e.clientX - down.x, e.clientY - down.y) < 4) onClick(e);
+    };
+    el.addEventListener("pointerdown", onDown);
+    el.addEventListener("pointerup", onUp);
+    return () => {
+      el.removeEventListener("pointerdown", onDown);
+      el.removeEventListener("pointerup", onUp);
+    };
+  }, [measuring, gl, camera, scene, raycaster, pointer, parts]);
+  if (!measuring || !pts.length) return null;
+  const [a, b] = pts;
+  const line = b ? new THREE.BufferGeometry().setFromPoints([a, b]) : null;
+  const d = b ? b.clone().sub(a) : null;
+  const t = (n: number) => formatLength(Math.round(Math.abs(n) * 64));
+  return (
+    <group>
+      {[a, b].filter(Boolean).map((p, i) => (
+        <mesh key={i} position={p}>
+          <sphereGeometry args={[0.35, 12, 12]} />
+          <meshBasicMaterial color="#d63a1e" depthTest={false} />
+        </mesh>
+      ))}
+      {line && (
+        <lineSegments geometry={line} renderOrder={10}>
+          <lineBasicMaterial color="#d63a1e" depthTest={false} />
+        </lineSegments>
+      )}
+      {d && (
+        <Html position={a.clone().add(b!).multiplyScalar(0.5)} center style={{ pointerEvents: "none" }}>
+          <div className="measure-label">
+            <b>{t(d.length())}</b>
+            <span>
+              x {t(d.x)} · y {t(d.y)} · z {t(d.z)}
+            </span>
+          </div>
+        </Html>
+      )}
+    </group>
+  );
+}
+
+/** Shares the camera with code outside the canvas, and exposes test helpers with ?debug. */
+function ViewBridge() {
+  const { camera, gl, controls } = useThree() as any;
+  useEffect(() => {
+    viewRef.camera = camera;
+    viewRef.canvas = gl.domElement;
+    viewRef.controls = controls;
     if (!new URLSearchParams(window.location.search).has("debug")) return;
     const w = window as any;
     w.__furnature = {
@@ -456,6 +722,15 @@ function DebugHook() {
         return { x: r.left + ((v.x + 1) / 2) * r.width, y: r.top + ((1 - v.y) / 2) * r.height };
       },
     };
-  }, [camera, gl]);
+  }, [camera, gl, controls]);
   return null;
+}
+
+/** Project a world point (ticks) to client pixels. */
+export function projectToScreen(p: Vec3): { x: number; y: number } | null {
+  const { camera, canvas } = viewRef;
+  if (!camera || !canvas) return null;
+  const v = new THREE.Vector3(toInches(p[0]), toInches(p[1]), toInches(p[2])).project(camera);
+  const r = canvas.getBoundingClientRect();
+  return { x: r.left + ((v.x + 1) / 2) * r.width, y: r.top + ((1 - v.y) / 2) * r.height };
 }

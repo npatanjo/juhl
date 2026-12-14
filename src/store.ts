@@ -50,6 +50,8 @@ interface State {
   selectedFeature: FeatureRef | null;
   /** A face picked by clicking the selected part, offered when adding a cut. */
   pickedFace: { partId: string; face: FaceId } | null;
+  /** A face being pointed at in the panel (tinted in 3D). */
+  hoverFace: { partId: string; face: FaceId } | null;
   view: ViewName;
   viewNonce: number; // bumps to re-apply the same view
   screen: Screen;
@@ -112,7 +114,7 @@ interface State {
   selectJoint: (id: string | null) => void;
   setView: (v: ViewName) => void;
   setScreen: (s: Screen) => void;
-  setViewOption: (patch: Partial<Pick<State, "gizmo" | "angleStep" | "xray" | "showLabels" | "renderMode" | "measuring" | "pickedFace">>) => void;
+  setViewOption: (patch: Partial<Pick<State, "gizmo" | "angleStep" | "xray" | "showLabels" | "renderMode" | "measuring" | "pickedFace" | "hoverFace">>) => void;
 
   newProject: () => void;
   loadProject: (p: Project, path: string | null) => void;
@@ -181,6 +183,7 @@ export const useStore = create<State>((set, get) => ({
   selectedJoint: null,
   selectedFeature: null,
   pickedFace: null,
+  hoverFace: null,
   view: "3d",
   viewNonce: 0,
   screen: "design",
