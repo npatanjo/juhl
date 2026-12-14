@@ -845,3 +845,74 @@ button { border-radius: 8px; padding: 6px 11px; font-weight: 500; }
 .clay-numbers > div { display: flex; flex-direction: column; }
 .template-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 8px 0 2px; }
 .template-actions button { font-size: 12px; padding: 5px 10px; }
+
+/* ------------------------------------------------------------------ */
+/* Dark appearance (follows the computer by default; see ui/theme.ts).   */
+/* The plan's paper pages, drawings and layouts stay light, like paper.   */
+[data-theme="dark"] {
+  --bg: #16181c;
+  --surface: rgba(36, 39, 46, 0.96);
+  --surface-solid: #24272e;
+  --surface-sunk: rgba(255, 255, 255, 0.055);
+  --surface-hover: rgba(255, 255, 255, 0.085);
+  --line: rgba(255, 255, 255, 0.08);
+  --line-strong: rgba(255, 255, 255, 0.15);
+  --text: #e8eaee;
+  --muted: #9aa2ae;
+  --faint: #6f7783;
+  --accent: #ef8a45;
+  --accent-strong: #f5a066;
+  --accent-soft: rgba(239, 138, 69, 0.16);
+  --accent-ring: rgba(239, 138, 69, 0.45);
+  --ok: #4cc38a;
+  --warn: #e0a84a;
+  --bad: #f0705f;
+  --shadow: 0 0 0 1px rgba(255, 255, 255, 0.06), 0 2px 4px rgba(0, 0, 0, 0.25), 0 12px 32px rgba(0, 0, 0, 0.4);
+  --shadow-sm: 0 0 0 1px rgba(255, 255, 255, 0.07), 0 1px 3px rgba(0, 0, 0, 0.3);
+  --chrome: rgba(36, 39, 46, 0.97);
+  --chrome-shadow: 0 0 0 1px rgba(255, 255, 255, 0.07), 0 1px 2px rgba(0, 0, 0, 0.3), 0 8px 24px rgba(0, 0, 0, 0.35);
+}
+[data-theme="dark"] .viewport { background: #1d2026; }
+[data-theme="dark"] .float.viewbar, [data-theme="dark"] .float.smartbar {
+  background: rgba(36, 39, 46, 0.97);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.07), 0 1px 2px rgba(0, 0, 0, 0.3), 0 8px 24px rgba(0, 0, 0, 0.35);
+}
+[data-theme="dark"] .smartbar button.sb, [data-theme="dark"] .smartbar .menu-wrap > button.sb { color: #d5d9e0; }
+[data-theme="dark"] .smartbar button.sb:hover:not(:disabled), [data-theme="dark"] .smartbar .menu-wrap > button.sb:hover:not(:disabled) { background: rgba(255, 255, 255, 0.08); }
+[data-theme="dark"] .smartbar button.sb.primary, [data-theme="dark"] .smartbar .menu-wrap > button.sb.primary { color: #1a1205; }
+[data-theme="dark"] .smartbar .sb-sep, [data-theme="dark"] .topbar .isep, [data-theme="dark"] .isep, [data-theme="dark"] .rail .rsep { background: rgba(255, 255, 255, 0.1); }
+[data-theme="dark"] button.primary { color: #1a1205; box-shadow: none; }
+[data-theme="dark"] .panel-tabs button.active, [data-theme="dark"] .seg button.active,
+[data-theme="dark"] .wood-chip.active, [data-theme="dark"] .feature-card.open, [data-theme="dark"] .shape-tile:hover:not(:disabled),
+[data-theme="dark"] .template-cta, [data-theme="dark"] .template-cta:hover:not(:disabled), [data-theme="dark"] .stock-btn:hover:not(:disabled) { background: #2f333b; }
+[data-theme="dark"] .panel-tabs button:hover:not(:disabled) { background: rgba(255, 255, 255, 0.06); }
+[data-theme="dark"] .panel-tabs button.active .tab-count { background: rgba(255, 255, 255, 0.1); }
+[data-theme="dark"] .feature-card, [data-theme="dark"] .stock-btn { background: rgba(255, 255, 255, 0.04); }
+[data-theme="dark"] .shape-tile { background: rgba(255, 255, 255, 0.045); }
+[data-theme="dark"] .snap-btn .snap-val { color: #c9ced6; }
+[data-theme="dark"] .restore-bar { background: #1c2c40; color: #a9c8ee; }
+[data-theme="dark"] .error-bar, [data-theme="dark"] .length-input.bad { background: #3a1f1c; }
+[data-theme="dark"] .issues { background: #3a2f17; color: #f0cf8a; }
+[data-theme="dark"] .badge.warn, [data-theme="dark"] .badge.assumed, [data-theme="dark"] .status-workaround, [data-theme="dark"] .status-rough { background: #3a2f17; }
+[data-theme="dark"] .status-ok { background: #173326; }
+[data-theme="dark"] .status-missing { background: #3a1f1c; }
+[data-theme="dark"] .badge.route { background: #3a2a1a; color: #f2b27a; }
+[data-theme="dark"] .length-input.has-expr, [data-theme="dark"] .fx { color: #8fb4ff; }
+[data-theme="dark"] .sketch-svg { background: #1b1e23; }
+[data-theme="dark"] .sketch-svg .grid { stroke: rgba(255, 255, 255, 0.05); }
+[data-theme="dark"] .sketch-svg .grid.major { stroke: rgba(255, 255, 255, 0.1); }
+[data-theme="dark"] .sketch-svg .face { fill: #2a2e36; stroke: #6f7783; }
+[data-theme="dark"] .sketch-svg .pt, [data-theme="dark"] .ce-dot { fill: #24272e; }
+[data-theme="dark"] .sketch-svg .pt.sel { stroke: #fff; }
+[data-theme="dark"] .wizard-preview { background: radial-gradient(ellipse at 50% 40%, #2f333b 0%, #1d2026 75%); }
+[data-theme="dark"] .tooltip { background: #3a3f49; }
+[data-theme="dark"] .mat-swatch.active { box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.12), 0 0 0 2px #24272e, 0 0 0 3.5px var(--accent); }
+[data-theme="dark"] .crash { background: #24272e; }
+[data-theme="dark"] select, [data-theme="dark"] input, [data-theme="dark"] textarea { color-scheme: dark; }
+/* Paper: the plan and tool pages read like printed sheets in either appearance. */
+[data-theme="dark"] .plan-doc, [data-theme="dark"] .tool-section { color: #1c2026; --text: #1c2026; --muted: #6b7280; --faint: #9aa1ab; --line: rgba(17, 24, 39, 0.08); --line-strong: rgba(17, 24, 39, 0.14); --surface-sunk: rgba(17, 24, 39, 0.045); --surface-hover: rgba(17, 24, 39, 0.065); --accent: #e0772e; --accent-strong: #c8641d; --ok: #24875a; --warn: #b7791f; --bad: #c43d32; }
+[data-theme="dark"] .plan-doc .status-ok { background: #e5f4ea; }
+[data-theme="dark"] .plan-doc .status-workaround, [data-theme="dark"] .plan-doc .status-rough, [data-theme="dark"] .plan-doc .badge.warn { background: #fff3d6; }
+[data-theme="dark"] .plan-doc .status-missing { background: #fdecea; }
+[data-theme="dark"] .plan-doc .issues { background: #fff6e0; color: #7a5410; }
+@media print { [data-theme="dark"] { --text: #1c2026; } }

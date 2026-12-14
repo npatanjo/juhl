@@ -249,6 +249,46 @@ const P: Record<string, ReactNode> = {
     </>
   ),
   dot: <circle cx="10" cy="10" r="2.5" fill="currentColor" />,
+  moon: <path d="M15.5 12.2A6.2 6.2 0 0 1 7.8 4.5a6.2 6.2 0 1 0 7.7 7.7z" />,
+  sun: (
+    <>
+      <circle cx="10" cy="10" r="3.2" />
+      <path d="M10 2.5v1.6M10 15.9v1.6M2.5 10h1.6M15.9 10h1.6M4.7 4.7l1.1 1.1M14.2 14.2l1.1 1.1M4.7 15.3l1.1-1.1M14.2 5.8l1.1-1.1" />
+    </>
+  ),
+  appearance: (
+    <>
+      <circle cx="10" cy="10" r="6.5" />
+      <path d="M10 3.5v13a6.5 6.5 0 0 0 0-13z" fill="currentColor" />
+    </>
+  ),
+  box: (
+    <>
+      <path d="M10 3 16.5 6.5v7L10 17l-6.5-3.5v-7z" />
+      <path d="M3.5 6.5 10 10l6.5-3.5M10 10v7" />
+    </>
+  ),
+  cylinder: (
+    <>
+      <ellipse cx="10" cy="5.5" rx="5.5" ry="2.2" />
+      <path d="M4.5 5.5v9c0 1.2 2.5 2.2 5.5 2.2s5.5-1 5.5-2.2v-9" />
+    </>
+  ),
+  roundEdge: <path d="M4 16.5V10a6 6 0 0 1 6-6h6.5M4 16.5h12.5V4" strokeDasharray="0" />,
+  smooth: <path d="M2.5 13.5c2.5-6 4.5-6 7.5 0s5 6 7.5 0" />,
+  fit: (
+    <>
+      <path d="M3 4.5h7v11H3z" />
+      <path d="M10 8h7.5M10 12h7.5" />
+      <path d="m13 6 2 2-2 2" />
+    </>
+  ),
+  warn: (
+    <>
+      <path d="M10 3.2 17.5 16.3H2.5z" />
+      <path d="M10 8v3.6M10 13.8v.2" />
+    </>
+  ),
 };
 
 export type IconName = keyof typeof P;

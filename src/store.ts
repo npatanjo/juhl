@@ -45,6 +45,7 @@ import { mateTransform, roundedContactMove, type FacePick } from "./core/snappin
 export type { FacePick };
 import { loadTools, saveTools, type Tool } from "./core/tools";
 import { inches } from "./core/units";
+import { loadThemePref, resolveTheme, saveThemePref, type Theme, type ThemePref } from "./ui/theme";
 
 export type ViewName = "3d" | "top" | "front" | "side";
 export type Screen = "design" | "plan" | "tools";
@@ -195,6 +196,10 @@ interface State {
    * "to" (holding that pick) waits for a face on another part.
    */
   attach: { step: "from" } | { step: "to"; partId: string; from: FacePick } | null;
+  /** Light, dark, or follow the computer (see ui/theme.ts). */
+  themePref: ThemePref;
+  /** The theme in use now. */
+  theme: Theme;
 
   // design edits
   commit: (fn: (p: Project) => Project) => void;
@@ -283,6 +288,7 @@ interface State {
   renameProject: (name: string) => void;
 
   setTools: (tools: Tool[]) => void;
+  setThemePref: (p: ThemePref) => void;
 }
 
 /** Place a new part so it sits on the floor to the right of everything else. */
@@ -370,6 +376,8 @@ export const useStore = create<State>((set, get) => ({
   library: loadLibrary(),
   addWood: "pine",
   attach: null,
+  themePref: loadThemePref(),
+  theme: resolveTheme(loadThemePref()),
 
   commit: (fn) => {
     const { project, past } = get();
@@ -712,6 +720,10 @@ export const useStore = create<State>((set, get) => ({
   setView: (view) => set({ view, viewNonce: get().viewNonce + 1 }),
   setScreen: (screen) => set({ screen }),
   setViewOption: (patch) => set(patch),
+  setThemePref: (themePref) => {
+    saveThemePref(themePref);
+    set({ themePref, theme: resolveTheme(themePref) });
+  },
 
   makeAssembly: (name) => {
     const { selection, project } = get();

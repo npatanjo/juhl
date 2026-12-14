@@ -22,6 +22,7 @@ import { Marquee } from "./Marquee";
 import { ShortcutHelp } from "./ShortcutHelp";
 import { ToolsView } from "./ToolsView";
 import { Tooltips } from "./Tooltip";
+import { media, resolveTheme, type ThemePref } from "./theme";
 
 // The plan (cut list, drawings, steps) loads separately, so the modeler starts faster.
 const loadPlan = () => import("./PlanView");
@@ -33,7 +34,40 @@ export function confirmDiscard(): boolean {
   return !useStore.getState().dirty || window.confirm("You have unsaved changes. Discard them?");
 }
 
+/** Keeps the resolved theme in the store and on <html data-theme>, following the system while the preference is "system". */
+const THEME_NEXT: Record<ThemePref, ThemePref> = { system: "light", light: "dark", dark: "system" };
+const THEME_LABEL: Record<ThemePref, string> = { system: "Appearance: match my computer", light: "Appearance: light", dark: "Appearance: dark" };
+
+/** Cycles the appearance: match the computer, light, dark. */
+function ThemeButton() {
+  const pref = useStore((s) => s.themePref);
+  const set = useStore((s) => s.setThemePref);
+  return (
+    <button className="icon-btn" onClick={() => set(THEME_NEXT[pref])} title={`${THEME_LABEL[pref]}. Click to change.`} aria-label={THEME_LABEL[pref]}>
+      <Icon name={pref === "system" ? "appearance" : pref === "light" ? "sun" : "moon"} />
+    </button>
+  );
+}
+
+function useThemeSync() {
+  const pref = useStore((s) => s.themePref);
+  useEffect(() => {
+    const apply = () => {
+      const t = resolveTheme(pref);
+      document.documentElement.dataset.theme = t;
+      document.documentElement.style.colorScheme = t;
+      if (useStore.getState().theme !== t) useStore.setState({ theme: t });
+    };
+    apply();
+    const m = media();
+    if (pref !== "system" || !m) return;
+    m.addEventListener("change", apply);
+    return () => m.removeEventListener("change", apply);
+  }, [pref]);
+}
+
 export function App() {
+  useThemeSync();
   const screen = useStore((s) => s.screen);
   const setScreen = useStore((s) => s.setScreen);
   // Only what the header needs: subscribing to the whole design would redraw
@@ -275,9 +309,10 @@ export function App() {
           <button className="icon-btn" onClick={() => useStore.getState().redo()} disabled={!canRedo} title="Redo (Shift+Ctrl/⌘+Z)">
             <Icon name="redo" />
           </button>
+          <div className="isep" />
+          <ThemeButton />
           {screen === "design" && (
             <>
-              <div className="isep" />
               <button
                 className={`icon-btn${renderMode ? " active" : ""}`}
                 onClick={() => setOpt({ renderMode: !renderMode, measuring: false })}

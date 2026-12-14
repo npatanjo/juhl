@@ -41,8 +41,9 @@ The 3D view fills the window, and everything else floats over it.
   there are unsaved changes.
 - **Top center:** the three screens. **Design** is the 3D workspace, **Plan**
   is the build plan, and **My tools** is the list of tools you own.
-- **Top right:** undo and redo. On the Design screen there is also **Render**
-  (the sun) and the shortcut list (**?**).
+- **Top right:** undo and redo, and the **appearance** button (light, dark,
+  or match your computer). On the Design screen there is also **Render** and
+  the shortcut list (**?**).
 - **Left panel:** four tabs.
   - **Add:** woods, shapes and templates.
   - **Parts:** every part, assembly and joint.
@@ -59,6 +60,21 @@ The 3D view fills the window, and everything else floats over it.
   selected: cuts for one part, joints for two, align and group for several.
 
 Point at any button to see its name and its key.
+
+### Light and dark
+
+Furnature follows your computer's light or dark setting. To pick one yourself,
+click the appearance button at the top right: each click goes from **match my
+computer** (a half-filled circle) to **light** (a sun) to **dark** (a moon).
+Your choice is kept. The plan's pages stay white like paper in either one, so
+they look the way they'll print.
+
+### Plain colors while you model
+
+While you design, parts show flat, plain colors: each wood's own color, with end
+grain a shade darker so you can tell which way a board runs. This keeps the view
+clean and quick. Turn on **Render** (top right) to see real wood grain, metal and
+fabric, with studio lighting and soft shadows.
 
 ## Start a design
 

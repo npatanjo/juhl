@@ -27,6 +27,7 @@ import { TEMPLATES, templateDefaults } from "../core/templates";
 import { EXAMPLES } from "../examples";
 import { CornerHandles, MoveHandles, ResizeHandles, RotateHandles, SnapWarmup } from "./Handles";
 import { PartMesh, useShapesReady } from "./PartMesh";
+import { VIEW_COLORS } from "../ui/theme";
 
 /** Camera and canvas, shared with the box-select overlay outside the canvas. */
 export const viewRef: { camera: THREE.Camera | null; canvas: HTMLCanvasElement | null; controls: { enabled: boolean } | null } = {
@@ -39,6 +40,7 @@ export function Scene() {
   const select = useStore((s) => s.select);
   const view = useStore((s) => s.view);
   const renderMode = useStore((s) => s.renderMode);
+  const theme = useStore((s) => s.theme);
   return (
     <Canvas
       // Draw only when something changes (moving the view, editing), not 60 times a second while idle.
@@ -59,7 +61,7 @@ export function Scene() {
         gl.domElement.addEventListener("webglcontextrestored", () => logLine("info", "3D view: graphics context restored"));
       }}
     >
-      <color attach="background" args={[renderMode ? "#f3efe9" : "#eef0f3"]} />
+      <color attach="background" args={[renderMode ? (theme === "dark" ? "#24221f" : "#f3efe9") : VIEW_COLORS[theme].background]} />
       <PerspectiveCamera makeDefault={view === "3d"} position={[60, 50, 80]} fov={40} near={0.5} far={5000} />
       <OrthographicCamera makeDefault={view !== "3d"} position={[0, 200, 0]} zoom={6} near={-5000} far={5000} />
       {renderMode ? <RenderLighting /> : <WorkLighting />}
@@ -144,22 +146,23 @@ function RenderLighting() {
 }
 
 function Floor() {
+  const c = VIEW_COLORS[useStore((s) => s.theme)];
   // The grid and the shadow catcher are both see-through planes; give them a fixed drawing order
   // (shadow first, grid on top) so they don't trade places and flicker as the camera moves.
   return (
     <group>
       <mesh rotation-x={-Math.PI / 2} position={[0, -0.03, 0]} receiveShadow renderOrder={-2}>
         <planeGeometry args={[2000, 2000]} />
-        <shadowMaterial opacity={0.16} depthWrite={false} />
+        <shadowMaterial opacity={c.shadow} depthWrite={false} />
       </mesh>
       <Grid
         args={[600, 600]}
         cellSize={1}
         cellThickness={0.6}
-        cellColor="#e1e4e8"
+        cellColor={c.cell}
         sectionSize={12}
         sectionThickness={1}
-        sectionColor="#bcc3cc"
+        sectionColor={c.section}
         fadeDistance={360}
         fadeStrength={2}
         infiniteGrid

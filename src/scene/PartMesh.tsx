@@ -3,6 +3,7 @@ import type { ThreeEvent } from "@react-three/fiber";
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { useThree } from "@react-three/fiber";
 import * as THREE from "three";
+import { VIEW_COLORS } from "../ui/theme";
 import { getStock } from "../core/catalog";
 import { faceFrame, type Dims, type FaceId, type Feature } from "../core/features";
 import { findFinish } from "../core/finishes";
@@ -217,6 +218,7 @@ export const PartMesh = memo(function PartMesh({ part, features, selected, xray,
   }, [hKey, ready, L, T, W, form]);
 
   const sectioned = useStore((s) => !!s.section);
+  const edgeColor = VIEW_COLORS[useStore((s) => s.theme)];
   const gl = useThree((s) => s.gl);
   const redraw = useThree((s) => s.invalidate);
   // A new mesh (the finer one arriving, say) casts a new shadow.
@@ -230,7 +232,7 @@ export const PartMesh = memo(function PartMesh({ part, features, selected, xray,
       const mat = madeMaterial(material, glaze, gl, { selected, render, xray, sectioned, seed });
       return [mat, mat, mat, mat, mat, mat];
     }
-    const mk = (map: THREE.Texture) => {
+    const mk = (map: THREE.Texture | null) => {
       const mat = new THREE.MeshStandardMaterial({
         map,
         // With a section cut open, show the inside faces instead of a hollow shell.
@@ -252,11 +254,27 @@ export const PartMesh = memo(function PartMesh({ part, features, selected, xray,
       }
       return mat;
     };
+    if (!render) {
+      // While modeling: plain, flat tones (no grain), like a modeling app. End grain reads a
+      // shade darker so the board's direction is still clear. Textures come back in render.
+      const flatMat = (shade: number) => {
+        const mat = mk(null);
+        mat.color = new THREE.Color(finish?.paint ?? species.color).multiplyScalar(shade);
+        if (finish?.tint && !finish.paint) mat.color.multiply(new THREE.Color(finish.tint));
+        if (!finish?.paint) mat.color.multiply(boardTone(seed));
+        mat.roughness = 0.9;
+        return mat;
+      };
+      const faceMat = flatMat(1);
+      const end = flatMat(plyEdges ? 0.9 : 0.82);
+      const edge = plyEdges ? end : faceMat;
+      return [end, end, faceMat, faceMat, edge, edge];
+    }
     const faceMat = mk(woodTexture(species.id, "face"));
     const end = mk(woodTexture(species.id, plyEdges ? "ply" : "end"));
     const edge = plyEdges ? mk(woodTexture(species.id, "ply")) : faceMat;
     return [end, end, faceMat, faceMat, edge, edge];
-  }, [species.id, plyEdges, selected, xray, render, finish, sectioned, seed, material, glaze, gl]);
+  }, [species.id, species.color, plyEdges, selected, xray, render, finish, sectioned, seed, material, glaze, gl]);
   useEffect(() => () => materials.forEach((m) => m.dispose()), [materials]);
 
   // A soft glow under the pointer, so you can see what a click will pick.
@@ -295,7 +313,7 @@ export const PartMesh = memo(function PartMesh({ part, features, selected, xray,
           userData={{ partId: part.id }}
         >
           {!render && !draft && (
-            <Edges geometry={edgeGeo} threshold={form ? 30 : 20} color={selected ? "#e0772e" : xray ? "#6d5236" : "#2a1d12"} lineWidth={selected ? 2 : 1} transparent opacity={selected ? 1 : 0.42} />
+            <Edges geometry={edgeGeo} threshold={form ? 30 : 20} color={selected ? "#e0772e" : xray ? "#6d5236" : edgeColor.edge} lineWidth={selected ? 2 : 1} transparent opacity={selected ? 1 : edgeColor.edgeOpacity} />
           )}
           {removed && (
             <mesh geometry={removed} renderOrder={5}>
@@ -318,7 +336,8 @@ function madeMaterial(
 ): THREE.MeshStandardMaterial {
   const glaze = m.kind === "clay" ? findGlaze(glazeId) : undefined;
   const glazed = !!glaze?.color;
-  const tex = m.texture && !glazed ? materialTexture(m.texture) : null;
+  // Grain and weave only in render mode; plain color while modeling.
+  const tex = m.texture && !glazed && o.render ? materialTexture(m.texture) : null;
   const shade = m.kind === "shade";
   const mat = new THREE.MeshStandardMaterial({
     color: new THREE.Color(glazed ? glaze!.color : m.color),
