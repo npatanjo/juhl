@@ -12,6 +12,7 @@ import {
 import { Scene, viewRef } from "../scene/Scene";
 import { useStore, type ViewName } from "../store";
 import { Dialogs } from "./Dialogs";
+import { BuildCheckButton, BuildCheckPanel } from "./BuildCheck";
 import { ContextMenu } from "./ContextMenu";
 import { BrandMark, FileMenu } from "./FileMenu";
 import { Icon } from "./icons";
@@ -313,6 +314,7 @@ export function App() {
             <Icon name="redo" />
           </button>
           <div className="isep" />
+          <BuildCheckButton />
           <ThemeButton />
           {screen === "design" && (
             <>
@@ -420,6 +422,7 @@ export function App() {
           )}
           <Dialogs />
           <ContextMenu />
+          <BuildCheckPanel />
         </div>
         {screen === "plan" && (
           <Suspense fallback={null}>

@@ -30,6 +30,7 @@ import { PartMesh, useShapesReady } from "./PartMesh";
 import { DirectDrag, grabHandler } from "./DirectDrag";
 import { EdgeRoundHandles } from "./EdgeHandles";
 import { hasShapeDots, ShapeDots } from "./ShapeDots";
+import { BuildMarkers } from "./BuildMarkers";
 import { VIEW_COLORS } from "../ui/theme";
 
 /** Camera and canvas, shared with the box-select overlay outside the canvas. */
@@ -486,6 +487,7 @@ function Parts() {
       {showHandles && primary && !attach && !edgeRound && selection.length === 1 && gizmo === "move" && <ResizeHandles part={primary} />}
       {showHandles && primary && !attach && !edgeRound && selection.length === 1 && gizmo === "move" && !primary.form && <CornerHandles part={primary} />}
       {showHandles && primary && !attach && selection.length === 1 && gizmo === "move" && hasShapeDots(primary) && <ShapeDots part={primary} />}
+      {!renderMode && <BuildMarkers />}
       {showHandles && primary && !attach && <DimensionLabel part={primary} />}
       {attach?.step === "to" && <AttachMarker point={attach.from.point} normal={attach.from.normal} />}
     </>

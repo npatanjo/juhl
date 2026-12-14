@@ -516,6 +516,27 @@ the formula. Change *Height* in the Sizes tab and every part that uses it
 resizes. Typing a plain number unlinks the field. Arithmetic works anywhere,
 for example `24 - 3/4`.
 
+## Can I build this?
+
+Click the **warning triangle** at the top right to check the design against
+your tools. A list opens, worst first:
+
+- **Not buildable:** parts run through each other with no joint, or a part
+  has no size.
+- **Needs a tool:** a cut or part your tools can't make (or a part the plan
+  sends out to be made).
+- **Hard:** doable, but only roughly with your tools, a part that isn't
+  resting on anything, or a joint whose parts don't meet.
+
+Each line says how to fix it. Click a line to select its parts. Parts with a
+problem get a small **!** marker in the view; it goes away once you change
+that part, or when you close the list. A number on the button shows how many
+things the last check found.
+
+The check only runs when you ask. Tick **Live check** in the list to have it
+rerun by itself a moment after each change (a small dot on the button shows
+it's on). It never stops you from drawing anything.
+
 ## The plan
 
 Click **Plan** at the top. The plan is rebuilt from your design every time, so

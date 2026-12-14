@@ -47,6 +47,7 @@ import { mateTransform, roundedContactMove, type FacePick } from "./core/snappin
 export type { FacePick };
 import { loadTools, saveTools, type Tool } from "./core/tools";
 import { inches } from "./core/units";
+import { checkBuildability, type BuildIssue } from "./core/buildability";
 import { loadThemePref, resolveTheme, saveThemePref, type Theme, type ThemePref } from "./ui/theme";
 
 export type ViewName = "3d" | "top" | "front" | "side";
@@ -211,6 +212,18 @@ interface State {
   themePref: ThemePref;
   /** The theme in use now. */
   theme: Theme;
+  /**
+   * The last buildability check: its findings, and the parts as they were when
+   * it ran (a part's marker goes away once that part changes). Null when
+   * dismissed or never run.
+   */
+  buildCheck: { issues: BuildIssue[]; parts: Map<string, Part> } | null;
+  /** The check's results panel is open. */
+  buildOpen: boolean;
+  /** Rerun the check as you edit (off unless you turn it on). */
+  buildLive: boolean;
+  runBuildCheck: () => void;
+  setBuildLive: (on: boolean) => void;
 
   // design edits
   commit: (fn: (p: Project) => Project) => void;
@@ -269,7 +282,7 @@ interface State {
   setScreen: (s: Screen) => void;
   setViewOption: (
     patch: Partial<
-      Pick<State, "gizmo" | "angleStep" | "xray" | "showLabels" | "renderMode" | "measuring" | "pickedFace" | "hoverFace" | "leftTab" | "leftOpen" | "section" | "dialog" | "openGroup" | "addWood" | "attach" | "grabPoint" | "contextMenu" | "edgeRound">
+      Pick<State, "gizmo" | "angleStep" | "xray" | "showLabels" | "renderMode" | "measuring" | "pickedFace" | "hoverFace" | "leftTab" | "leftOpen" | "section" | "dialog" | "openGroup" | "addWood" | "attach" | "grabPoint" | "contextMenu" | "edgeRound" | "buildOpen" | "buildCheck">
     >,
   ) => void;
 
@@ -396,6 +409,24 @@ export const useStore = create<State>((set, get) => ({
   edgeRound: false,
   themePref: loadThemePref(),
   theme: resolveTheme(loadThemePref()),
+  buildCheck: null,
+  buildOpen: false,
+  buildLive: typeof localStorage !== "undefined" && localStorage.getItem("furnature.buildLive") === "1",
+  runBuildCheck: () => {
+    const { project, tools } = get();
+    let issues: BuildIssue[] = [];
+    try {
+      issues = checkBuildability(project, tools);
+    } catch (e) {
+      console.error("Buildability check failed", e);
+    }
+    set({ buildCheck: { issues, parts: new Map(project.parts.map((p) => [p.id, p])) } });
+  },
+  setBuildLive: (on) => {
+    localStorage.setItem("furnature.buildLive", on ? "1" : "0");
+    set({ buildLive: on });
+    if (on) get().runBuildCheck();
+  },
 
   commit: (fn) => {
     const { project, past } = get();
