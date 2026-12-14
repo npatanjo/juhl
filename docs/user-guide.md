@@ -121,7 +121,9 @@ The tool rail has more ways to look:
   to back. A bar at the top lets you slide the cut through the model, flip
   which side shows, or close it.
 - **See-through (X)** makes parts glassy so you can see joints inside.
-- **Part letters (L)** label each part with its cut list letter.
+- **Part letters (L)** label each part with its letter in the plan: the cut
+  list letter for boards and sheets, and the made-parts letter for turned,
+  thrown, bent, soft and bought parts.
 - **Tape measure (M)** measures between any two points: click one, then the
   other. Press Esc to stop.
 - **Hide (H)** hides the selection, and **Alt+H** shows everything again.
@@ -282,7 +284,13 @@ Select one and the inspector shows:
   Changing a size stretches the shape to fit.
 - **The shape editor:** a side view of the part with dots on it.
   - Drag a dot to reshape. While you drag, the 3D view shows a quick,
-    rougher version; it sharpens up when you let go.
+    rougher version; it sharpens up when you let go. The side view holds
+    still while you drag and fits itself to the new shape when you let go.
+  - On a turning, a dot can't be dragged past the dots above and below it.
+    Raise the lowest dot and the bottom of the piece comes up where you put
+    it; the rest stays where it was.
+  - Reshaping sets the part's size (drag the top of a turning up and it gets
+    taller). Typing a new size stretches the whole shape to fit.
   - Click the outline to add a dot. Double-click a dot, or tick **Sharp
     corner**, to make a crisp corner instead of a smooth curve.
   - Pick a dot to type its exact place (for a turning: **From bottom** and
@@ -297,6 +305,8 @@ What else each kind has:
   how big to throw it wet.
 - **Spun metal:** thin cups and flares, like a lamp's base cover.
 - **Lamp shade:** drums, cones and bells. In **Render** they glow as if lit.
+  The plan's flat pattern only fits a straight drum or cone, so a curved
+  (bell) shade gets a warning: its cover has to be made on a form.
 - **Bent tube:** a steel or aluminum frame. The **Tube** section lists each
   corner of its path; type a corner's place, add or remove corners, and set
   the **Tube wall** and **Bend radius**.
@@ -402,8 +412,12 @@ it's always current. It has these sections:
   notes. Turn them off with the **Shop drawings** checkbox.
 - **Turned, thrown, bent and soft parts:** one card per kind of part, with
   how it's made with your tools, or a way to buy it or send it out when you
-  don't have the tool.
-  - **Turned wood:** the blank to glue up or buy, a side view, and a chart of
+  don't have the tool. A card is marked **Buy or send out** when you don't
+  have the tool, when the piece is too big for yours (a leg longer than your
+  lathe's bed), or when a tool it needs isn't checked; the step says which.
+  - **Turned wood:** the blank to glue up or buy (a blank longer than any
+    board sold gets a warning instead of a line on the lumber list), a side
+    view, and a chart of
     diameters every 1/2" from the bottom. Set calipers to each diameter, cut
     down to it at its mark, then shape between the marks. Next to **Profile
     gauge**, save a full-size gauge to check your shape, on paper or 3D
@@ -419,7 +433,9 @@ it's always current. It has these sections:
     (**Full-size pattern (SVG)**), and the harp size that sets the shade at
     the right height.
   - **Bent tube:** the tube to buy and a bend schedule: each bend's mark from
-    the start, its angle, and how far to roll the tube first.
+    the start, its angle, and how far to roll the tube first. Marks count
+    the 2" grip at the start; on a closed loop they start after the first
+    corner's bend.
   - **Bent shell:** how many layers of veneer to glue up and their size, and
     the form's curve to print.
   - **Cushion:** the foam to buy and cut, and each cover piece with its

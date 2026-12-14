@@ -154,7 +154,7 @@ export const PartMesh = memo(function PartMesh({ part, features, selected, xray,
   const form = part.form;
   const material = findMaterial(part.materialId);
   // Bent wood is a lamination: its edges show the layers like plywood.
-  const plyEdges = stock.speciesGroup === "plywood" || (form?.kind === "bent" && !material);
+  const plyEdges = (!form && stock.speciesGroup === "plywood") || (form?.kind === "bent" && !material);
   const seed = useMemo(() => hashString(part.id), [part.id]);
   const ready = useShapesReady();
   const key = meshKey(dims, features, form);

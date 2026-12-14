@@ -10,7 +10,7 @@ import { findFinish, type Finish } from "./finishes";
 import { findScrew, type Screw } from "./hardware";
 import { cutSpec, jointIssues, jointPresent } from "./joints";
 import { packBoards, layoutSheets, type BoardCut, type SheetLayout } from "./layout";
-import { localSize, partIssues, type Joint, type Part, type Project } from "./model";
+import { isMade, localSize, partIssues, type BoardPart, type Joint, type Part, type Project } from "./model";
 import { buildMadeList, madeShopping, type MadeGroup, type MaterialBuy } from "./made";
 import { getSpecies, type Species } from "./species";
 import { featureOps, jointOps, needsStraightedge, planSawCut, toolSuggestions, type OpPlan } from "./steps";
@@ -141,7 +141,7 @@ export function labelFor(i: number): string {
   return s;
 }
 
-export function buildCutList(parts: Part[], tools: Tool[], joints: Joint[] = []): CutGroup[] {
+export function buildCutList(parts: BoardPart[], tools: Tool[], joints: Joint[] = []): CutGroup[] {
   const byId = new Map(parts.map((p) => [p.id, p]));
   const groups = new Map<string, CutGroup>();
   for (const p of parts) {
@@ -189,6 +189,17 @@ export function buildCutList(parts: Part[], tools: Tool[], joints: Joint[] = [])
 
 // ---------------------------------------------------------------------------
 
+const isBoard = (p: Part): p is BoardPart => !isMade(p);
+
+/** The letter each part has in the plan: cut list first, then made parts (as the plan lists them). */
+export function partLabels(parts: Part[], tools: Tool[], joints: Joint[]): Map<string, string> {
+  const m = new Map<string, string>();
+  const cutList = buildCutList(parts.filter(isBoard), tools, joints);
+  for (const g of cutList) for (const p of g.parts) m.set(p.id, g.label);
+  for (const g of buildMadeList(parts, tools, labelFor, cutList.length)) for (const p of g.parts) m.set(p.id, g.label);
+  return m;
+}
+
 export function buildPlan(project: Project, tools: Tool[]): Plan {
   const { parts, joints, settings } = project;
   const warnings: string[] = [];
@@ -201,7 +212,7 @@ export function buildPlan(project: Project, tools: Tool[]): Plan {
     for (const i of jointIssues(j, byId)) warnings.push(`Joint ${a} → ${b}: ${i}`);
   }
 
-  const cutParts = parts.filter((p) => !p.form);
+  const cutParts = parts.filter(isBoard);
   const cutList = buildCutList(cutParts, tools, joints);
   const made = buildMadeList(parts, tools, labelFor, cutList.length);
   const labels = new Map<string, string>();
@@ -236,10 +247,16 @@ export function buildPlan(project: Project, tools: Tool[]): Plan {
   for (const g of made) {
     const b = g.blank;
     if (!b) continue;
+    const longest = Math.max(...b.stock.lengths);
+    for (const piece of b.pieces)
+      if (piece.length > longest)
+        warnings.push(
+          `${g.parts[0].name}: the turning blank (${formatLength(piece.length)}) is longer than any ${b.stock.name} sold. Glue it up end to end, buy a turning blank this long, or have it turned.`,
+        );
     for (const p of g.parts) {
       for (const piece of b.pieces)
         for (let i = 0; i < piece.count; i++) {
-          if (piece.length > Math.max(...b.stock.lengths)) continue;
+          if (piece.length > longest) continue;
           const key = `${b.stock.id}|${b.species.id}`;
           const bg = boardGroups.get(key) ?? { stock: b.stock, species: b.species, cuts: [] };
           bg.cuts.push({ length: piece.length, width: piece.width, name: `${p.name} blank`, label: g.label });

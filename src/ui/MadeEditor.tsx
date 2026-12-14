@@ -5,19 +5,17 @@ import {
   defaultBent,
   defaultTube,
   formDims,
+  materialChoices,
   smoothCurve,
   TUBE_PRESETS,
-  type BentForm,
-  type CushionForm,
   type CushionStyle,
   type Form,
-  type HardwareForm,
-  type TubeForm,
-  type TurnedForm,
+  type FormKind,
+  type FormOf,
 } from "../core/forms";
-import { actualForm, changeMaterial, materialChoices, tidyForm, withForm } from "../core/madeEdit";
+import { addTubeCorner, changeMaterial, fitMadePart, keepProfileOrder } from "../core/madeEdit";
 import { FOAMS, GLAZES, materialsOf, findMaterial, type MaterialKind } from "../core/materials";
-import { madeOf, partIssues, type MadeOf, type Part, type Project } from "../core/model";
+import { madeOf, partIssues, type MadeOf, type MadePart, type Part, type Project } from "../core/model";
 import { getSpecies } from "../core/species";
 import type { Vec3 } from "../core/geometry";
 import { formatLength, inches, type Ticks } from "../core/units";
@@ -31,17 +29,38 @@ const KIND_LABEL: Record<MadeOf, string> = { wood: "Wood", clay: "Clay", metal: 
 /** Replace one part in the project. */
 const replacing = (id: string, fn: (p: Part) => Part) => (pr: Project): Project => ({ ...pr, parts: pr.parts.map((x) => (x.id === id ? fn(x) : x)) });
 
+interface FieldProps<K extends FormKind> {
+  part: MadePart;
+  form: FormOf<K>;
+  kind: MadeOf;
+  setForm: (f: Form) => void;
+}
+
+/** The shape's own settings, one panel per kind of made part (the compiler wants one for every kind). */
+const FIELDS: { [K in FormKind]: (p: FieldProps<K>) => React.ReactNode } = {
+  turned: (p) => <TurnedFields {...p} />,
+  tube: (p) => <TubeFields {...p} />,
+  bent: (p) => <BentFields {...p} />,
+  cushion: (p) => <CushionFields {...p} />,
+  hardware: (p) => <HardwareFields {...p} />,
+};
+
+function ShapeFields<K extends FormKind>(p: FieldProps<K>) {
+  return <>{(FIELDS[p.form.kind as K] as (p: FieldProps<K>) => React.ReactNode)(p)}</>;
+}
+
 /** The properties panel for a made part. */
-export function MadePartEditor({ part }: { part: Part }) {
+export function MadePartEditor({ part }: { part: MadePart }) {
   const updatePart = useStore((s) => s.updatePart);
   const commit = useStore((s) => s.commit);
   const allJoints = useStore((s) => s.project.joints);
   const joints = allJoints.filter((j) => j.a === part.id || j.b === part.id);
-  const form = part.form!;
+  const form = part.form;
   const kind = madeOf(part);
   const issues = partIssues(part);
   const d = formDims(form, part.length, part.width);
-  const setForm = (f: Form) => commit(replacing(part.id, (p) => withForm(p, tidyForm(f))));
+  // The store fits the new shape to the part (its size follows the shape).
+  const setForm = (f: Form) => commit(replacing(part.id, (p) => ({ ...p, form: f })));
   const mat = findMaterial(part.materialId);
 
   return (
@@ -87,11 +106,7 @@ export function MadePartEditor({ part }: { part: Part }) {
 
       <SizeFields part={part} />
 
-      {form.kind === "turned" && <TurnedFields part={part} form={actualForm(part) as TurnedForm} kind={kind} setForm={setForm} />}
-      {form.kind === "tube" && <TubeFields part={part} form={actualForm(part) as TubeForm} setForm={setForm} />}
-      {form.kind === "bent" && <BentFields part={part} form={actualForm(part) as BentForm} kind={kind} setForm={setForm} />}
-      {form.kind === "cushion" && <CushionFields form={form} set={(f) => updatePart(part.id, { form: f })} />}
-      {form.kind === "hardware" && <HardwareFields form={form} set={(f) => updatePart(part.id, { form: f })} />}
+      <ShapeFields part={part} form={form} kind={kind} setForm={setForm} />
 
       <PositionFields part={part} />
       <AngleFields part={part} />
@@ -109,8 +124,8 @@ export function MadePartEditor({ part }: { part: Part }) {
   );
 }
 
-function summary(p: Part, d: Ticks[]): string {
-  const f = p.form!;
+function summary(p: MadePart, d: Ticks[]): string {
+  const f = p.form;
   const what = findMaterial(p.materialId)?.name.toLowerCase() ?? getSpecies(p.speciesId).name.toLowerCase();
   switch (f.kind) {
     case "turned":
@@ -148,10 +163,10 @@ function MaterialSwatches({ kind, value, onChange }: { kind: MaterialKind; value
   );
 }
 
-function SizeFields({ part }: { part: Part }) {
+function SizeFields({ part }: { part: MadePart }) {
   const updatePart = useStore((s) => s.updatePart);
   const setPartExpr = useStore((s) => s.setPartExpr);
-  const f = part.form!;
+  const f = part.form;
   const [lName, wName] =
     f.kind === "turned"
       ? ["Height", "Diameter"]
@@ -189,7 +204,7 @@ function SizeFields({ part }: { part: Part }) {
 // ---------------------------------------------------------------------------
 // Turned
 
-function TurnedFields({ part, form, kind, setForm }: { part: Part; form: TurnedForm; kind: MadeOf; setForm: (f: Form) => void }) {
+function TurnedFields({ part, form, kind, setForm }: FieldProps<"turned">) {
   const hollow = !!form.wall;
   return (
     <>
@@ -259,11 +274,17 @@ function CurveEditor(props: {
   onPoints: (pts: CPoint[]) => Form;
   labels: [string, string];
 }) {
-  const { part, mode, points, onPoints, labels } = props;
+  const { part, mode, onPoints, labels } = props;
   const snap = useStore((s) => s.project.settings.snap);
   const svg = useRef<SVGSVGElement>(null);
   const [picked, setPicked] = useState<number | null>(null);
-  const drag = useRef<{ i: number; moved: boolean } | null>(null);
+  // The part as it was when the drag began: every live update is worked out from it,
+  // in the coordinates the drag started in.
+  const drag = useRef<{ i: number; moved: boolean; start: Part } | null>(null);
+  // While a dot is dragged, the editor shows and edits its own copy of the points in a frozen view,
+  // so the picture doesn't rescale or re-zero under the pointer as the shape changes.
+  const [dragView, setDragView] = useState<{ vb: number[]; points: CPoint[] } | null>(null);
+  const points = dragView?.points ?? props.points;
   const turned = mode === "turned";
 
   // Screen space: x right, y up. Turned: x = radius (mirrored), y = height. Bent: x = along, y = up.
@@ -276,9 +297,10 @@ function CurveEditor(props: {
   const maxX = Math.max(...xs);
   const minY = Math.min(...ys, turned ? 0 : Infinity);
   const maxY = Math.max(...ys);
-  const span = Math.max(maxX - minX, maxY - minY, 64);
-  const pad = span * 0.12;
-  const vb = [minX - pad, -(maxY + pad), maxX - minX + 2 * pad, maxY - minY + 2 * pad];
+  const fitSpan = Math.max(maxX - minX, maxY - minY, 64);
+  const pad = fitSpan * 0.12;
+  const vb = dragView?.vb ?? [minX - pad, -(maxY + pad), maxX - minX + 2 * pad, maxY - minY + 2 * pad];
+  const span = Math.max(vb[2], vb[3]) / 1.24;
   const handleR = span * 0.022;
 
   const toLocal = (e: { clientX: number; clientY: number }): [number, number] => {
@@ -291,35 +313,40 @@ function CurveEditor(props: {
     return [q.x, -q.y];
   };
   const snapT = (t: number) => Math.round(t / Math.max(1, snap)) * Math.max(1, snap);
+  /** Turned profiles run bottom to top: a dot can't pass the dots either side of it. */
+  const keepOrder = (pts: CPoint[], i: number, a: number) => (turned ? keepProfileOrder(pts.map((p) => p.a), i, a) : a);
 
   const apply = (pts: CPoint[], live: boolean) => {
-    const fn = replacing(part.id, (p) => withForm(p, tidyForm(onPoints(pts))));
     const st = useStore.getState();
-    if (live) st.dragUpdate(fn);
-    else st.commit(fn);
+    const start = drag.current?.start;
+    if (live && start) st.dragUpdate(replacing(part.id, () => fitMadePart(start, { ...start, form: onPoints(pts) })));
+    else st.commit(replacing(part.id, (p) => ({ ...p, form: onPoints(pts) })));
   };
 
   const down = (i: number) => (e: RPointerEvent) => {
     e.stopPropagation();
     (e.target as Element).setPointerCapture(e.pointerId);
     setPicked(i);
-    drag.current = { i, moved: false };
+    drag.current = { i, moved: false, start: part };
   };
   const move = (e: RPointerEvent) => {
     const d = drag.current;
     if (!d) return;
+    const view = dragView ?? { vb, points: props.points };
     if (!d.moved) {
       d.moved = true;
       useStore.getState().beginDrag();
     }
     const [x, y] = toLocal(e);
     const ab = fromXY(Math.max(turned ? 0 : -Infinity, x), y);
-    const next = points.map((p, k) => (k === d.i ? { ...p, a: snapT(ab.a), b: snapT(ab.b) } : p));
+    const next = view.points.map((p, k) => (k === d.i ? { ...p, a: keepOrder(view.points, k, snapT(ab.a)), b: snapT(ab.b) } : p));
+    setDragView({ vb: view.vb, points: next });
     apply(next, true);
   };
   const up = () => {
     if (drag.current?.moved) useStore.getState().endDrag();
     drag.current = null;
+    setDragView(null);
   };
 
   /** Click on the outline: add a point between the nearest two. */
@@ -411,7 +438,7 @@ function CurveEditor(props: {
           <div className="field-row">
             <label className="field">
               {labels[0]}
-              <LengthInput value={sel.a} min={turned ? 0 : undefined} onChange={(a) => apply(points.map((q, k) => (k === picked ? { ...q, a } : q)), false)} aria-label={labels[0]} />
+              <LengthInput value={sel.a} min={turned ? 0 : undefined} onChange={(a) => apply(points.map((q, k) => (k === picked ? { ...q, a: keepOrder(points, k, a) } : q)), false)} aria-label={labels[0]} />
             </label>
             <label className="field">
               {labels[1]}
@@ -445,7 +472,7 @@ function CurveEditor(props: {
 
 const TUBE_SIZES = [1 / 2, 5 / 8, 3 / 4, 7 / 8, 1, 1 + 1 / 4].map(inches);
 
-function TubeFields({ part, form, setForm }: { part: Part; form: TubeForm; setForm: (f: Form) => void }) {
+function TubeFields({ part, form, setForm }: FieldProps<"tube">) {
   const [picked, setPicked] = useState<number | null>(null);
   const setPoint = (i: number, v: Vec3) => setForm({ ...form, path: form.path.map((p, k) => (k === i ? v : p)) });
   return (
@@ -493,7 +520,10 @@ function TubeFields({ part, form, setForm }: { part: Part; form: TubeForm; setFo
             {[0, 1, 2].map((k) => (
               <LengthInput key={k} value={Math.round(p[k])} onChange={(v) => setPoint(i, p.map((x, j) => (j === k ? v : x)) as Vec3)} aria-label={`Corner ${i + 1} ${"XYZ"[k]}`} />
             ))}
-            <button className="icon-btn" title="Remove this corner" disabled={form.path.length <= 2} onClick={() => setForm({ ...form, path: form.path.filter((_, k) => k !== i) })}>
+            <button className="icon-btn" title="Remove this corner" disabled={form.path.length <= 2} onClick={() => {
+                setPicked(null);
+                setForm({ ...form, path: form.path.filter((_, k) => k !== i) });
+              }}>
               ×
             </button>
           </div>
@@ -501,18 +531,11 @@ function TubeFields({ part, form, setForm }: { part: Part; form: TubeForm; setFo
       </div>
       <button
         className="link"
-        onClick={() => {
-          const i = picked ?? form.path.length - 1;
-          const a = form.path[i];
-          const b = form.path[i + 1] ?? [a[0] + inches(6), a[1], a[2]];
-          const mid = a.map((x, k) => Math.round((x + b[k]) / 2)) as Vec3;
-          const at = form.path[i + 1] ? i + 1 : form.path.length;
-          setForm({ ...form, path: [...form.path.slice(0, at), form.path[i + 1] ? mid : b, ...form.path.slice(at)] });
-        }}
+        onClick={() => setForm({ ...form, path: addTubeCorner(form.path, picked) })}
       >
-        Add a corner{picked !== null ? ` after ${picked + 1}` : ""}
+        Add a corner{picked !== null && picked < form.path.length ? ` after ${picked + 1}` : ""}
       </button>
-      <p className="muted small">{`X right, Y up, Z toward you. ${part.name} is ${formatLength(Math.round(formDims(part.form!, part.length, part.width)[1]))} tall.`}</p>
+      <p className="muted small">{`X right, Y up, Z toward you. ${part.name} is ${formatLength(Math.round(formDims(part.form, part.length, part.width)[1]))} tall.`}</p>
     </>
   );
 }
@@ -520,7 +543,7 @@ function TubeFields({ part, form, setForm }: { part: Part; form: TubeForm; setFo
 // ---------------------------------------------------------------------------
 // Bent
 
-function BentFields({ part, form, kind, setForm }: { part: Part; form: BentForm; kind: MadeOf; setForm: (f: Form) => void }) {
+function BentFields({ part, form, kind, setForm }: FieldProps<"bent">) {
   return (
     <>
       <h3>
@@ -567,7 +590,7 @@ const STYLES: { id: CushionStyle; name: string }[] = [
   { id: "bun", name: "Bun" },
 ];
 
-function CushionFields({ form, set }: { form: CushionForm; set: (f: CushionForm) => void }) {
+function CushionFields({ form, setForm: set }: FieldProps<"cushion">) {
   const tufted = !!form.tufts;
   return (
     <>
@@ -625,7 +648,7 @@ function CushionFields({ form, set }: { form: CushionForm; set: (f: CushionForm)
 
 const clampN = (v: string) => Math.max(1, Math.min(8, Math.round(Number(v) || 1)));
 
-function HardwareFields({ form, set }: { form: HardwareForm; set: (f: HardwareForm) => void }) {
+function HardwareFields({ form, setForm: set }: FieldProps<"hardware">) {
   if (form.model !== "swivel-base") return null;
   return (
     <label className="field inline-field">

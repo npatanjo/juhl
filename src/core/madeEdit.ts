@@ -5,13 +5,15 @@
 import { MADE_STOCK } from "./catalog";
 import type { Vec3 } from "./geometry";
 import {
-  bakeForm,
   defaultBent,
   defaultCushion,
   defaultTube,
   defaultTurned,
   HARDWARE,
+  fitForm,
+  formOrigin,
   nativeSize,
+  shapeSets,
   type BentForm,
   type Form,
   type HardwareModel,
@@ -54,51 +56,52 @@ export function keepAnchor(prev: Part, next: Part): Part {
 }
 
 /**
- * Give a part a new shape, drawn at the size it should be (as `bakeForm`
- * gives it). Its length and width follow the shape, so it isn't stretched.
+ * Keep a made part's shape and size in step: the one place forms are put at
+ * the part's size (the store calls this on every change). When the shape
+ * changed and the size didn't, the size follows the shape (you dragged a dot)
+ * and the part moves so the shape stays put on screen. Otherwise the shape
+ * stretches to the size (you typed a new height).
  */
-export function withForm(p: Part, form: Form): Part {
-  const n = nativeSize(form);
-  let next: Part = { ...p, form };
-  if (form.kind === "turned" || form.kind === "tube") next = { ...next, length: Math.max(1, n[0]), width: Math.max(1, n[2]) };
-  else if (form.kind === "bent") next = { ...next, length: Math.max(1, n[0]) };
-  return keepAnchor(p, next);
-}
-
-/** The part's shape at its actual size, for editing. */
-export function actualForm(p: Part): Form | undefined {
-  return p.form ? bakeForm(p.form, p.length, p.width) : undefined;
-}
-
-/** Round a baked form's numbers to whole ticks before storing it. */
-export function tidyForm(f: Form): Form {
-  const r = Math.round;
-  switch (f.kind) {
-    case "turned":
-      return { ...f, profile: f.profile.map((q) => ({ ...q, x: r(q.x), r: Math.max(0, r(q.r)) })) };
-    case "tube":
-      return { ...f, path: f.path.map((v) => v.map(r) as Vec3) };
-    case "bent":
-      return { ...f, curve: f.curve.map((q) => ({ ...q, x: r(q.x), y: r(q.y) })) };
-    default:
-      return f;
+export function fitMadePart(prev: Part | undefined, p: Part): Part {
+  if (!p.form) return p;
+  const sets = shapeSets(p.form);
+  const reshaped = !!prev?.form && prev.form !== p.form && prev.length === p.length && prev.width === p.width;
+  if (reshaped && (sets.length || sets.width)) {
+    const n = nativeSize(p.form);
+    const length = sets.length ? Math.max(1, Math.round(n[0])) : p.length;
+    const width = sets.width ? Math.max(1, Math.round(n[2])) : p.width;
+    const o = formOrigin(p.form);
+    const sized: Part = { ...p, length, width, form: fitForm(p.form, length, width) };
+    const kept = keepAnchor(prev!, sized);
+    const strip = (x: Part): Part => ({ ...x, frame: undefined });
+    const a = localToWorld(strip(kept), [0, 0, 0]);
+    const b = localToWorld(strip(kept), o);
+    return { ...kept, pos: [0, 1, 2].map((i) => kept.pos[i] + Math.round(b[i] - a[i])) as Vec3 };
   }
+  const form = fitForm(p.form, p.length, p.width);
+  return form === p.form ? p : { ...p, form };
 }
 
-/** What a made part can be made of. */
-export function materialChoices(f: Form): MadeOf[] {
-  switch (f.kind) {
-    case "turned":
-      return ["wood", "clay", "metal", "shade"];
-    case "bent":
-      return ["wood", "leather", "fabric"];
-    case "tube":
-      return ["metal"];
-    case "cushion":
-      return ["fabric", "leather"];
-    case "hardware":
-      return ["metal"];
-  }
+/** A turned profile runs bottom to top: point `i` moved to height `x` can't pass the points either side. */
+export function keepProfileOrder(xs: number[], i: number, x: number): number {
+  const lo = i > 0 ? xs[i - 1] : -Infinity;
+  const hi = i < xs.length - 1 ? xs[i + 1] : Infinity;
+  return Math.max(lo, Math.min(hi, x));
+}
+
+/**
+ * A tube path with a corner added after corner `after` (the last corner when
+ * none is picked, or when the picked one has since been removed): halfway to
+ * the next corner, or 6" on past the end.
+ */
+export function addTubeCorner(path: Vec3[], after: number | null): Vec3[] {
+  const last = path.length - 1;
+  const i = Math.max(0, Math.min(after ?? last, last));
+  const a = path[i];
+  const b = path[i + 1];
+  if (!b) return [...path, [a[0] + inches(6), a[1], a[2]]];
+  const mid = a.map((x, k) => Math.round((x + b[k]) / 2)) as Vec3;
+  return [...path.slice(0, i + 1), mid, ...path.slice(i + 1)];
 }
 
 /**
