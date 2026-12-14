@@ -4,7 +4,7 @@
  */
 import { create } from "zustand";
 import { getStock } from "./core/catalog";
-import { fitMadePart } from "./core/madeEdit";
+import { fitMadePart, turnBoard } from "./core/madeEdit";
 import { defaultFeature, faceFrame, type FaceId, type Feature, type FeatureType } from "./core/features";
 import { qconj, qFromAxisAngle, qmul, type Quat } from "./core/frame";
 import { center, unionBoxes, type Axis, type Box, type Vec3 } from "./core/geometry";
@@ -210,6 +210,8 @@ interface State {
 
   addPart: (stockId: string, opts?: Partial<Part>) => void;
   updatePart: (id: string, patch: Partial<Part>) => void;
+  /** Make a board round: a turned cylinder in its place, turned from that board. */
+  turnBoardRound: (id: string) => void;
   updateParts: (ids: string[], patch: Partial<Part>) => void;
   deleteSelection: () => void;
   duplicateSelection: () => void;
@@ -438,6 +440,12 @@ export const useStore = create<State>((set, get) => ({
     set({ selection: [part.id], selectedJoint: null, selectedFeature: null });
   },
   updatePart: (id, patch) => get().updateParts([id], patch),
+  turnBoardRound: (id) => {
+    const part = get().project.parts.find((x) => x.id === id);
+    if (!part || isMade(part) || getStock(part.stockId).kind !== "board") return;
+    get().commit((p) => replaceParts(p, [turnBoard(part)]));
+    set({ selectedFeature: null });
+  },
   updateParts: (ids, patch) => {
     const set_ = new Set(ids);
     get().commit((p) => ({

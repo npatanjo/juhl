@@ -40,6 +40,8 @@ export interface TurnedForm {
   bore?: Ticks;
   /** Clay: glaze id (see materials.ts). */
   glaze?: string;
+  /** Wood: the board it's turned from (a stock id), when it was made from a board in the design. */
+  blank?: string;
 }
 
 export interface TubeForm {
