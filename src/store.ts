@@ -1,28 +1,132 @@
 /**
- * App state: the design (with undo/redo), the selection, and the tool library.
+ * App state: the design (with undo/redo), the selection, view settings, and
+ * the tool library.
  */
 import { create } from "zustand";
 import { getStock } from "./core/catalog";
-import { apply, quarterTurn, mul, unionBoxes, type Axis, type Vec3 } from "./core/geometry";
-import { jointGeometry, recommendCount, recommendScrew } from "./core/joints";
+import { defaultFeature, faceFrame, type FaceId, type Feature, type FeatureType } from "./core/features";
+import { qconj, qFromAxisAngle, qmul, qnormalize, qrot, type Quat } from "./core/frame";
+import { center, unionBoxes, type Axis, type Box, type Vec3 } from "./core/geometry";
+import {
+  defaultTenon,
+  halfLapAxis,
+  housingFeature,
+  jointGeometry,
+  miterCut,
+  needsOverlap,
+  overlapBox,
+  recommendCount,
+  recommendScrew,
+  tenonGeometry,
+} from "./core/joints";
+import { mirrorFeatures } from "./core/mirror";
 import {
   emptyProject,
+  localSize,
+  localToWorld,
   makePart,
   newId,
-  partBox,
-  partSize,
+  normalizePart,
+  partFrame,
+  partWorldBox,
+  worldToLocal,
+  type Assembly,
   type Joint,
   type JointType,
   type Part,
   type Project,
 } from "./core/model";
+import { applyParams, evaluateTicks, hasNames, PART_FIELDS, paramUsed, renameParam, setPartField, solveParams, type Param, type PartField } from "./core/params";
+import { mergeTemplate, type TemplateResult } from "./core/templates";
+import { stockForWidth } from "./core/shapes";
+import { mateTransform, roundedContactMove, type FacePick } from "./core/snapping";
+export type { FacePick };
 import { loadTools, saveTools, type Tool } from "./core/tools";
 import { inches } from "./core/units";
 
 export type ViewName = "3d" | "top" | "front" | "side";
 export type Screen = "design" | "plan" | "tools";
+export type GizmoMode = "move" | "rotate";
 
 const HISTORY_LIMIT = 200;
+
+export type LeftTab = "add" | "parts" | "params" | "library";
+export type Dialog = { kind: "array" } | { kind: "wizard"; wizard?: string } | { kind: "sketch"; partId: string; featureId: string; isNew?: boolean } | { kind: "save-library" };
+
+export interface LibraryItem {
+  id: string;
+  name: string;
+  savedAt: number;
+  parts: Part[];
+  joints: Joint[];
+  params?: Param[];
+}
+
+const LIBRARY_KEY = "furnature.library.v1";
+function loadLibrary(): LibraryItem[] {
+  try {
+    const raw = typeof localStorage !== "undefined" ? localStorage.getItem(LIBRARY_KEY) : null;
+    const list = raw ? JSON.parse(raw) : [];
+    return Array.isArray(list) ? list.filter((x) => x && typeof x.id === "string" && Array.isArray(x.parts)) : [];
+  } catch {
+    return [];
+  }
+}
+function saveLibrary(items: LibraryItem[]) {
+  try {
+    localStorage.setItem(LIBRARY_KEY, JSON.stringify(items));
+  } catch {
+    /* storage full or unavailable: the library just isn't kept */
+  }
+}
+
+/**
+ * Keep formulas honest: when an edit changes a field directly (dragging,
+ * typing a plain number), that field stops following its formula. Then bring
+ * every formula up to date.
+ */
+export function reconcile(prev: Project, next: Project): Project {
+  if (prev === next) return next;
+  const before = new Map(prev.parts.map((p) => [p.id, p]));
+  let parts = next.parts;
+  let changed = false;
+  parts = parts.map((p) => {
+    if (!p.exprs) return p;
+    const old = before.get(p.id);
+    if (!old) return p;
+    let exprs = p.exprs;
+    for (const f of PART_FIELDS) {
+      if (!exprs[f] || old.exprs?.[f] !== exprs[f]) continue;
+      if (fieldValue(old, f) !== fieldValue(p, f)) {
+        const { [f]: _gone, ...rest } = exprs;
+        exprs = rest;
+      }
+    }
+    if (exprs === p.exprs) return p;
+    changed = true;
+    return Object.keys(exprs).length ? { ...p, exprs } : (({ exprs: _e, ...rest }) => rest)(p);
+  });
+  return fitStocks(applyParams(changed ? { ...next, parts } : next));
+}
+
+/** A part made wider than its board moves to a wider board of the same thickness (the plan can change it). */
+function fitStocks(p: Project): Project {
+  if (!p.parts.some((x) => x.width > getStock(x.stockId).width)) return p;
+  return {
+    ...p,
+    parts: p.parts.map((x) => (x.width > getStock(x.stockId).width ? { ...x, stockId: stockForWidth(x, x.width) } : x)),
+  };
+}
+
+export function fieldValue(p: Part, f: PartField): number {
+  if (f === "length" || f === "width") return p[f];
+  return Math.round(partWorldBox(p).min[f === "x" ? 0 : f === "y" ? 1 : 2]);
+}
+
+export interface FeatureRef {
+  partId: string;
+  featureId: string;
+}
 
 interface State {
   project: Project;
@@ -34,6 +138,12 @@ interface State {
 
   selection: string[];
   selectedJoint: string | null;
+  /** The feature open in the part panel (highlighted in 3D). */
+  selectedFeature: FeatureRef | null;
+  /** A face picked by clicking the selected part, offered when adding a cut. */
+  pickedFace: { partId: string; face: FaceId } | null;
+  /** A face being pointed at in the panel (tinted in 3D). */
+  hoverFace: { partId: string; face: FaceId } | null;
   view: ViewName;
   viewNonce: number; // bumps to re-apply the same view
   screen: Screen;
@@ -41,11 +151,44 @@ interface State {
   /** While dragging, edits are live but only one history entry is kept. */
   dragging: boolean;
 
+  // view options (not saved with the design)
+  gizmo: GizmoMode;
+  /** Snap for the rotate handles and the "rotate by" buttons, in degrees. */
+  angleStep: number;
+  xray: boolean;
+  showLabels: boolean;
+  /** Show only these parts (null = everything). */
+  isolated: string[] | null;
+  renderMode: boolean;
+  measuring: boolean;
+  clipboard: { parts: Part[]; joints: Joint[]; assemblies: Assembly[] } | null;
+  /** The assembly opened for editing (clicks then pick single parts in it). */
+  openGroup: string | null;
+  /** Which tab the left panel shows. */
+  leftTab: LeftTab;
+  leftOpen: boolean;
+  /** Cut the view open along an axis, showing what's below `at` (ticks). */
+  section: { axis: Axis; at: number; flip: boolean } | null;
+  /** A dialog over the design. */
+  dialog: Dialog | null;
+  library: LibraryItem[];
+  /** The wood new parts are made of (picked in the Add panel). */
+  addWood: string;
+  /**
+   * Attach face to face: "from" waits for a face on the selection, then
+   * "to" (holding that pick) waits for a face on another part.
+   */
+  attach: { step: "from" } | { step: "to"; partId: string; from: FacePick } | null;
+
   // design edits
   commit: (fn: (p: Project) => Project) => void;
   beginDrag: () => void;
   dragUpdate: (fn: (p: Project) => Project) => void;
   endDrag: () => void;
+  /** Put everything back as it was before the drag. */
+  cancelDrag: () => void;
+  /** Finish attaching: move the selection so its picked face meets `to` (on another part). */
+  attachFaces: (to: FacePick) => void;
   undo: () => void;
   redo: () => void;
 
@@ -54,17 +197,67 @@ interface State {
   updateParts: (ids: string[], patch: Partial<Part>) => void;
   deleteSelection: () => void;
   duplicateSelection: () => void;
+  copySelection: () => void;
+  paste: () => void;
+  /** Quarter turn about a world axis, keeping the selection's corner in place. */
   rotateSelection: (axis: Axis) => void;
+  /** Any angle about a world axis through the selection's center, keeping it on the same floor level. */
+  rotateSelectionBy: (axis: Axis, degrees: number) => void;
+  /** Set a part's angles (turn / tilt / lean) by rotating it about its center. */
+  setPartFrame: (id: string, frame: Quat) => void;
   mirrorSelection: (axis: Axis) => void;
+  moveSelectionBy: (delta: Vec3) => void;
+  dropSelectionToFloor: () => void;
+  hideSelection: () => void;
+  showAll: () => void;
+  isolateSelection: () => void;
+
+  addFeature: (partId: string, type: FeatureType) => void;
+  updateFeature: (partId: string, featureId: string, patch: Partial<Feature>) => void;
+  removeFeature: (partId: string, featureId: string) => void;
+  /** Take back a cut that was just added (a sketch you cancelled), leaving no trace in undo history. */
+  discardNewFeature: (partId: string, featureId: string) => void;
+  selectFeature: (ref: FeatureRef | null) => void;
+
   addJoint: (type: JointType) => string | null;
   updateJoint: (id: string, patch: Partial<Joint>) => void;
   deleteJoint: (id: string) => void;
 
   select: (id: string | null, additive?: boolean) => void;
+  selectMany: (ids: string[], additive?: boolean) => void;
   selectAll: () => void;
   selectJoint: (id: string | null) => void;
   setView: (v: ViewName) => void;
   setScreen: (s: Screen) => void;
+  setViewOption: (
+    patch: Partial<
+      Pick<State, "gizmo" | "angleStep" | "xray" | "showLabels" | "renderMode" | "measuring" | "pickedFace" | "hoverFace" | "leftTab" | "leftOpen" | "section" | "dialog" | "openGroup" | "addWood" | "attach">
+    >,
+  ) => void;
+
+  // assemblies
+  makeAssembly: (name?: string) => string | null;
+  ungroupSelection: () => void;
+  renameAssembly: (id: string, name: string) => void;
+  selectAssembly: (id: string, additive?: boolean) => void;
+  saveSelectionToLibrary: (name: string) => void;
+  insertFromLibrary: (id: string) => void;
+  removeFromLibrary: (id: string) => void;
+
+  // parameters and formulas
+  addParam: (name: string, value: number) => string | null;
+  updateParam: (id: string, patch: { name?: string; value?: number; expr?: string | null }) => string | null;
+  removeParam: (id: string) => void;
+  /** Set (or clear, with null) the formula behind a part's field. Returns an error message or null. */
+  setPartExpr: (id: string, field: PartField, expr: string | null) => string | null;
+
+  /** Add a template (cabinet, table...) beside the design, as one assembly, and select it. */
+  insertTemplate: (res: TemplateResult) => void;
+
+  // layout
+  arraySelection: (axis: Axis, count: number, step: number) => void;
+  alignSelection: (axis: Axis, to: "min" | "center" | "max") => void;
+  distributeSelection: (axis: Axis) => void;
 
   newProject: () => void;
   loadProject: (p: Project, path: string | null) => void;
@@ -76,10 +269,73 @@ interface State {
 
 /** Place a new part so it sits on the floor to the right of everything else. */
 function freeSpot(project: Project): Vec3 {
-  const all = unionBoxes(project.parts.map(partBox));
+  const all = unionBoxes(project.parts.map(partWorldBox));
   if (!all) return [0, 0, 0];
-  return [all.max[0] + inches(2), 0, all.min[2]];
+  return [Math.round(all.max[0]) + inches(2), 0, Math.round(all.min[2])];
 }
+
+const selectedParts = (project: Project, ids: string[]) => project.parts.filter((x) => ids.includes(x.id));
+
+/** Move parts by a world offset (ticks). Parts at an angle move within their frame. */
+export function translateParts(parts: Part[], delta: Vec3): Part[] {
+  return parts.map((p) => {
+    const d = p.frame ? qrot(qconj(p.frame), delta) : delta;
+    return { ...p, pos: [p.pos[0] + Math.round(d[0]), p.pos[1] + Math.round(d[1]), p.pos[2] + Math.round(d[2])] as Vec3 };
+  });
+}
+
+/** Rotate parts by `q` about a world point. Parts that shared a frame still share one afterwards. */
+export function rotateParts(parts: Part[], q: Quat, pivot: Vec3): Part[] {
+  const qc = qrot(q, pivot);
+  const dWorld: Vec3 = [pivot[0] - qc[0], pivot[1] - qc[1], pivot[2] - qc[2]];
+  return parts.map((p) => {
+    const f2 = qnormalize(qmul(q, partFrame(p)));
+    const d = qrot(qconj(f2), dWorld);
+    const pos = [0, 1, 2].map((i) => p.pos[i] + Math.round(d[i])) as Vec3;
+    return normalizePart({ ...p, frame: f2, pos });
+  });
+}
+
+/** Mirror parts across the plane through `pivot` square to a world axis. */
+export function mirrorParts(parts: Part[], axis: Axis, pivot: Vec3): Part[] {
+  // A mirror is a point reflection (flip every cut, move the center) followed by a half turn.
+  const reflected = parts.map((p) => {
+    const b = partWorldBox(p);
+    const c = center(b);
+    const target: Vec3 = [2 * pivot[0] - c[0], 2 * pivot[1] - c[1], 2 * pivot[2] - c[2]];
+    const moved = translateParts([p], [target[0] - c[0], target[1] - c[1], target[2] - c[2]])[0];
+    return { ...moved, features: mirrorFeatures(p.features, [0, 1, 2], localSize(p)) };
+  });
+  const axisVec: Vec3 = [0, 0, 0];
+  axisVec[axis] = 1;
+  return rotateParts(reflected, qFromAxisAngle(axisVec, 180), pivot);
+}
+
+/**
+ * Attach face to face: turn and move `parts` so the face picked on `primary`
+ * lies flat against the target face, the picked points meeting. Picks are in
+ * world inches. The parts end up touching, never overlapping (whole-tick
+ * positions round away from the target face).
+ */
+export function mateParts(parts: Part[], primaryId: string, from: FacePick, to: FacePick): Part[] {
+  const prim = parts.find((p) => p.id === primaryId);
+  if (!prim) return parts;
+  const { q, pivot } = mateTransform(from, to);
+  const T = 64;
+  const pickLocal = worldToLocal(prim, [from.point[0] * T, from.point[1] * T, from.point[2] * T]);
+  const turned = rotateParts(parts, q, [pivot[0] * T, pivot[1] * T, pivot[2] * T]);
+  const prim2 = turned.find((p) => p.id === primaryId)!;
+  // Where the picked point went (rotation rounds positions to whole ticks).
+  const now = localToWorld(prim2, pickLocal);
+  const delta: Vec3 = [to.point[0] - now[0] / T, to.point[1] - now[1] / T, to.point[2] - now[2] / T];
+  const move = roundedContactMove(delta, partFrame(prim2), to.normal);
+  return translateParts(turned, move);
+}
+
+const replaceParts = (p: Project, next: Part[]): Project => {
+  const byId = new Map(next.map((x) => [x.id, x]));
+  return { ...p, parts: p.parts.map((x) => byId.get(x.id) ?? x) };
+};
 
 export const useStore = create<State>((set, get) => ({
   project: emptyProject(),
@@ -89,15 +345,34 @@ export const useStore = create<State>((set, get) => ({
   dirty: false,
   selection: [],
   selectedJoint: null,
+  selectedFeature: null,
+  pickedFace: null,
+  hoverFace: null,
   view: "3d",
   viewNonce: 0,
   screen: "design",
   tools: loadTools(),
   dragging: false,
+  gizmo: "move",
+  angleStep: 15,
+  xray: false,
+  showLabels: false,
+  isolated: null,
+  renderMode: false,
+  measuring: false,
+  clipboard: null,
+  openGroup: null,
+  leftTab: "add",
+  leftOpen: true,
+  section: null,
+  dialog: null,
+  library: loadLibrary(),
+  addWood: "pine",
+  attach: null,
 
   commit: (fn) => {
     const { project, past } = get();
-    const next = fn(project);
+    const next = reconcile(project, fn(project));
     if (next === project) return;
     set({ project: next, past: [...past, project].slice(-HISTORY_LIMIT), future: [], dirty: true });
   },
@@ -105,12 +380,31 @@ export const useStore = create<State>((set, get) => ({
     const { project, past } = get();
     set({ dragging: true, past: [...past, project].slice(-HISTORY_LIMIT), future: [] });
   },
-  dragUpdate: (fn) => set({ project: fn(get().project), dirty: true }),
+  dragUpdate: (fn) => {
+    const prev = get().project;
+    set({ project: reconcile(prev, fn(prev)), dirty: true });
+  },
   endDrag: () => {
-    const { past, project } = get();
+    const { past, project, dragging } = get();
+    // Already put back (Escape) or never started.
+    if (!dragging) return;
     // Drop the history entry if nothing actually moved.
     if (past.length && past[past.length - 1] === project) set({ past: past.slice(0, -1) });
     set({ dragging: false });
+  },
+  cancelDrag: () => {
+    const { past, dragging } = get();
+    if (!dragging || !past.length) return set({ dragging: false });
+    set({ project: past[past.length - 1], past: past.slice(0, -1), dragging: false });
+  },
+  attachFaces: (to) => {
+    const { attach, selection, project } = get();
+    if (!attach || attach.step !== "to") return;
+    const ids = new Set(selection.includes(attach.partId) ? selection : [attach.partId]);
+    const moving = project.parts.filter((p) => ids.has(p.id));
+    const moved = mateParts(moving, attach.partId, attach.from, to);
+    set({ attach: null });
+    get().commit((p) => replaceParts(p, moved));
   },
   undo: () => {
     const { past, project, future } = get();
@@ -142,7 +436,7 @@ export const useStore = create<State>((set, get) => ({
     const part = makePart(stockId, opts);
     if (!opts.pos) part.pos = freeSpot(get().project);
     get().commit((p) => ({ ...p, parts: [...p.parts, part] }));
-    set({ selection: [part.id], selectedJoint: null });
+    set({ selection: [part.id], selectedJoint: null, selectedFeature: null });
   },
   updatePart: (id, patch) => get().updateParts([id], patch),
   updateParts: (ids, patch) => {
@@ -160,92 +454,219 @@ export const useStore = create<State>((set, get) => ({
     }
     if (!selection.length) return;
     const ids = new Set(selection);
-    get().commit((p) => ({
-      ...p,
-      parts: p.parts.filter((x) => !ids.has(x.id)),
-      joints: p.joints.filter((j) => !ids.has(j.a) && !ids.has(j.b)),
-    }));
-    set({ selection: [] });
+    get().commit((p) =>
+      pruneAssemblies({
+        ...p,
+        parts: p.parts.filter((x) => !ids.has(x.id)),
+        joints: p.joints.filter((j) => !ids.has(j.a) && !ids.has(j.b)),
+      }),
+    );
+    set({ selection: [], selectedFeature: null });
   },
   duplicateSelection: () => {
     const { selection, project } = get();
     if (!selection.length) return;
-    const parts = project.parts.filter((x) => selection.includes(x.id));
-    const box = unionBoxes(parts.map(partBox))!;
+    const parts = selectedParts(project, selection);
+    const box = unionBoxes(parts.map(partWorldBox))!;
     // Copy beside the originals, along X, with a 2" gap.
-    const dx = box.max[0] - box.min[0] + inches(2);
-    const idMap = new Map<string, string>();
-    const copies = parts.map((x) => {
-      const id = newId("part");
-      idMap.set(x.id, id);
-      return { ...x, id, pos: [x.pos[0] + dx, x.pos[1], x.pos[2]] as Vec3 };
-    });
-    // Joints entirely inside the selection are copied too.
-    const joints = project.joints
-      .filter((j) => idMap.has(j.a) && idMap.has(j.b))
-      .map((j) => ({ ...j, id: newId("joint"), a: idMap.get(j.a)!, b: idMap.get(j.b)! }));
-    get().commit((p) => ({ ...p, parts: [...p.parts, ...copies], joints: [...p.joints, ...joints] }));
+    const dx = Math.round(box.max[0] - box.min[0]) + inches(2);
+    const { parts: copies, joints, assemblies } = cloneParts(parts, project.joints, [dx, 0, 0], project.assemblies);
+    get().commit((p) => ({ ...p, parts: [...p.parts, ...copies], joints: [...p.joints, ...joints], ...withAssemblies(p, assemblies) }));
     set({ selection: copies.map((c) => c.id) });
+  },
+  copySelection: () => {
+    const { selection, project } = get();
+    if (!selection.length) return;
+    const parts = selectedParts(project, selection);
+    const ids = new Set(selection);
+    const groups = new Set(parts.map((x) => x.group).filter(Boolean));
+    set({
+      clipboard: {
+        parts,
+        joints: project.joints.filter((j) => ids.has(j.a) && ids.has(j.b)),
+        assemblies: (project.assemblies ?? []).filter((a) => groups.has(a.id)),
+      },
+    });
+  },
+  paste: () => {
+    const { clipboard, project } = get();
+    if (!clipboard?.parts.length) return;
+    // Paste beside everything, on the floor.
+    const box = unionBoxes(clipboard.parts.map(partWorldBox))!;
+    const spot = freeSpot(project);
+    const delta: Vec3 = [spot[0] - Math.round(box.min[0]), -Math.round(box.min[1]), spot[2] - Math.round(box.min[2])];
+    const { parts, joints, assemblies } = cloneParts(clipboard.parts, clipboard.joints, delta, clipboard.assemblies);
+    get().commit((p) => ({ ...p, parts: [...p.parts, ...parts], joints: [...p.joints, ...joints], ...withAssemblies(p, assemblies) }));
+    set({ selection: parts.map((c) => c.id), selectedJoint: null });
   },
   rotateSelection: (axis) => {
     const { selection, project } = get();
     if (!selection.length) return;
-    const parts = project.parts.filter((x) => selection.includes(x.id));
-    const box = unionBoxes(parts.map(partBox))!;
-    const r = quarterTurn(axis);
-    // Rotate the group about its bounding box's min corner, then shift back so
-    // the group keeps the same min corner (stays on the floor, in place).
-    const rotated = parts.map((x) => {
-      const rel: Vec3 = [x.pos[0] - box.min[0], x.pos[1] - box.min[1], x.pos[2] - box.min[2]];
-      const s = partSize(x);
-      const far: Vec3 = [rel[0] + s[0], rel[1] + s[1], rel[2] + s[2]];
-      const a = apply(r, rel);
-      const b = apply(r, far);
-      return { ...x, rot: mul(r, x.rot), pos: [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.min(a[2], b[2])] as Vec3 };
-    });
-    const newBox = unionBoxes(rotated.map(partBox))!;
-    const shift = [0, 1, 2].map((i) => box.min[i] - newBox.min[i]);
-    const byId = new Map(
-      rotated.map((x) => [x.id, { ...x, pos: [x.pos[0] + shift[0], x.pos[1] + shift[1], x.pos[2] + shift[2]] as Vec3 }]),
-    );
-    get().commit((p) => ({ ...p, parts: p.parts.map((x) => byId.get(x.id) ?? x) }));
+    const parts = selectedParts(project, selection);
+    const box = unionBoxes(parts.map(partWorldBox))!;
+    const v: Vec3 = [0, 0, 0];
+    v[axis] = 1;
+    const rotated = rotateParts(parts, qFromAxisAngle(v, 90), center(box));
+    // Keep the group's corner where it was (it stays on the floor, in place).
+    const nb = unionBoxes(rotated.map(partWorldBox))!;
+    const shifted = translateParts(rotated, [0, 1, 2].map((i) => box.min[i] - nb.min[i]) as Vec3);
+    get().commit((p) => replaceParts(p, shifted));
+  },
+  rotateSelectionBy: (axis, degrees) => {
+    const { selection, project } = get();
+    if (!selection.length || !degrees) return;
+    const parts = selectedParts(project, selection);
+    const box = unionBoxes(parts.map(partWorldBox))!;
+    const v: Vec3 = [0, 0, 0];
+    v[axis] = 1;
+    const rotated = rotateParts(parts, qFromAxisAngle(v, degrees), center(box));
+    // Stay at the same height off the floor.
+    const nb = unionBoxes(rotated.map(partWorldBox))!;
+    const shifted = translateParts(rotated, [0, box.min[1] - nb.min[1], 0]);
+    get().commit((p) => replaceParts(p, shifted));
+  },
+  setPartFrame: (id, frame) => {
+    const part = get().project.parts.find((p) => p.id === id);
+    if (!part) return;
+    const q = qmul(frame, qconj(partFrame(part)));
+    const c = center(partWorldBox(part));
+    const [rotated] = rotateParts([part], q, c);
+    get().commit((p) => replaceParts(p, [rotated]));
   },
   mirrorSelection: (axis) => {
     const { selection, project } = get();
-    if (selection.length < 2) return; // a single box mirrors onto itself
-    const parts = project.parts.filter((x) => selection.includes(x.id));
-    const box = unionBoxes(parts.map(partBox))!;
-    const byId = new Map(
-      parts.map((x) => {
-        const s = partSize(x);
-        const pos = [...x.pos] as Vec3;
-        pos[axis] = box.min[axis] + box.max[axis] - (x.pos[axis] + s[axis]);
-        return [x.id, { ...x, pos }];
-      }),
-    );
-    get().commit((p) => ({ ...p, parts: p.parts.map((x) => byId.get(x.id) ?? x) }));
+    if (!selection.length) return;
+    const parts = selectedParts(project, selection);
+    const box = unionBoxes(parts.map(partWorldBox))!;
+    const mirrored = mirrorParts(parts, axis, center(box));
+    // Land exactly where the group was.
+    const nb = unionBoxes(mirrored.map(partWorldBox))!;
+    const shifted = translateParts(mirrored, [0, 1, 2].map((i) => box.min[i] - nb.min[i]) as Vec3);
+    get().commit((p) => replaceParts(p, shifted));
   },
+  moveSelectionBy: (delta) => {
+    const { selection, project } = get();
+    if (!selection.length) return;
+    get().commit((p) => replaceParts(p, translateParts(selectedParts(project, selection), delta)));
+  },
+  dropSelectionToFloor: () => {
+    const { selection, project } = get();
+    if (!selection.length) return;
+    const parts = selectedParts(project, selection);
+    const box = unionBoxes(parts.map(partWorldBox))!;
+    if (Math.abs(box.min[1]) < 0.5) return;
+    get().commit((p) => replaceParts(p, translateParts(parts, [0, -box.min[1], 0])));
+  },
+  hideSelection: () => {
+    const { selection } = get();
+    if (!selection.length) return;
+    get().updateParts(selection, { hidden: true });
+    set({ selection: [] });
+  },
+  showAll: () => {
+    const { project } = get();
+    if (project.parts.some((p) => p.hidden)) get().commit((p) => ({ ...p, parts: p.parts.map(({ hidden: _h, ...x }) => x) }));
+    set({ isolated: null });
+  },
+  isolateSelection: () => {
+    const { selection, isolated } = get();
+    set({ isolated: isolated || !selection.length ? null : [...selection] });
+  },
+
+  addFeature: (partId, type) => {
+    const part = get().project.parts.find((p) => p.id === partId);
+    if (!part) return;
+    const f = defaultFeature(type, localSize(part), newId("cut"));
+    // Start on the face the person clicked, when that face suits the cut.
+    const picked = get().pickedFace;
+    if (picked?.partId === partId) applyPickedFace(f, picked.face, localSize(part));
+    get().commit((p) => ({
+      ...p,
+      parts: p.parts.map((x) => (x.id === partId ? { ...x, features: [...(x.features ?? []), f] } : x)),
+    }));
+    set({
+      selectedFeature: { partId, featureId: f.id },
+      ...(type === "profile" ? { dialog: { kind: "sketch" as const, partId, featureId: f.id, isNew: true } } : {}),
+    });
+  },
+  updateFeature: (partId, featureId, patch) =>
+    get().commit((p) => ({
+      ...p,
+      parts: p.parts.map((x) =>
+        x.id === partId
+          ? { ...x, features: (x.features ?? []).map((f) => (f.id === featureId ? ({ ...f, ...patch } as Feature) : f)) }
+          : x,
+      ),
+    })),
+  discardNewFeature: (partId, featureId) => {
+    const { past, project } = get();
+    const prev = past[past.length - 1];
+    const has = (p: Project) => !!p.parts.find((x) => x.id === partId)?.features?.some((f) => f.id === featureId);
+    if (prev && has(project) && !has(prev)) {
+      set({ project: prev, past: past.slice(0, -1), selectedFeature: null });
+      return;
+    }
+    get().removeFeature(partId, featureId);
+  },
+  removeFeature: (partId, featureId) => {
+    get().commit((p) => ({
+      ...p,
+      parts: p.parts.map((x) => {
+        if (x.id !== partId) return x;
+        const features = (x.features ?? []).filter((f) => f.id !== featureId);
+        if (features.length) return { ...x, features };
+        const { features: _f, ...rest } = x;
+        return rest;
+      }),
+    }));
+    if (get().selectedFeature?.featureId === featureId) set({ selectedFeature: null });
+  },
+  selectFeature: (ref) => set({ selectedFeature: ref }),
+
   addJoint: (type) => {
     const { selection, project } = get();
     if (selection.length !== 2) return null;
     let [a, b] = selection.map((id) => project.parts.find((x) => x.id === id)!);
-    let g = jointGeometry(a, b);
-    if (!g) return null;
-    // Screw through the thinner part (the board's face, not its length).
-    const flipped = jointGeometry(b, a)!;
-    if (flipped.throughDepth < g.throughDepth) {
-      [a, b] = [b, a];
-      g = flipped;
+    let joint: Joint;
+    if (type === "mortise-tenon") {
+      // The tenon is on the part whose end touches the other.
+      const probe = (x: Part, y: Part) => tenonGeometry(x, y, { id: "", type, a: x.id, b: y.id, screwId: "", count: 0, modifiesParts: true });
+      if (!probe(a, b)) [a, b] = [b, a];
+      if (!probe(a, b)) return null;
+      joint = { id: newId("joint"), type, a: a.id, b: b.id, screwId: "", count: 0, modifiesParts: true, glue: true, tenon: defaultTenon(a, b)! };
+    } else if (needsOverlap(type)) {
+      const o = overlapBox(a, b);
+      if (!o) return null;
+      if (type === "miter") {
+        if (!miterCut(a, b, o, "") || !miterCut(b, a, o, "")) return null;
+      } else if (type === "housing") {
+        // Cut into the bigger part (a shelf goes into a dado in the side, not the other way).
+        const vol = (p: Part) => localSize(p).reduce((s, x) => s * x, 1);
+        if (vol(a) > vol(b)) [a, b] = [b, a];
+        if (!housingFeature(b, o, "x")) [a, b] = [b, a];
+        if (!housingFeature(b, o, "x")) return null;
+      } else if (halfLapAxis(a, b, o) === null) return null;
+      joint = { id: newId("joint"), type, a: a.id, b: b.id, screwId: "", count: 0, modifiesParts: true, glue: true };
+    } else {
+      let g = jointGeometry(a, b);
+      if (!g) return null;
+      // Screw through the thinner part (the board's face, not its length).
+      const flipped = jointGeometry(b, a);
+      if (flipped && flipped.throughDepth < g.throughDepth && type !== "glue") {
+        [a, b] = [b, a];
+        g = flipped;
+      }
+      joint = {
+        id: newId("joint"),
+        type,
+        a: a.id,
+        b: b.id,
+        screwId: type === "glue" ? "" : recommendScrew(g, type).id,
+        count: type === "glue" ? 0 : recommendCount(g, type),
+        modifiesParts: false,
+        glue: type === "glue" || type === "dowel" ? true : undefined,
+      };
     }
-    const joint: Joint = {
-      id: newId("joint"),
-      type,
-      a: a.id,
-      b: b.id,
-      screwId: recommendScrew(g, type).id,
-      count: recommendCount(g),
-      modifiesParts: false,
-    };
     get().commit((p) => ({ ...p, joints: [...p.joints, joint] }));
     set({ selectedJoint: joint.id });
     return joint.id;
@@ -258,20 +679,303 @@ export const useStore = create<State>((set, get) => ({
   },
 
   select: (id, additive = false) => {
-    if (id === null) return set({ selection: [], selectedJoint: null });
-    const sel = get().selection;
+    if (id === null) return set({ selection: [], selectedJoint: null, selectedFeature: null, pickedFace: null, openGroup: null });
+    const { selection: sel, project, openGroup } = get();
+    const part = project.parts.find((p) => p.id === id);
+    // A part in a closed assembly selects the whole assembly.
+    if (part?.group && part.group !== openGroup) {
+      const ids = project.parts.filter((p) => p.group === part.group && !p.hidden).map((p) => p.id);
+      if (additive) {
+        const all = ids.every((x) => sel.includes(x));
+        set({ selection: all ? sel.filter((x) => !ids.includes(x)) : [...new Set([...sel, ...ids])] });
+      } else set({ selection: ids, selectedJoint: null, selectedFeature: null, pickedFace: null });
+      return;
+    }
+    if (openGroup && part?.group !== openGroup && !additive) set({ openGroup: null });
     if (additive) set({ selection: sel.includes(id) ? sel.filter((x) => x !== id) : [...sel, id] });
-    else set({ selection: [id], selectedJoint: null });
+    else if (sel.length !== 1 || sel[0] !== id) set({ selection: [id], selectedJoint: null, selectedFeature: null });
   },
-  selectAll: () => set({ selection: get().project.parts.map((p) => p.id) }),
+  selectMany: (ids, additive = false) => {
+    const sel = additive ? [...new Set([...get().selection, ...ids])] : ids;
+    set({ selection: sel, selectedJoint: null, selectedFeature: null });
+  },
+  selectAll: () => set({ selection: get().project.parts.filter((p) => !p.hidden).map((p) => p.id) }),
   selectJoint: (id) => set({ selectedJoint: id }),
   setView: (view) => set({ view, viewNonce: get().viewNonce + 1 }),
   setScreen: (screen) => set({ screen }),
+  setViewOption: (patch) => set(patch),
+
+  makeAssembly: (name) => {
+    const { selection, project } = get();
+    if (!selection.length) return null;
+    const id = newId("asm");
+    const n = (project.assemblies?.length ?? 0) + 1;
+    const ids = new Set(selection);
+    get().commit((p) =>
+      pruneAssemblies({
+        ...p,
+        assemblies: [...(p.assemblies ?? []), { id, name: name?.trim() || `Assembly ${n}` }],
+        parts: p.parts.map((x) => (ids.has(x.id) ? { ...x, group: id } : x)),
+      }),
+    );
+    set({ openGroup: null });
+    return id;
+  },
+  ungroupSelection: () => {
+    const { selection } = get();
+    const ids = new Set(selection);
+    get().commit((p) =>
+      pruneAssemblies({ ...p, parts: p.parts.map((x) => (ids.has(x.id) && x.group ? (({ group: _g, ...rest }) => rest)(x) : x)) }),
+    );
+    set({ openGroup: null });
+  },
+  renameAssembly: (id, name) =>
+    get().commit((p) => ({ ...p, assemblies: (p.assemblies ?? []).map((a) => (a.id === id ? { ...a, name } : a)) })),
+  selectAssembly: (id, additive = false) => {
+    const ids = get().project.parts.filter((p) => p.group === id && !p.hidden).map((p) => p.id);
+    get().selectMany(ids, additive);
+    set({ openGroup: null });
+  },
+  saveSelectionToLibrary: (name) => {
+    const { selection, project, library } = get();
+    if (!selection.length) return;
+    const parts = selectedParts(project, selection);
+    const ids = new Set(selection);
+    const box = unionBoxes(parts.map(partWorldBox))!;
+    // Store at the origin, on the floor.
+    const moved = translateParts(parts, [-Math.round(box.min[0]), -Math.round(box.min[1]), -Math.round(box.min[2])]).map(
+      ({ group: _g, hidden: _h, ...x }) => x,
+    );
+    const used = new Set(parts.flatMap((p) => Object.values(p.exprs ?? {}).flatMap((e) => (e ? e.match(/[A-Za-z][A-Za-z0-9_]*/g) ?? [] : []))));
+    const params = (project.params ?? []).filter((x) => used.has(x.name));
+    const item: LibraryItem = {
+      id: newId("lib"),
+      name: name.trim() || "Saved parts",
+      savedAt: Date.now(),
+      parts: moved,
+      joints: project.joints.filter((j) => ids.has(j.a) && ids.has(j.b)),
+      ...(params.length ? { params } : {}),
+    };
+    const next = [item, ...library];
+    saveLibrary(next);
+    set({ library: next });
+  },
+  insertFromLibrary: (id) => {
+    const { library, project } = get();
+    const item = library.find((x) => x.id === id);
+    if (!item) return;
+    const spot = freeSpot(project);
+    const asm: Assembly = { id: newId("asm"), name: item.name };
+    const { parts, joints } = cloneParts(item.parts, item.joints, spot);
+    const grouped = parts.map((p) => ({ ...p, group: item.parts.length > 1 ? asm.id : undefined }));
+    get().commit((p) => {
+      const have = new Set((p.params ?? []).map((x) => x.name.toLowerCase()));
+      const params = [...(p.params ?? []), ...(item.params ?? []).filter((x) => !have.has(x.name.toLowerCase())).map((x) => ({ ...x, id: newId("param") }))];
+      return {
+        ...p,
+        parts: [...p.parts, ...grouped],
+        joints: [...p.joints, ...joints],
+        ...(item.parts.length > 1 ? { assemblies: [...(p.assemblies ?? []), asm] } : {}),
+        ...(params.length ? { params } : {}),
+      };
+    });
+    set({ selection: grouped.map((x) => x.id), selectedJoint: null, openGroup: null });
+  },
+  removeFromLibrary: (id) => {
+    const next = get().library.filter((x) => x.id !== id);
+    saveLibrary(next);
+    set({ library: next });
+  },
+
+  addParam: (name, value) => {
+    const n = name.trim();
+    if (!/^[A-Za-z][A-Za-z0-9_]*$/.test(n)) return "Names start with a letter and use only letters, numbers and _.";
+    if ((get().project.params ?? []).some((x) => x.name.toLowerCase() === n.toLowerCase())) return `There's already a "${n}".`;
+    get().commit((p) => ({ ...p, params: [...(p.params ?? []), { id: newId("param"), name: n, value: Math.round(value) }] }));
+    return null;
+  },
+  updateParam: (id, patch) => {
+    const { project } = get();
+    const cur = (project.params ?? []).find((x) => x.id === id);
+    if (!cur) return null;
+    if (patch.name !== undefined && patch.name !== cur.name) {
+      const n = patch.name.trim();
+      if (!/^[A-Za-z][A-Za-z0-9_]*$/.test(n)) return "Names start with a letter and use only letters, numbers and _.";
+      if ((project.params ?? []).some((x) => x.id !== id && x.name.toLowerCase() === n.toLowerCase())) return `There's already a "${n}".`;
+      get().commit((p) => renameParam(p, cur.name, n));
+      return null;
+    }
+    if (patch.expr !== undefined) {
+      if (patch.expr === null) {
+        get().commit((p) => ({ ...p, params: p.params!.map((x) => (x.id === id ? (({ expr: _e, ...rest }) => rest)(x) : x)) }));
+        return null;
+      }
+      const trial = (project.params ?? []).map((x) => (x.id === id ? { ...x, expr: patch.expr! } : x));
+      const { errors } = solveParams(trial);
+      if (errors.get(id)) return errors.get(id)!;
+      get().commit((p) => ({ ...p, params: trial }));
+      return null;
+    }
+    if (patch.value !== undefined)
+      get().commit((p) => ({ ...p, params: p.params!.map((x) => (x.id === id ? (({ expr: _e, ...rest }) => ({ ...rest, value: Math.round(patch.value!) }))(x) : x)) }));
+    return null;
+  },
+  removeParam: (id) => {
+    const { project } = get();
+    const cur = (project.params ?? []).find((x) => x.id === id);
+    if (!cur) return;
+    if (paramUsed(project, cur.name)) {
+      // Freeze every formula that used it at its current value.
+      get().commit((p) => {
+        const params = (p.params ?? []).filter((x) => x.id !== id);
+        const n = cur.name.toLowerCase();
+        const uses = (e?: string) => !!e && (e.match(/[A-Za-z][A-Za-z0-9_]*/g) ?? []).some((x) => x.toLowerCase() === n);
+        return {
+          ...p,
+          params: params.map((x) => (uses(x.expr) ? (({ expr: _e, ...rest }) => rest)(x) : x)),
+          parts: p.parts.map((x) => {
+            if (!x.exprs) return x;
+            const exprs = Object.fromEntries(Object.entries(x.exprs).filter(([, e]) => !uses(e)));
+            return Object.keys(exprs).length ? { ...x, exprs } : (({ exprs: _e, ...rest }) => rest)(x);
+          }),
+        };
+      });
+    } else get().commit((p) => ({ ...p, params: (p.params ?? []).filter((x) => x.id !== id) }));
+  },
+  setPartExpr: (id, field, expr) => {
+    const { project } = get();
+    const part = project.parts.find((p) => p.id === id);
+    if (!part) return null;
+    if (expr === null || !expr.trim()) {
+      if (!part.exprs?.[field]) return null;
+      const { [field]: _gone, ...rest } = part.exprs;
+      get().commit((p) => ({
+        ...p,
+        parts: p.parts.map((x) => (x.id === id ? (Object.keys(rest).length ? { ...x, exprs: rest } : (({ exprs: _e, ...r }) => r)(x)) : x)),
+      }));
+      return null;
+    }
+    let v: number;
+    try {
+      v = evaluateTicks(expr, project.params);
+    } catch (e) {
+      return (e as Error).message;
+    }
+    if ((field === "length" || field === "width") && v <= 0) return "That works out to zero or less.";
+    if (!hasNames(expr)) {
+      // Plain arithmetic: just a value, nothing to follow.
+      get().commit((p) => ({
+        ...p,
+        parts: p.parts.map((x) => {
+          if (x.id !== id) return x;
+          const moved = setPartField(x, field, v);
+          if (!moved.exprs?.[field]) return moved;
+          const { [field]: _gone, ...rest } = moved.exprs;
+          return Object.keys(rest).length ? { ...moved, exprs: rest } : (({ exprs: _e, ...r }) => r)(moved);
+        }),
+      }));
+      return null;
+    }
+    get().commit((p) => ({
+      ...p,
+      parts: p.parts.map((x) => (x.id === id ? { ...setPartField(x, field, v), exprs: { ...(x.exprs ?? {}), [field]: expr.trim() } } : x)),
+    }));
+    return null;
+  },
+
+  insertTemplate: (res) => {
+    const { project } = get();
+    const origin = project.parts.length ? freeSpot(project) : ([0, 0, 0] as Vec3);
+    const merged = mergeTemplate(project, res, origin);
+    get().commit(() => merged.project);
+    set({ selection: merged.ids, selectedJoint: null, selectedFeature: null, openGroup: null, dialog: null, isolated: null });
+    get().setView(get().view);
+  },
+  arraySelection: (axis, count, step) => {
+    const { selection, project } = get();
+    if (!selection.length || count < 2 || !step) return;
+    const parts = selectedParts(project, selection);
+    const all: Part[] = [];
+    const allJoints: Joint[] = [];
+    const allAsm: Assembly[] = [];
+    for (let i = 1; i < count; i++) {
+      const d: Vec3 = [0, 0, 0];
+      d[axis] = Math.round(step * i);
+      const c = cloneParts(parts, project.joints, d, project.assemblies);
+      all.push(...c.parts);
+      allJoints.push(...c.joints);
+      allAsm.push(...c.assemblies);
+    }
+    get().commit((p) => ({ ...p, parts: [...p.parts, ...all], joints: [...p.joints, ...allJoints], ...withAssemblies(p, allAsm) }));
+    set({ selection: [...selection, ...all.map((x) => x.id)] });
+  },
+  alignSelection: (axis, to) => {
+    const { selection, project } = get();
+    const parts = selectedParts(project, selection);
+    if (parts.length < 2) return;
+    const box = unionBoxes(parts.map(partWorldBox))!;
+    const units = groupUnits(parts);
+    const moved = units.flatMap((u) => {
+      const b = unionBoxes(u.map(partWorldBox))!;
+      const target = to === "min" ? box.min[axis] : to === "max" ? box.max[axis] : (box.min[axis] + box.max[axis]) / 2;
+      const cur = to === "min" ? b.min[axis] : to === "max" ? b.max[axis] : (b.min[axis] + b.max[axis]) / 2;
+      const d: Vec3 = [0, 0, 0];
+      d[axis] = Math.round(target - cur);
+      return translateParts(u, d);
+    });
+    get().commit((p) => replaceParts(p, moved));
+  },
+  distributeSelection: (axis) => {
+    const { selection, project } = get();
+    const units = groupUnits(selectedParts(project, selection));
+    if (units.length < 3) return;
+    const boxes = units.map((u) => ({ u, b: unionBoxes(u.map(partWorldBox))! })).sort((a, b) => a.b.min[axis] - b.b.min[axis]);
+    const first = boxes[0].b;
+    const last = boxes[boxes.length - 1].b;
+    const sizes = boxes.reduce((s, x) => s + (x.b.max[axis] - x.b.min[axis]), 0);
+    const gap = (last.max[axis] - first.min[axis] - sizes) / (boxes.length - 1);
+    let at = first.min[axis];
+    const moved: Part[] = [];
+    for (const x of boxes) {
+      const d: Vec3 = [0, 0, 0];
+      d[axis] = Math.round(at - x.b.min[axis]);
+      moved.push(...translateParts(x.u, d));
+      at += x.b.max[axis] - x.b.min[axis] + gap;
+    }
+    get().commit((p) => replaceParts(p, moved));
+  },
 
   newProject: () =>
-    set({ project: emptyProject(), past: [], future: [], filePath: null, dirty: false, selection: [], selectedJoint: null }),
+    set({
+      project: emptyProject(),
+      past: [],
+      future: [],
+      filePath: null,
+      dirty: false,
+      selection: [],
+      selectedJoint: null,
+      selectedFeature: null,
+      isolated: null,
+      openGroup: null,
+      section: null,
+      dialog: null,
+    }),
   loadProject: (project, filePath) =>
-    set({ project, past: [], future: [], filePath, dirty: false, selection: [], selectedJoint: null, viewNonce: get().viewNonce + 1 }),
+    set({
+      project,
+      past: [],
+      future: [],
+      filePath,
+      dirty: false,
+      selection: [],
+      selectedJoint: null,
+      selectedFeature: null,
+      isolated: null,
+      openGroup: null,
+      section: null,
+      dialog: null,
+      viewNonce: get().viewNonce + 1,
+    }),
   markSaved: (filePath) => set({ filePath, dirty: false }),
   // Renaming isn't an undo step (it would add one per keystroke).
   renameProject: (name) => set({ project: { ...get().project, name }, dirty: true }),
@@ -282,5 +986,138 @@ export const useStore = create<State>((set, get) => ({
   },
 }));
 
+/**
+ * Copies of parts (and the joints among them), moved by `delta` (world ticks).
+ * Parts copied from an assembly land in a new assembly of their own.
+ */
+function cloneParts(
+  parts: Part[],
+  joints: Joint[],
+  delta: Vec3,
+  assemblies: Assembly[] = [],
+): { parts: Part[]; joints: Joint[]; assemblies: Assembly[] } {
+  const idMap = new Map<string, string>();
+  const groupMap = new Map<string, Assembly>();
+  const moved = translateParts(parts, delta);
+  const copies = moved.map((x) => {
+    const id = newId("part");
+    idMap.set(x.id, id);
+    let group: string | undefined;
+    if (x.group) {
+      let g = groupMap.get(x.group);
+      if (!g) {
+        const src = assemblies.find((a) => a.id === x.group);
+        g = { id: newId("asm"), name: src ? copyName(src.name) : "Assembly" };
+        groupMap.set(x.group, g);
+      }
+      group = g.id;
+    }
+    const { hidden: _h, group: _g, ...rest } = x;
+    return { ...rest, id, ...(group ? { group } : {}) };
+  });
+  const js = joints
+    .filter((j) => idMap.has(j.a) && idMap.has(j.b))
+    .map((j) => ({ ...j, id: newId("joint"), a: idMap.get(j.a)!, b: idMap.get(j.b)! }));
+  return { parts: copies, joints: js, assemblies: [...groupMap.values()] };
+}
+
+/** "Drawer" -> "Drawer 2" -> "Drawer 3". */
+function copyName(name: string): string {
+  const m = name.match(/^(.*?)\s+(\d+)$/);
+  return m ? `${m[1]} ${Number(m[2]) + 1}` : `${name} 2`;
+}
+
+const withAssemblies = (p: Project, add: Assembly[]) => (add.length ? { assemblies: [...(p.assemblies ?? []), ...add] } : {});
+
+/** Drop assemblies with fewer than two parts left. */
+function pruneAssemblies(p: Project): Project {
+  if (!p.assemblies?.length) return p;
+  const count = new Map<string, number>();
+  for (const x of p.parts) if (x.group) count.set(x.group, (count.get(x.group) ?? 0) + 1);
+  const keep = p.assemblies.filter((a) => (count.get(a.id) ?? 0) >= 2);
+  if (keep.length === p.assemblies.length) return p;
+  const ids = new Set(keep.map((a) => a.id));
+  const out: Project = {
+    ...p,
+    parts: p.parts.map((x) => (x.group && !ids.has(x.group) ? (({ group: _g, ...rest }) => rest)(x) : x)),
+  };
+  if (keep.length) out.assemblies = keep;
+  else delete out.assemblies;
+  return out;
+}
+
+/** Selected parts bundled so an assembly moves as one unit (for align and distribute). */
+function groupUnits(parts: Part[]): Part[][] {
+  const by = new Map<string, Part[]>();
+  const out: Part[][] = [];
+  for (const p of parts) {
+    if (!p.group) {
+      out.push([p]);
+      continue;
+    }
+    const list = by.get(p.group);
+    if (list) list.push(p);
+    else {
+      const l = [p];
+      by.set(p.group, l);
+      out.push(l);
+    }
+  }
+  return out;
+}
+
+/** Point a new feature at the face the person clicked, if that kind of cut can go there. */
+function applyPickedFace(f: Feature, face: FaceId, d: Vec3) {
+  const fr = faceFrame(face, d);
+  const r16 = (t: number) => Math.max(0, Math.round(t / 4) * 4);
+  const isEdge = face === "edge1" || face === "edge2";
+  const isEnd = face === "end1" || face === "end2";
+  const isFace = face === "face1" || face === "face2";
+  switch (f.type) {
+    case "end-cut":
+      if (isEnd) f.end = face;
+      break;
+    case "taper":
+      if (isEdge || isFace) f.side = face;
+      break;
+    case "notch":
+    case "arc":
+      if (isEdge || isEnd) f.side = face;
+      break;
+    case "dado":
+      if (isEdge || isFace) f.face = face;
+      break;
+    case "groove":
+      if (isEdge || isFace) {
+        f.face = face;
+        f.width = Math.min(f.width, r16(fr.sv / 3) || 4);
+        f.at = r16((fr.sv - f.width) / 2);
+      }
+      break;
+    case "rabbet":
+      if (isFace) f.face = face;
+      break;
+    case "mortise":
+      f.face = face;
+      f.du = Math.min(f.du, r16(fr.su / 2) || 4);
+      f.dv = Math.min(f.dv, r16(fr.sv / 2) || 4);
+      f.u = r16((fr.su - f.du) / 2);
+      f.v = r16((fr.sv - f.dv) / 2);
+      f.depth = Math.min(f.depth, r16(fr.maxDepth / 2) || 4);
+      break;
+    case "hole":
+      f.face = face;
+      f.u = r16(fr.su / 2);
+      f.v = r16(fr.sv / 2);
+      f.diameter = Math.min(f.diameter, r16(Math.min(fr.su, fr.sv) / 2) || 4);
+      f.depth = fr.maxDepth;
+      break;
+    case "edge-profile":
+      break;
+  }
+}
+
 /** Stock name for display, e.g. "2x4" */
 export const stockName = (id: string) => getStock(id).name;
+
+export type { Box };

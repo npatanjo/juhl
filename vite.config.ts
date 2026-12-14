@@ -7,6 +7,8 @@ export default defineConfig({
   clearScreen: false,
   server: { port: 1420, strictPort: true },
   envPrefix: ["VITE_", "TAURI_ENV_"],
-  build: { target: "es2022", chunkSizeWarningLimit: 2000 },
+  build: { target: "es2022", chunkSizeWarningLimit: 3000 },
+  // The CSG engine finds its .wasm file next to itself; don't pre-bundle it.
+  optimizeDeps: { exclude: ["manifold-3d"] },
   test: { include: ["tests/**/*.test.ts"] },
 } as any);

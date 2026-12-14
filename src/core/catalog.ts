@@ -10,7 +10,7 @@ import { feet, inches, type Ticks } from "./units";
 export type StockKind = "board" | "sheet";
 
 /** Which species can come in a given stock. */
-export type SpeciesGroup = "softwood-dimensional" | "board" | "plywood" | "mdf";
+export type SpeciesGroup = "softwood-dimensional" | "board" | "hardwood" | "plywood" | "mdf";
 
 export interface Stock {
   id: string;
@@ -74,6 +74,12 @@ export const STOCK: Stock[] = [
   // 5/4 boards are 1" actual
   board("5/4x4", 1, 3.5, [8, 10, 12], "board"),
   board("5/4x6", 1, 5.5, [8, 10, 12], "board"),
+  // Thick hardwood from a lumberyard, surfaced four sides (6/4 to 1-1/4", 8/4 to 1-3/4")
+  board("6/4x4", 1.25, 3.5, [6, 8, 10], "hardwood"),
+  board("6/4x6", 1.25, 5.5, [6, 8, 10], "hardwood"),
+  board("8/4x4", 1.75, 3.5, [6, 8, 10], "hardwood"),
+  board("8/4x6", 1.75, 5.5, [6, 8, 10], "hardwood"),
+  board("8/4x8", 1.75, 7.25, [6, 8, 10], "hardwood"),
   // Dimensional framing lumber
   board("2x2", 1.5, 1.5, [8], "softwood-dimensional"),
   board("2x3", 1.5, 2.5, [8], "softwood-dimensional"),

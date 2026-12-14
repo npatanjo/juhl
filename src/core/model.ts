@@ -4,7 +4,10 @@
 import { findStock, getStock, maxLength, type Stock } from "./catalog";
 import { findScrew } from "./hardware";
 import { findSpecies, defaultSpecies } from "./species";
-import { IDENTITY, isOrientation, rotatedSize, type Box, type Mat3, type Vec3 } from "./geometry";
+import { featureIssues, featuresKey, type Dims, type Feature } from "./features";
+import { isIdentity, qconj, qnormalize, qrot, quarterTurnOf, type Quat } from "./frame";
+import { apply, IDENTITY, isOrientation, mul, rotatedSize, type Box, type Mat3, type Vec3 } from "./geometry";
+import type { Param, PartField } from "./params";
 import { DEFAULT_SNAP, inches, type Ticks } from "./units";
 
 export interface Part {
@@ -20,9 +23,41 @@ export interface Part {
   pos: Vec3;
   /** Orientation (90° steps). */
   rot: Mat3;
+  /**
+   * Any other angle: a rotation about the world origin applied on top (see
+   * frame.ts). Missing means square to the world. `pos` and `rot` are measured
+   * inside this frame.
+   */
+  frame?: Quat;
+  /** Cuts and shaping, in the part's own coordinates (see features.ts). */
+  features?: Feature[];
+  /** Finish shown in the 3D view and listed in the plan (see finishes.ts). */
+  finishId?: string;
+  /** Hidden in the 3D view (still in the plan). */
+  hidden?: boolean;
+  /** The assembly this part belongs to (see Project.assemblies). */
+  group?: string;
+  /** Formulas that drive this part's size or position (see params.ts). */
+  exprs?: Partial<Record<PartField, string>>;
 }
 
-export type JointType = "screw" | "pocket-screw";
+/** A named group of parts that moves and copies as one: a carcass, a drawer, a door. */
+export interface Assembly {
+  id: string;
+  name: string;
+}
+
+export type JointType = "screw" | "pocket-screw" | "glue" | "dowel" | "housing" | "half-lap" | "mortise-tenon" | "miter";
+
+/** Mortise-and-tenon sizes. The tenon grows out of part A's end into part B. */
+export interface TenonSpec {
+  /** How far the tenon goes into B. */
+  length: Ticks;
+  /** Thickness of the tenon (along A's thickness). */
+  thickness: Ticks;
+  /** Shoulder on each edge (along A's width). */
+  shoulder: Ticks;
+}
 
 export interface Joint {
   id: string;
@@ -31,10 +66,17 @@ export interface Joint {
   a: string;
   /** The part the screws bite into. */
   b: string;
+  /** Screw for screw joints; dowel size for dowel joints. Unused for glue-only joints. */
   screwId: string;
   count: number;
-  /** "Cut into parts" switch from the plan. Phase one joints never modify parts. */
-  modifiesParts: false;
+  /** True for joints that cut into the parts (housings and half-laps). */
+  modifiesParts: boolean;
+  /** Also glue this joint. */
+  glue?: boolean;
+  /** Half-laps: swap which part is cut from below. */
+  flip?: boolean;
+  /** Mortise and tenon sizes. */
+  tenon?: TenonSpec;
 }
 
 export interface ProjectSettings {
@@ -48,6 +90,9 @@ export interface Project {
   parts: Part[];
   joints: Joint[];
   settings: ProjectSettings;
+  /** Named sizes used by formulas. */
+  params?: Param[];
+  assemblies?: Assembly[];
 }
 
 export const DEFAULT_SETTINGS: ProjectSettings = { snap: DEFAULT_SNAP, kerf: inches(1 / 8) };
@@ -76,6 +121,94 @@ export function partBox(p: Part): Box {
   return { min: [...p.pos], max: [p.pos[0] + s[0], p.pos[1] + s[1], p.pos[2] + s[2]] };
 }
 
+/** The part's own size as [length, thickness, width] (features don't change it). */
+export const partDims = (p: Part): Dims => localSize(p);
+
+/** Frame of a part (identity when missing). */
+export const partFrame = (p: Part): Quat => p.frame ?? [0, 0, 0, 1];
+
+/**
+ * Where a point in the part's own coordinates (ticks, 0..length etc.) ends up
+ * in the world (ticks, floats when the part is at an angle).
+ */
+export function localToWorld(p: Part, v: Vec3): Vec3 {
+  const d = localSize(p);
+  const c: Vec3 = [v[0] - d[0] / 2, v[1] - d[1] / 2, v[2] - d[2] / 2];
+  const r = apply(p.rot, c);
+  const s = partSize(p);
+  const inFrame: Vec3 = [r[0] + p.pos[0] + s[0] / 2, r[1] + p.pos[1] + s[1] / 2, r[2] + p.pos[2] + s[2] / 2];
+  return p.frame ? qrot(p.frame, inFrame) : inFrame;
+}
+
+/** Inverse of localToWorld. */
+export function worldToLocal(p: Part, w: Vec3): Vec3 {
+  const inFrame = p.frame ? qrot(qconj(p.frame), w) : w;
+  const s = partSize(p);
+  const d = localSize(p);
+  const c: Vec3 = [inFrame[0] - p.pos[0] - s[0] / 2, inFrame[1] - p.pos[1] - s[1] / 2, inFrame[2] - p.pos[2] - s[2] / 2];
+  // rot is orthogonal, so its inverse is its transpose.
+  const m = p.rot;
+  const t: Mat3 = [m[0], m[3], m[6], m[1], m[4], m[7], m[2], m[5], m[8]];
+  const r = apply(t, c);
+  return [r[0] + d[0] / 2, r[1] + d[1] / 2, r[2] + d[2] / 2];
+}
+
+/** Column-major 4x4 matrix (inches) from the part's own coordinates to the world. */
+export function partMatrix(p: Part): number[] {
+  const o = localToWorld(p, [0, 0, 0]);
+  const ex = localToWorld(p, [64, 0, 0]);
+  const ey = localToWorld(p, [0, 64, 0]);
+  const ez = localToWorld(p, [0, 0, 64]);
+  const col = (e: Vec3) => [(e[0] - o[0]) / 64, (e[1] - o[1]) / 64, (e[2] - o[2]) / 64, 0];
+  return [...col(ex), ...col(ey), ...col(ez), o[0] / 64, o[1] / 64, o[2] / 64, 1];
+}
+
+/** The eight corners of the part's box in world ticks. */
+export function partCorners(p: Part): Vec3[] {
+  const d = localSize(p);
+  const out: Vec3[] = [];
+  for (const x of [0, d[0]]) for (const y of [0, d[1]]) for (const z of [0, d[2]]) out.push(localToWorld(p, [x, y, z]));
+  return out;
+}
+
+/** World-aligned bounding box (ticks; floats for parts at an angle). */
+export function partWorldBox(p: Part): Box {
+  if (!p.frame) return partBox(p);
+  const cs = partCorners(p);
+  const min: Vec3 = [Infinity, Infinity, Infinity];
+  const max: Vec3 = [-Infinity, -Infinity, -Infinity];
+  for (const c of cs)
+    for (let i = 0; i < 3; i++) {
+      min[i] = Math.min(min[i], c[i]);
+      max[i] = Math.max(max[i], c[i]);
+    }
+  return { min, max };
+}
+
+/**
+ * Tidy a part's frame: a frame that is a whole number of quarter turns is
+ * folded into the exact orientation, so the part is square again.
+ */
+export function normalizePart(p: Part): Part {
+  if (!p.frame) return p;
+  const f = qnormalize(p.frame);
+  if (isIdentity(f)) {
+    const { frame: _f, ...rest } = p;
+    return rest;
+  }
+  const q = quarterTurnOf(f);
+  if (!q) return { ...p, frame: f };
+  const corners = partCorners(p).map((c) => c.map((x) => Math.round(x)) as Vec3);
+  const min: Vec3 = [0, 1, 2].map((i) => Math.min(...corners.map((c) => c[i]))) as Vec3;
+  const { frame: _f, ...rest } = p;
+  return { ...rest, rot: mul(q, p.rot), pos: min };
+}
+
+/** Text key for everything that decides a part's cut shape (for grouping and caching). */
+export function shapeKey(p: Part): string {
+  return `${p.stockId}|${p.length}|${p.width}|${featuresKey(p.features)}`;
+}
+
 export function makePart(stockId: string, opts: Partial<Part> = {}): Part {
   const stock = getStock(stockId);
   const defaultLength = stock.kind === "sheet" ? inches(24) : Math.min(inches(24), maxLength(stock));
@@ -88,6 +221,12 @@ export function makePart(stockId: string, opts: Partial<Part> = {}): Part {
     width: opts.width ?? (stock.kind === "sheet" ? inches(12) : stock.width),
     pos: opts.pos ?? [0, 0, 0],
     rot: opts.rot ?? IDENTITY,
+    ...(opts.frame ? { frame: opts.frame } : {}),
+    ...(opts.features?.length ? { features: opts.features } : {}),
+    ...(opts.finishId ? { finishId: opts.finishId } : {}),
+    ...(opts.hidden ? { hidden: true } : {}),
+    ...(opts.group ? { group: opts.group } : {}),
+    ...(opts.exprs && Object.keys(opts.exprs).length ? { exprs: opts.exprs } : {}),
   };
 }
 
@@ -109,6 +248,8 @@ export function partIssues(p: Part): string[] {
   const sp = findSpecies(p.speciesId);
   if (!sp) issues.push(`Unknown species "${p.speciesId}"`);
   else if (!sp.groups.includes(stock.speciesGroup)) issues.push(`${stock.name} isn't usually sold in ${sp.name}.`);
+  const d = localSize(p, stock);
+  for (const f of p.features ?? []) for (const i of featureIssues(f, d)) issues.push(i);
   return issues;
 }
 
@@ -116,7 +257,12 @@ export function partIssues(p: Part): string[] {
 // .furn files
 
 export const FILE_FORMAT = "furnature";
-export const FILE_VERSION = 1;
+/**
+ * 2 added features, frames, finishes and more joint types. 3 added
+ * parameters, formulas, assemblies, mortise-and-tenon and miter joints.
+ * Older files open unchanged.
+ */
+export const FILE_VERSION = 3;
 
 export function serializeProject(p: Project): string {
   return JSON.stringify({ format: FILE_FORMAT, version: FILE_VERSION, project: p }, null, 2);
@@ -149,16 +295,56 @@ export function parseProject(text: string): Project {
       throw new Error(`The project file has a damaged part${part?.name ? ` ("${part.name}")` : ""}.`);
     if (!findSpecies(part.speciesId)) part.speciesId = defaultSpecies(getStock(part.stockId).speciesGroup);
     if (typeof part.name !== "string") part.name = getStock(part.stockId).name;
+    if (part.frame !== undefined) {
+      const f = part.frame;
+      if (!Array.isArray(f) || f.length !== 4 || !f.every((x: unknown) => typeof x === "number" && Number.isFinite(x)))
+        delete part.frame;
+    }
+    if (part.features !== undefined) {
+      if (!Array.isArray(part.features)) delete part.features;
+      else part.features = part.features.filter((f: Feature) => f && typeof f.id === "string" && typeof f.type === "string");
+    }
+    if (part.exprs !== undefined) {
+      if (typeof part.exprs !== "object" || !part.exprs) delete part.exprs;
+      else
+        for (const k of Object.keys(part.exprs))
+          if (!["length", "width", "x", "y", "z"].includes(k) || typeof part.exprs[k] !== "string") delete part.exprs[k];
+    }
+    if (part.group !== undefined && typeof part.group !== "string") delete part.group;
   }
+  const params: Param[] = Array.isArray(p.params)
+    ? p.params.filter((x: Param) => x && typeof x.id === "string" && typeof x.name === "string" && isInt(x.value))
+    : [];
+  const assemblies: Assembly[] = Array.isArray(p.assemblies)
+    ? p.assemblies.filter((x: Assembly) => x && typeof x.id === "string" && typeof x.name === "string")
+    : [];
+  const groupIds = new Set(assemblies.map((a) => a.id));
+  for (const part of p.parts) if (part.group && !groupIds.has(part.group)) delete part.group;
   const ids = new Set(p.parts.map((x: Part) => x.id));
+  const JOINT_TYPES = ["screw", "pocket-screw", "glue", "dowel", "housing", "half-lap", "mortise-tenon", "miter"];
   p.joints = p.joints.filter(
-    (j: Joint) => ids.has(j.a) && ids.has(j.b) && findScrew(j.screwId) && isInt(j.count) && j.count > 0,
+    (j: Joint) =>
+      ids.has(j.a) &&
+      ids.has(j.b) &&
+      JOINT_TYPES.includes(j.type) &&
+      (!["screw", "pocket-screw", "dowel"].includes(j.type) || findScrew(j.screwId)) &&
+      isInt(j.count) &&
+      j.count >= 0,
   );
-  for (const j of p.joints) j.modifiesParts = false;
-  return {
+  for (const j of p.joints) {
+    j.modifiesParts = ["housing", "half-lap", "mortise-tenon", "miter"].includes(j.type);
+    if (j.type === "mortise-tenon") {
+      const t = j.tenon;
+      if (!t || !isInt(t.length) || !isInt(t.thickness) || !isInt(t.shoulder)) delete j.tenon;
+    }
+  }
+  const out: Project = {
     name: typeof p.name === "string" ? p.name : "Untitled",
-    parts: p.parts,
+    parts: p.parts.map(normalizePart),
     joints: p.joints,
     settings: { ...DEFAULT_SETTINGS, ...(p.settings ?? {}) },
   };
+  if (params.length) out.params = params;
+  if (assemblies.length) out.assemblies = assemblies;
+  return out;
 }
