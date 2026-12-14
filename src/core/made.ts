@@ -159,6 +159,7 @@ export interface MaterialBuy {
 
 const fl = (t: Ticks) => formatLength(Math.round(t));
 const round32 = (t: number) => Math.round(t / 2) * 2;
+const round16 = (t: number) => Math.round(t / 4) * 4;
 
 /** A machine or hand step: ok with an owned tool that can do it, else a fallback. */
 function step(
@@ -170,7 +171,8 @@ function step(
   const fits = (t: Tool) =>
     t.caps.some((c) => c.op === op && (opts.size === undefined || c.maxDepth === undefined || opts.size <= c.maxDepth) && (opts.length === undefined || c.maxLength === undefined || opts.length <= c.maxLength));
   const needsOk = (t: Tool) => t.caps.filter((c) => c.op === op).every((c) => (c.needs ?? []).every((id) => findTool(tools, id)?.owned));
-  const owned = tools.filter((t) => t.owned && fits(t) && needsOk(t));
+  const acc = (t: Tool) => Math.max(...t.caps.filter((c) => c.op === op).map((c) => c.accuracy));
+  const owned = tools.filter((t) => t.owned && fits(t) && needsOk(t)).sort((a, b) => acc(b) - acc(a));
   const extra = (opts.extra ?? []).filter((id) => findTool(tools, id)?.owned);
   if (owned.length) return { label, status: "ok", tools: [owned[0].id, ...extra] };
   const candidates = tools.filter((t) => fits(t));
@@ -217,6 +219,10 @@ export function stations(f: TurnedForm, every: Ticks = inches(1 / 2)): Station[]
     .filter((x) => x >= 0 && x <= H)
     .sort((a, b) => a - b)
     .map((at) => ({ at, diameter: round32(2 * rAt(at)) }));
+}
+
+function dedupeStations(list: Station[]): Station[] {
+  return list.filter((s, i) => i === 0 || s.at !== list[i - 1].at);
 }
 
 /** Volume of the solid of revolution of an (r, x) outline closed to the axis, cubic inches. */
@@ -318,13 +324,14 @@ function thrownGroup(g: MadeGroup, f: TurnedForm, body: Material, tools: Tool[])
     body,
     shrink,
     scale,
-    wetHeight: Math.round(wetH),
-    wetDiameter: Math.round(g.dims[2] * scale),
-    wetWall: Math.round(wall * scale),
-    wetBase: Math.round(base * scale),
+    wetHeight: round16(wetH),
+    wetDiameter: round16(g.dims[2] * scale),
+    wetWall: round16(wall * scale),
+    wetBase: round16(base * scale),
     pounds,
     sections,
-    wetStations: stations(wet),
+    // Potters work to 1/16".
+    wetStations: dedupeStations(stations(wet).map((s) => ({ at: round16(s.at), diameter: round16(s.diameter) }))),
     glaze: findGlaze(f.glaze)?.name ?? "Unglazed",
   };
   g.stations = stations(f);
@@ -332,7 +339,7 @@ function thrownGroup(g: MadeGroup, f: TurnedForm, body: Material, tools: Tool[])
   if (!wheel) g.route = "send";
   g.ops = [
     { label: `Wedge ${pounds} lb of ${body.name.toLowerCase()}${sections > 1 ? `, in ${sections} balls` : ""}`, status: "ok", tools: [] },
-    step(tools, "throw", `Throw to ${fl(wetH)} tall and ${fl(g.clay.wetDiameter)} wide (wet size), walls ${fl(g.clay.wetWall)}${sections > 1 ? `, in ${sections} sections joined leather hard` : ""}. Check the outside with the throwing rib and the height with the gauge`, {
+    step(tools, "throw", `Throw to ${fl(round16(wetH))} tall and ${fl(g.clay.wetDiameter)} wide (wet size), walls ${fl(g.clay.wetWall)}${sections > 1 ? `, in ${sections} sections joined leather hard` : ""}. Check the outside with the throwing rib and the height with the gauge`, {
       extra: ["pottery-tools", "printer-3d"],
       fallback: "No wheel checked: throw it at a community studio, or ask a potter to throw it to the printed template.",
     }),
@@ -402,7 +409,7 @@ export function shadePattern(f: TurnedForm): ShadeNumbers {
   const seam = inches(1 / 2);
   let pattern: ShadeNumbers["pattern"];
   if (Math.abs(r2 - r1) < 1) {
-    pattern = { inner: 0, outer: 0, angle: 0, width: Math.round(2 * Math.PI * r2 + seam), height: Math.round(height) };
+    pattern = { inner: 0, outer: 0, angle: 0, width: round16(2 * Math.PI * r2 + seam), height: round16(height) };
   } else {
     const big = Math.max(r1, r2);
     const small = Math.min(r1, r2);
@@ -412,7 +419,7 @@ export function shadePattern(f: TurnedForm): ShadeNumbers {
     const rad = (angle * Math.PI) / 180;
     const width = rad >= Math.PI ? 2 * outer : 2 * outer * Math.sin(rad / 2);
     const h = rad >= Math.PI ? outer * (1 - Math.cos(rad / 2)) : outer - inner * Math.cos(rad / 2);
-    pattern = { inner, outer, angle, width: Math.round(width), height: Math.round(Math.max(h, slant)) };
+    pattern = { inner, outer, angle, width: round16(width), height: round16(Math.max(h, slant)) };
   }
   // Fabric: the pattern's box plus 2" all round, on a 54" bolt.
   const yards = Math.ceil((((pattern.height + inches(4)) / 64 / 36) * Math.max(1, Math.ceil((pattern.width + inches(4)) / inches(54)))) * 4) / 4;
@@ -569,7 +576,7 @@ function cushionGroup(g: MadeGroup, f: CushionForm, m: Material, tools: Tool[]) 
   const n = cushionNumbers(f, L, W, m);
   g.cushion = n;
   g.ops = [
-    step(tools, "cut-foam", `Cut ${n.foam.name.toLowerCase()} to ${fl(n.foam.length)} × ${fl(n.foam.width)} × ${fl(n.foam.thick)} (1/8" over all round for a snug fit)`, {
+    step(tools, "cut-foam", `Cut ${n.foam.name} to ${fl(n.foam.length)} × ${fl(n.foam.width)} × ${fl(n.foam.thick)} (1/8" over all round for a snug fit)`, {
       fallback: "Cut it with a long bread knife, or have the foam shop cut it to size.",
     }),
     { label: "Glue on a layer of Dacron batting and wrap it round the sides", status: "ok", tools: [] },
@@ -643,7 +650,7 @@ export function buildMadeList(parts: Part[], tools: Tool[], firstLabel: (i: numb
         key,
         label: "",
         kind,
-        title: kind === "hardware" ? HARDWARE_ITEMS[(form as HardwareForm).model](form as HardwareForm, dims) : `${TITLE[kind]} ${materialName.toLowerCase()}`,
+        title: kind === "hardware" ? HARDWARE_ITEMS[(form as HardwareForm).model](form as HardwareForm, dims) : `${TITLE[kind]}, ${materialName.toLowerCase()}`,
         parts: [],
         qty: 0,
         dims,

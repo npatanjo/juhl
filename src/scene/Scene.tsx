@@ -20,7 +20,7 @@ import { faceFromNormal, featuresKey, type Feature } from "../core/features";
 import { center, size, unionBoxes, type Box, type Vec3 } from "../core/geometry";
 import { partFeatures, screwPlacements } from "../core/joints";
 import { buildCutList } from "../core/plan";
-import { partWorldBox, type Joint, type Part } from "../core/model";
+import { localSize, partWorldBox, type Joint, type Part } from "../core/model";
 import { formatLength, inches, toInches } from "../core/units";
 import { useStore } from "../store";
 import { CornerHandles, MoveHandles, ResizeHandles, RotateHandles } from "./Handles";
@@ -421,7 +421,7 @@ function Parts() {
       {showHandles && primary && !attach && gizmo === "move" && <MoveHandles primary={primary} />}
       {showHandles && primary && !attach && gizmo === "rotate" && <RotateHandles />}
       {showHandles && primary && !attach && selection.length === 1 && gizmo === "move" && <ResizeHandles part={primary} />}
-      {showHandles && primary && !attach && selection.length === 1 && gizmo === "move" && <CornerHandles part={primary} />}
+      {showHandles && primary && !attach && selection.length === 1 && gizmo === "move" && !primary.form && <CornerHandles part={primary} />}
       {showHandles && primary && !attach && <DimensionLabel part={primary} />}
       {attach?.step === "to" && <AttachMarker point={attach.from.point} normal={attach.from.normal} />}
     </>
@@ -498,6 +498,13 @@ function PartLabels() {
   );
 }
 
+/** "10" tall × 7" round" for a made part. */
+function madeSize(p: Part): string {
+  const d = localSize(p).map((x) => formatLength(Math.round(x)));
+  if (p.form?.kind === "turned") return `${d[0]} tall × ${d[2]} round`;
+  return `${d[0]} × ${d[2]} × ${d[1]}`;
+}
+
 function DimensionLabel({ part }: { part: Part }) {
   const dragging = useStore((s) => s.dragging);
   const selection = useStore((s) => s.selection);
@@ -521,7 +528,7 @@ function DimensionLabel({ part }: { part: Part }) {
   } else
     text = (
       <>
-        <b>{part.name}</b> · {formatLength(part.length)} × {formatLength(part.width)} × {formatLength(stock.thickness)}
+        <b>{part.name}</b> · {part.form ? `${madeSize(part)}` : `${formatLength(part.length)} × ${formatLength(part.width)} × ${formatLength(stock.thickness)}`}
       </>
     );
   return (

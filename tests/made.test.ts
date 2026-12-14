@@ -63,7 +63,7 @@ describe("thrown clay", () => {
     const g = planOf([vase]).made[0];
     expect(g.kind).toBe("thrown");
     expect(g.clay!.scale).toBeCloseTo(1 / 0.88, 6);
-    expect(g.clay!.wetHeight).toBe(Math.round(inches(10) / 0.88));
+    expect(g.clay!.wetHeight).toBe(Math.round(inches(10) / 0.88 / 4) * 4);
     expect(g.clay!.pounds).toBeGreaterThan(2);
     expect(g.clay!.pounds).toBeLessThan(12);
     expect(g.clay!.sections).toBe(1);

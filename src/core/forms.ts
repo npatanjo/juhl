@@ -285,9 +285,9 @@ function tubeExtent(f: TubeForm): { min: Vec3; max: Vec3 } {
 export function nativeSize(f: Form): Vec3 {
   switch (f.kind) {
     case "turned": {
-      const s = profileSamples(f, 6);
-      const h = Math.round(Math.max(...s.map((p) => p[0])));
-      const d = Math.round(2 * Math.max(...s.map((p) => p[1])));
+      // From the points you placed, so sizes read as you typed them (the curve may bulge a hair past them).
+      const h = Math.max(...f.profile.map((p) => p.x));
+      const d = 2 * Math.max(...f.profile.map((p) => p.r));
       return [h, d, d];
     }
     case "tube": {

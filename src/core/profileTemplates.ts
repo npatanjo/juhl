@@ -368,3 +368,71 @@ ${groups.join("\n")}
 <rect x="${W - 1.25}" y="${-top + 0.1}" width="1" height="1" style="fill:none;stroke:#000;stroke-width:0.02"/><text x="${W - 1.25}" y="${-top + 1.35}">1" check square</text>
 </svg>`;
 }
+
+/** A lamp shade's flat pattern, full size, as SVG (cut from styrene; add fabric 1/2" proud). */
+export function shadePatternSvg(p: { inner: number; outer: number; angle: number; width: number; height: number }, title: string): string {
+  const inch = (t: number) => t / TICKS_PER_INCH;
+  const pad = 0.5;
+  let body: string;
+  let W: number;
+  let H: number;
+  if (!p.angle) {
+    W = inch(p.width);
+    H = inch(p.height);
+    body = `<rect x="0" y="0" width="${W}" height="${H}"/><line x1="${W - 0.5}" y1="0" x2="${W - 0.5}" y2="${H}" class="seam"/>`;
+  } else {
+    const R = inch(p.outer);
+    const r = inch(p.inner);
+    const a = (p.angle * Math.PI) / 180;
+    const pt = (rad: number, t: number): [number, number] => [rad * Math.sin(t - a / 2), -rad * Math.cos(t - a / 2)];
+    const large = p.angle > 180 ? 1 : 0;
+    const [ox0, oy0] = pt(R, 0);
+    const [ox1, oy1] = pt(R, a);
+    const [ix0, iy0] = pt(r, 0);
+    const [ix1, iy1] = pt(r, a);
+    const seamT = a - 0.5 / R;
+    const [sx0, sy0] = pt(r, seamT);
+    const [sx1, sy1] = pt(R, seamT);
+    body = `<path d="M${ox0},${oy0} A${R},${R} 0 ${large} 1 ${ox1},${oy1} L${ix1},${iy1} A${r},${r} 0 ${large} 0 ${ix0},${iy0} Z"/><line x1="${sx0}" y1="${sy0}" x2="${sx1}" y2="${sy1}" class="seam"/>`;
+    // Bounding box of the sector.
+    const xs: number[] = [];
+    const ys: number[] = [];
+    for (let k = 0; k <= 64; k++) for (const rad of [r, R]) {
+      const [x, y] = pt(rad, (a * k) / 64);
+      xs.push(x);
+      ys.push(y);
+    }
+    const x0 = Math.min(...xs);
+    const y0 = Math.min(...ys);
+    W = Math.max(...xs) - x0;
+    H = Math.max(...ys) - y0;
+    body = `<g transform="translate(${-x0} ${-y0})">${body}</g>`;
+  }
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${W + 2 * pad}in" height="${H + 2 * pad + 1.6}in" viewBox="${-pad} ${-pad - 1.6} ${W + 2 * pad} ${H + 2 * pad + 1.6}">
+<style>path,rect{fill:none;stroke:#000;stroke-width:0.02}.seam{stroke:#000;stroke-width:0.01;stroke-dasharray:0.1 0.08}text{font:0.18px sans-serif}</style>
+<text x="0" y="-1.2" style="font-size:0.25px">${escapeXml(title)}: shade pattern (full size)</text>
+<text x="0" y="-0.9">Cut on the solid line. The dashed line is the 1/2" seam overlap.</text>
+<rect x="${W - 1}" y="-1.5" width="1" height="1"/><text x="${W - 1}" y="-0.3">1" check</text>
+${body}
+</svg>`;
+}
+
+/** A bent lamination's curve, full size, as SVG: trace it onto the form ribs. */
+export function curveSvg(pts: [number, number][], thick: number, title: string): string {
+  const s = pts.map(([x, y]) => [x / TICKS_PER_INCH, y / TICKS_PER_INCH] as [number, number]);
+  const t = thick / TICKS_PER_INCH;
+  const xs = s.map((p) => p[0]);
+  const ys = s.map((p) => p[1]);
+  const x0 = Math.min(...xs) - 0.5;
+  const y1 = Math.max(...ys) + t + 0.5;
+  const W = Math.max(...xs) - x0 + 0.5;
+  const H = y1 - (Math.min(...ys) - t - 2);
+  const d = (o: number) => offsetLine(s, o).map(([x, y], i) => `${i ? "L" : "M"}${(x - x0).toFixed(3)},${(y1 - y).toFixed(3)}`).join("");
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}in" height="${H + 1}in" viewBox="0 -1 ${W} ${H + 1}">
+<style>path{fill:none;stroke:#000;stroke-width:0.02}.c{stroke-dasharray:0.15 0.1;stroke-width:0.01}text{font:0.18px sans-serif}rect{fill:none;stroke:#000;stroke-width:0.02}</style>
+<text x="0.2" y="-0.6" style="font-size:0.25px">${escapeXml(title)}: bending form curve (full size)</text>
+<text x="0.2" y="-0.3">Solid lines: the two faces of the lamination. Cut the form's top to the lower line.</text>
+<rect x="${W - 1.2}" y="-0.95" width="1" height="1"/>
+<path d="${d(t / 2)}"/><path d="${d(-t / 2)}"/><path class="c" d="${d(0)}"/>
+</svg>`;
+}

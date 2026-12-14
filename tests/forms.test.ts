@@ -77,9 +77,8 @@ describe("turned pieces", () => {
     const f = defaultTurned("clay");
     const [h, d] = nativeSize(f);
     expect(h).toBe(inches(10));
-    // the smooth curve bulges a little past the widest point
-    expect(d / 64).toBeGreaterThan(7.2);
-    expect(d / 64).toBeLessThan(7.4);
+    // from the points as placed
+    expect(d).toBe(2 * inches(3.6));
     // baking at native size changes nothing
     expect(bakeForm(f, h, d)).toEqual(f);
   });
