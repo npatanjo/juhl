@@ -542,7 +542,7 @@ code { font: 12px "SF Mono", ui-monospace, Menlo, Consolas, monospace; backgroun
 .smartbar .menu-wrap > button.sb span { white-space: nowrap; }
 .smartbar button.sb > span { white-space: nowrap; }
 .smartbar .sb-title { display: flex; align-items: center; gap: 6px; }
-.smartbar .menu { max-height: 60vh; overflow-y: auto; }
+.smartbar .menu, .menu.menu-above { max-height: 60vh; overflow-y: auto; }
 @media (max-width: 1180px) {
   .float.smartbar { max-width: calc(100% - 40px); bottom: 12px; }
   .float.right-panel { bottom: 76px; }
