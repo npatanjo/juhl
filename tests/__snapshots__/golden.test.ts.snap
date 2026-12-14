@@ -2115,7 +2115,7 @@ exports[`golden plans > Shell lounge chair and ottoman, full shop 1`] = `
       "clay": undefined,
       "cushion": undefined,
       "dims": [
-        1551.205901639207,
+        1551,
         339.74485109685077,
         1664,
       ],
@@ -2137,7 +2137,7 @@ exports[`golden plans > Shell lounge chair and ottoman, full shop 1`] = `
     },
     {
       "bent": {
-        "flatLength": 1473,
+        "flatLength": 1474,
         "layers": 10,
         "veneer": 4,
         "width": 1664,
@@ -2147,15 +2147,15 @@ exports[`golden plans > Shell lounge chair and ottoman, full shop 1`] = `
       "clay": undefined,
       "cushion": undefined,
       "dims": [
-        1426.6366060228067,
-        262.67061681857393,
+        1427,
+        262.7040063309563,
         1664,
       ],
       "kind": "bent-wood",
       "label": "B",
       "ops": [
         "ok | Build the form: stack and glue MDF or plywood ribs, then shape the top to the curve (print the curve full size and trace it) | ",
-        "ok | Cut 10 veneers 24-1/64" × 27", grain of the face layers along the length | ",
+        "ok | Cut 10 veneers 24-1/32" × 27", grain of the face layers along the length | ",
         "ok | Spread glue (urea resin or Unibond) and press the 10 layers onto the form for 8 hours | ",
         "ok | Trim to 26" wide and to length; expect about 5% spring-back | ",
       ],
@@ -2603,7 +2603,7 @@ exports[`golden plans > Shell lounge chair and ottoman, small shop 1`] = `
       "clay": undefined,
       "cushion": undefined,
       "dims": [
-        1551.205901639207,
+        1551,
         339.74485109685077,
         1664,
       ],
@@ -2625,7 +2625,7 @@ exports[`golden plans > Shell lounge chair and ottoman, small shop 1`] = `
     },
     {
       "bent": {
-        "flatLength": 1473,
+        "flatLength": 1474,
         "layers": 10,
         "veneer": 4,
         "width": 1664,
@@ -2635,15 +2635,15 @@ exports[`golden plans > Shell lounge chair and ottoman, small shop 1`] = `
       "clay": undefined,
       "cushion": undefined,
       "dims": [
-        1426.6366060228067,
-        262.67061681857393,
+        1427,
+        262.7040063309563,
         1664,
       ],
       "kind": "bent-wood",
       "label": "B",
       "ops": [
         "ok | Build the form: stack and glue MDF or plywood ribs, then shape the top to the curve (print the curve full size and trace it) | ",
-        "ok | Cut 10 veneers 24-1/64" × 27", grain of the face layers along the length | ",
+        "ok | Cut 10 veneers 24-1/32" × 27", grain of the face layers along the length | ",
         "missing | Spread glue (urea resin or Unibond) and press the 10 layers onto the form for 8 hours | Needs clamps or a vacuum bag: check one in Tools, or have a shop press it.",
         "ok | Trim to 26" wide and to length; expect about 5% spring-back | ",
       ],
@@ -3246,7 +3246,7 @@ exports[`golden plans > Sling chair, tube frame, full shop 1`] = `
       "clay": undefined,
       "cushion": undefined,
       "dims": [
-        1345.556220528876,
+        1346,
         88.95371358828737,
         256,
       ],
@@ -3276,7 +3276,7 @@ exports[`golden plans > Sling chair, tube frame, full shop 1`] = `
       "clay": undefined,
       "cushion": undefined,
       "dims": [
-        1220.0291720292196,
+        1220,
         211.61605630576932,
         1472,
       ],
@@ -3296,7 +3296,7 @@ exports[`golden plans > Sling chair, tube frame, full shop 1`] = `
     },
     {
       "bent": {
-        "flatLength": 1030,
+        "flatLength": 1029,
         "layers": 1,
         "veneer": 12,
         "width": 1446,
@@ -3306,14 +3306,14 @@ exports[`golden plans > Sling chair, tube frame, full shop 1`] = `
       "clay": undefined,
       "cushion": undefined,
       "dims": [
-        1025.3526519438683,
-        62.96176007397877,
+        1025,
+        62.96175630782046,
         1446,
       ],
       "kind": "sling",
       "label": "G",
       "ops": [
-        "ok | Cut leather 22-3/32" × 22-19/32" | ",
+        "ok | Cut leather 22-5/64" × 22-19/32" | ",
         "ok | Bevel the edges, fold each end round its rail and stitch or rivet a loop | ",
       ],
       "qty": 1,
@@ -3518,7 +3518,7 @@ exports[`golden plans > Sling chair, tube frame, small shop 1`] = `
       "clay": undefined,
       "cushion": undefined,
       "dims": [
-        1345.556220528876,
+        1346,
         88.95371358828737,
         256,
       ],
@@ -3548,7 +3548,7 @@ exports[`golden plans > Sling chair, tube frame, small shop 1`] = `
       "clay": undefined,
       "cushion": undefined,
       "dims": [
-        1220.0291720292196,
+        1220,
         211.61605630576932,
         1472,
       ],
@@ -3568,7 +3568,7 @@ exports[`golden plans > Sling chair, tube frame, small shop 1`] = `
     },
     {
       "bent": {
-        "flatLength": 1030,
+        "flatLength": 1029,
         "layers": 1,
         "veneer": 12,
         "width": 1446,
@@ -3578,14 +3578,14 @@ exports[`golden plans > Sling chair, tube frame, small shop 1`] = `
       "clay": undefined,
       "cushion": undefined,
       "dims": [
-        1025.3526519438683,
-        62.96176007397877,
+        1025,
+        62.96175630782046,
         1446,
       ],
       "kind": "sling",
       "label": "G",
       "ops": [
-        "ok | Cut leather 22-3/32" × 22-19/32" | ",
+        "ok | Cut leather 22-5/64" × 22-19/32" | ",
         "workaround | Bevel the edges, fold each end round its rail and stitch or rivet a loop | Stitch by hand with an awl, or have a saddler finish the loops.",
       ],
       "qty": 1,

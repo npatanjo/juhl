@@ -13,7 +13,7 @@ import {
   type FormKind,
   type FormOf,
 } from "../core/forms";
-import { addTubeCorner, changeMaterial, keepProfileOrder } from "../core/madeEdit";
+import { addTubeCorner, changeMaterial, fitMadePart, keepProfileOrder } from "../core/madeEdit";
 import { FOAMS, GLAZES, materialsOf, findMaterial, type MaterialKind } from "../core/materials";
 import { madeOf, partIssues, type MadeOf, type MadePart, type Part, type Project } from "../core/model";
 import { getSpecies } from "../core/species";
@@ -278,7 +278,9 @@ function CurveEditor(props: {
   const snap = useStore((s) => s.project.settings.snap);
   const svg = useRef<SVGSVGElement>(null);
   const [picked, setPicked] = useState<number | null>(null);
-  const drag = useRef<{ i: number; moved: boolean } | null>(null);
+  // The part as it was when the drag began: every live update is worked out from it,
+  // in the coordinates the drag started in.
+  const drag = useRef<{ i: number; moved: boolean; start: Part } | null>(null);
   // While a dot is dragged, the editor shows and edits its own copy of the points in a frozen view,
   // so the picture doesn't rescale or re-zero under the pointer as the shape changes.
   const [dragView, setDragView] = useState<{ vb: number[]; points: CPoint[] } | null>(null);
@@ -315,17 +317,17 @@ function CurveEditor(props: {
   const keepOrder = (pts: CPoint[], i: number, a: number) => (turned ? keepProfileOrder(pts.map((p) => p.a), i, a) : a);
 
   const apply = (pts: CPoint[], live: boolean) => {
-    const fn = replacing(part.id, (p) => ({ ...p, form: onPoints(pts) }));
     const st = useStore.getState();
-    if (live) st.dragUpdate(fn);
-    else st.commit(fn);
+    const start = drag.current?.start;
+    if (live && start) st.dragUpdate(replacing(part.id, () => fitMadePart(start, { ...start, form: onPoints(pts) })));
+    else st.commit(replacing(part.id, (p) => ({ ...p, form: onPoints(pts) })));
   };
 
   const down = (i: number) => (e: RPointerEvent) => {
     e.stopPropagation();
     (e.target as Element).setPointerCapture(e.pointerId);
     setPicked(i);
-    drag.current = { i, moved: false };
+    drag.current = { i, moved: false, start: part };
   };
   const move = (e: RPointerEvent) => {
     const d = drag.current;

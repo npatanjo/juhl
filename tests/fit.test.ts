@@ -65,3 +65,11 @@ describe("fitMadePart", () => {
     expect(fitMadePart(p, p)).toBe(p);
   });
 });
+
+describe("made parts are sized in whole ticks", () => {
+  it("even when the size comes from a shape's measured size", () => {
+    const f = defaultBent("seat");
+    const p = makePart(MADE_STOCK, { form: f, length: nativeSize(f)[0], width: inches(20) });
+    expect(Number.isInteger(p.length)).toBe(true);
+  });
+});

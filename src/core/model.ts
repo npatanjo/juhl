@@ -249,8 +249,9 @@ export function shapeKey(p: Part): string {
 export function makePart(stockId: string, opts: Partial<BoardPart> | Partial<MadePart> = {}): Part {
   const stock = getStock(stockId);
   const defaultLength = stock.kind === "sheet" ? inches(24) : Math.min(inches(24), maxLength(stock));
-  const length = opts.length ?? defaultLength;
-  const width = opts.width ?? (stock.kind === "sheet" ? inches(12) : stock.width);
+  // Whole ticks: a made part's size often comes from its shape's measured size.
+  const length = Math.round(opts.length ?? defaultLength);
+  const width = Math.round(opts.width ?? (stock.kind === "sheet" ? inches(12) : stock.width));
   const base: BoardPart = {
     id: newId("part"),
     name: opts.name ?? stock.name,
