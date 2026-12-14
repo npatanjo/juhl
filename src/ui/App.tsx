@@ -36,7 +36,11 @@ export function confirmDiscard(): boolean {
 export function App() {
   const screen = useStore((s) => s.screen);
   const setScreen = useStore((s) => s.setScreen);
-  const project = useStore((s) => s.project);
+  // Only what the header needs: subscribing to the whole design would redraw
+  // the entire app, 3D view included, on every step of a drag.
+  const projectName = useStore((s) => s.project.name);
+  const partCount = useStore((s) => s.project.parts.length);
+  const openGroupName = useStore((s) => (s.openGroup ? s.project.assemblies?.find((a) => a.id === s.openGroup)?.name : undefined));
   const dirty = useStore((s) => s.dirty);
   const canUndo = useStore((s) => s.past.length > 0);
   const canRedo = useStore((s) => s.future.length > 0);
@@ -75,7 +79,7 @@ export function App() {
   };
   const doImage = async () => {
     try {
-      if (viewRef.canvas) await saveCanvasImage(viewRef.canvas, `${project.name || "Furnature"}.png`);
+      if (viewRef.canvas) await saveCanvasImage(viewRef.canvas, `${useStore.getState().project.name || "Furnature"}.png`);
     } catch (e) {
       setError(`Couldn't save the picture: ${(e as Error).message ?? e}`);
     }
@@ -233,8 +237,8 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    document.title = `${project.name}${dirty ? " •" : ""} — Furnature`;
-  }, [project.name, dirty]);
+    document.title = `${projectName}${dirty ? " •" : ""} — Furnature`;
+  }, [projectName, dirty]);
 
   return (
     <div className="app">
@@ -247,7 +251,7 @@ export function App() {
           <div className="isep" />
           <input
             className="project-name"
-            value={project.name}
+            value={projectName}
             aria-label="Project name"
             onChange={(e) => useStore.getState().renameProject(e.target.value)}
           />
@@ -345,7 +349,7 @@ export function App() {
               </button>
             </div>
           )}
-          {project.parts.length === 0 && !renderMode && (
+          {partCount === 0 && !renderMode && (
             <div className="empty-hint">
               <div className="empty-card">
                 <BrandMark size={34} />
@@ -372,7 +376,7 @@ export function App() {
           )}
           {openGroup && !measuring && !attach && (
             <div className="mode-hint">
-              Editing “{project.assemblies?.find((a) => a.id === openGroup)?.name}”. Click outside or press Esc to close it.
+              Editing “{openGroupName}”. Click outside or press Esc to close it.
             </div>
           )}
           <Dialogs />

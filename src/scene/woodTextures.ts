@@ -236,14 +236,20 @@ export function woodTexture(speciesId: string, kind: TexKind): THREE.Texture {
   return t;
 }
 
-/** Small swatch (data URL) for species pickers. */
+const swatches = new Map<string, string>();
+
+/** Small swatch (data URL) for species pickers. Made once per species: encoding it is slow. */
 export function swatch(speciesId: string): string {
+  const hit = swatches.get(speciesId);
+  if (hit) return hit;
   const tex = woodTexture(speciesId, "face");
   const img = tex.image as HTMLCanvasElement;
   const [c, g] = makeCanvas(128, 64);
   // About 6" x 3" of board.
   g.drawImage(img, 0, 0, img.width / 4, img.height / 2, 0, 0, 128, 64);
-  return c.toDataURL();
+  const url = c.toDataURL();
+  swatches.set(speciesId, url);
+  return url;
 }
 
 export { hash as hashString };

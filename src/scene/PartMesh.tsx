@@ -16,6 +16,8 @@ import { useStore } from "../store";
 import { BUMP, materialTexture, metalEnvironment } from "./materialTextures";
 import { END_TEX_INCHES, FACE_TEX_INCHES, hashString, woodTexture } from "./woodTextures";
 
+const NO_RAYCAST = () => {};
+
 /** True once the CSG engine has loaded (cut parts are boxes until then). */
 export function useShapesReady(): boolean {
   const [ready, setReady] = useState(false);
@@ -245,6 +247,8 @@ export const PartMesh = memo(function PartMesh({ part, features, selected, xray,
           quaternion={quaternion}
           castShadow
           receiveShadow
+          // Nothing can be picked mid-drag, so skip hit-testing a curved part's thousands of triangles on every pointer move.
+          raycast={dragging ? NO_RAYCAST : THREE.Mesh.prototype.raycast}
           onClick={(e) => onSelect(part.id, e)}
           onPointerOver={(e) => {
             e.stopPropagation();

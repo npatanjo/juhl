@@ -33,7 +33,21 @@ every change, so:
 - Design logic lives in `src/core/` with no UI imports, and has tests in
   `tests/`. UI is in `src/ui/`, the 3D view in `src/scene/`.
 - Open the app with `?debug` to get `window.__furnature` (store, camera, scene,
-  toScreen) for browser testing.
+  gl, three (R3F state getter), toScreen, templates, templateDefaults,
+  examples) for browser testing. Insert a template with
+  `store.getState().insertTemplate(t.build(templateDefaults(t)))`.
+
+## Keeping drags smooth
+
+- Snapping (`src/core/snapping.ts`) looks things up through a per-shape grid
+  and caches each part's surfaces by shape, so curved parts with thousands of
+  facets stay fast. `tests/snapIndex.test.ts` checks the grid finds exactly
+  what checking every pair would; keep it passing if you change snapping.
+- Touch checks run the CSG engine; `SnapSession.along` takes a time budget per
+  pointer move and caches answers, so a drag never waits on them.
+- Don't subscribe a big component (App, panels) to the whole `project`: it
+  re-renders everything, 3D view included, on every step of a drag. Select
+  only the fields it shows.
 
 ## Made parts (turned, thrown, bent, soft, bought)
 

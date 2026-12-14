@@ -34,7 +34,7 @@ import { partFeatures } from "../core/joints";
 import { localSize, localToWorld, newId, partBox, partFrame, partSize, partWorldBox, worldToLocal, type Part, type Project } from "../core/model";
 import { evaluateTicks } from "../core/params";
 import { partLimits } from "../core/shapes";
-import { movingEnd, roundSnap, SnapSession, worldSolid, type SnapPart, type SnapResult } from "../core/snapping";
+import { movingEnd, roundSnap, SnapSession, warmShape, worldSolid, type SnapPart, type SnapResult } from "../core/snapping";
 import { formatLength, inches, parseLength, snap, toInches, type Ticks } from "../core/units";
 import { rotateParts, translateParts, useStore } from "../store";
 
@@ -48,6 +48,8 @@ const RENDER_ORDER = 20;
 
 /** Snap reach on screen: things this many pixels away pull in. */
 const SNAP_PX = 12;
+/** Time (ms) a pointer move may spend checking touches against curved parts before it settles for what it has. */
+const SNAP_BUDGET_MS = 6;
 
 const _v = new THREE.Vector3();
 const _fwd = new THREE.Vector3();
@@ -234,6 +236,39 @@ function snapParts(project: Project, moving: Set<string>): { moving: SnapPart[];
   };
 }
 
+/**
+ * While nothing is happening, work out every part's snapping surfaces, so
+ * picking up a part doesn't stall on it (curved parts have thousands of
+ * facets). Runs in small slices when the browser is idle.
+ */
+export function SnapWarmup() {
+  const project = useStore((s) => s.project);
+  const dragging = useStore((s) => s.dragging);
+  useEffect(() => {
+    if (dragging) return;
+    const idle: (cb: (d: { timeRemaining(): number }) => void) => number =
+      (window as any).requestIdleCallback ?? ((cb: (d: { timeRemaining(): number }) => void) => window.setTimeout(() => cb({ timeRemaining: () => 8 }), 50));
+    const cancelIdle: (id: number) => void = (window as any).cancelIdleCallback ?? window.clearTimeout;
+    const byId = new Map(project.parts.map((p) => [p.id, p]));
+    const queue = project.parts.filter((p) => !p.hidden);
+    let id = 0;
+    const work = (d: { timeRemaining(): number }) => {
+      while (queue.length && d.timeRemaining() > 2) {
+        const p = queue.shift()!;
+        warmShape(p, partFeatures(p, project.joints, byId));
+      }
+      if (queue.length) id = idle(work);
+    };
+    // Wait for edits to settle first.
+    const t = window.setTimeout(() => (id = idle(work)), 400);
+    return () => {
+      window.clearTimeout(t);
+      cancelIdle(id);
+    };
+  }, [project, dragging]);
+  return null;
+}
+
 /** Move the start parts by `delta` (ticks, in the primary's frame). */
 function moveBy(start: Map<string, Part>, frame: Quat, delta: Vec3) {
   const worldDelta = qrot(frame, delta);
@@ -320,7 +355,7 @@ export function MoveHandles({ primary }: { primary: Part }) {
     const delta: Vec3 = [0, 0, 0];
     let hit: SnapResult | null = null;
     const solve = (dir: THREE.Vector3, raw: number, base: Vec3): number => {
-      const h = free ? null : d.session.along(toVec(dir), base, raw, reach);
+      const h = free ? null : d.session.along(toVec(dir), base, raw, reach, SNAP_BUDGET_MS);
       if (h) hit = h;
       return h ? roundSnap(h.s * 64, h.kind) : free ? Math.round(raw * 64) : snap(Math.round(raw * 64), step);
     };
@@ -796,7 +831,7 @@ function PushPull(props: { part: Part; axis: Axis; atMax: boolean; localAxis: 0 
       const raw = t - d.from;
       const start0 = localAxis === 0 ? d.part.length : d.part.width;
       const reach = Math.min(1.5, Math.max(1 / 32, SNAP_PX * worldPerPixel(camera, d.origin, height)));
-      const hit = e.nativeEvent.altKey ? null : d.session.along(toVec(d.dir), [0, 0, 0], raw, reach);
+      const hit = e.nativeEvent.altKey ? null : d.session.along(toVec(d.dir), [0, 0, 0], raw, reach, SNAP_BUDGET_MS);
       let extent: Ticks;
       if (hit) extent = start0 + roundSnap(hit.s * 64, hit.kind);
       else {
