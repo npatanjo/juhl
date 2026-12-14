@@ -5,15 +5,15 @@ import {
   defaultBent,
   defaultTube,
   formDims,
+  fairSamples,
   materialChoices,
-  smoothCurve,
   TUBE_PRESETS,
   type CushionStyle,
   type Form,
   type FormKind,
   type FormOf,
 } from "../core/forms";
-import { addTubeCorner, changeMaterial, fitMadePart, keepProfileOrder } from "../core/madeEdit";
+import { addTubeCorner, changeMaterial, fairCurve, fitMadePart, keepProfileOrder, softMove } from "../core/madeEdit";
 import { FOAMS, GLAZES, materialsOf, findMaterial, type MaterialKind } from "../core/materials";
 import { madeOf, partIssues, type MadeOf, type MadePart, type Part, type Project } from "../core/model";
 import { getSpecies } from "../core/species";
@@ -280,7 +280,13 @@ function CurveEditor(props: {
   const [picked, setPicked] = useState<number | null>(null);
   // The part as it was when the drag began: every live update is worked out from it,
   // in the coordinates the drag started in.
-  const drag = useRef<{ i: number; moved: boolean; start: Part } | null>(null);
+  const drag = useRef<{ i: number; moved: boolean; start: Part; points: CPoint[] } | null>(null);
+  // Smooth dragging: the dots beside the one you drag follow part of the way. Alt (Option) flips it while held.
+  const [smooth, setSmooth] = useState(() => localStorage.getItem("furnature.smoothCurve") === "1");
+  const toggleSmooth = (on: boolean) => {
+    setSmooth(on);
+    localStorage.setItem("furnature.smoothCurve", on ? "1" : "0");
+  };
   // While a dot is dragged, the editor shows and edits its own copy of the points in a frozen view,
   // so the picture doesn't rescale or re-zero under the pointer as the shape changes.
   const [dragView, setDragView] = useState<{ vb: number[]; points: CPoint[] } | null>(null);
@@ -290,7 +296,7 @@ function CurveEditor(props: {
   // Screen space: x right, y up. Turned: x = radius (mirrored), y = height. Bent: x = along, y = up.
   const toXY = (p: { a: number; b: number }): [number, number] => (turned ? [p.b, p.a] : [p.a, p.b]);
   const fromXY = (x: number, y: number): { a: number; b: number } => (turned ? { a: y, b: x } : { a: x, b: y });
-  const curve = useMemo(() => smoothCurve(points, 16).map((p) => toXY({ a: p[0], b: p[1] })), [points, turned]);
+  const curve = useMemo(() => fairSamples(points, 1.5).map((p) => toXY({ a: p[0], b: p[1] })), [points, turned]);
   const xs = curve.map((p) => p[0]);
   const ys = curve.map((p) => p[1]);
   const minX = turned ? -Math.max(...xs) : Math.min(...xs);
@@ -327,7 +333,7 @@ function CurveEditor(props: {
     e.stopPropagation();
     (e.target as Element).setPointerCapture(e.pointerId);
     setPicked(i);
-    drag.current = { i, moved: false, start: part };
+    drag.current = { i, moved: false, start: part, points: props.points };
   };
   const move = (e: RPointerEvent) => {
     const d = drag.current;
@@ -339,7 +345,9 @@ function CurveEditor(props: {
     }
     const [x, y] = toLocal(e);
     const ab = fromXY(Math.max(turned ? 0 : -Infinity, x), y);
-    const next = view.points.map((p, k) => (k === d.i ? { ...p, a: keepOrder(view.points, k, snapT(ab.a)), b: snapT(ab.b) } : p));
+    const a = keepOrder(d.points, d.i, snapT(ab.a));
+    const b = snapT(ab.b);
+    const next = smooth !== e.altKey ? softMove(d.points, d.i, a, b, turned) : d.points.map((p, k) => (k === d.i ? { ...p, a, b } : p));
     setDragView({ vb: view.vb, points: next });
     apply(next, true);
   };
@@ -376,7 +384,7 @@ function CurveEditor(props: {
   const path = (pts: [number, number][]) => pts.map((p, i) => `${i ? "L" : "M"}${p[0].toFixed(2)},${(-p[1]).toFixed(2)}`).join("");
   const mirrored = turned ? [...curve].reverse().map(([x, y]) => [-x, y] as [number, number]) : [];
   const silhouette = turned ? path([[0, curve[0][1]], ...curve, [0, curve[curve.length - 1][1]], ...mirrored.map((p) => p)]) : "";
-  const bent = !turned && props.thick ? bentOutline({ kind: "bent", curve: points.map((p) => ({ x: p.a, y: p.b })), thick: props.thick }, 16) : null;
+  const bent = !turned && props.thick ? bentOutline({ kind: "bent", curve: points.map((p) => ({ x: p.a, y: p.b })), thick: props.thick }, { turn: 1.5 }) : null;
   const sel = picked !== null && picked < points.length ? points[picked] : null;
 
   return (
@@ -463,6 +471,21 @@ function CurveEditor(props: {
       ) : (
         <p className="muted small">Pick a dot to type its size.</p>
       )}
+      <div className="ce-smooth">
+        <label className="check-row" title="The dots beside the one you drag follow part of the way, so the curve bends instead of kinking. Hold Alt (Option) while dragging to switch it for that drag.">
+          <input type="checkbox" checked={smooth} onChange={(e) => toggleSmooth(e.target.checked)} />
+          Smooth drag
+        </label>
+        <button
+          className="link"
+          disabled={points.length < 3}
+          onClick={() => apply(fairCurve(points, turned, picked), false)}
+          title={picked !== null ? "Even out the curve around the picked dot. Click again to smooth more." : "Even out the whole curve. Click again to smooth more."}
+        >
+          {picked !== null ? "Smooth around dot" : "Smooth curve"}
+        </button>
+        <p className="muted small">Dots beside the one you drag follow along. Hold Alt (⌥) to switch it for one drag.</p>
+      </div>
     </div>
   );
 }

@@ -819,6 +819,9 @@ button { border-radius: 8px; padding: 6px 11px; font-weight: 500; }
 .ce-dot:active { cursor: grabbing; }
 .ce-point { margin-top: 8px; }
 .ce-actions { display: flex; justify-content: space-between; align-items: center; }
+.ce-smooth { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 2px 8px; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
+.ce-smooth .check-row { white-space: nowrap; }
+.ce-smooth p { grid-column: 1 / -1; margin: 0; }
 .preset-row { display: flex; flex-wrap: wrap; gap: 4px; margin: 2px 0 10px; }
 .chip { padding: 4px 10px; border-radius: 999px; font-size: 12px; background: var(--surface-sunk); color: var(--text); border: 0; cursor: pointer; }
 .chip:hover { background: var(--surface-hover); }

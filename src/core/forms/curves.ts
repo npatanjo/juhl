@@ -7,8 +7,14 @@ import type { Vec3 } from "../geometry";
  * sharp points and at the ends. `per` samples per span.
  */
 export function smoothCurve(pts: { a: number; b: number; sharp?: boolean }[], per = 12): [number, number][] {
+  return markedCurve(pts, per).out;
+}
+
+/** smoothCurve, plus which samples are the dots themselves. */
+function markedCurve(pts: { a: number; b: number; sharp?: boolean }[], per: number): { out: [number, number][]; dots: Set<number> } {
   const n = pts.length;
-  if (n < 3) return pts.map((p) => [p.a, p.b]);
+  const dots = new Set<number>([0]);
+  if (n < 3) return { out: pts.map((p) => [p.a, p.b]), dots: new Set(pts.map((_, i) => i)) };
   const P = pts.map((p) => [p.a, p.b] as [number, number]);
   const out: [number, number][] = [P[0]];
   const knot = (a: [number, number], b: [number, number]) => Math.max(1e-6, Math.sqrt(Math.hypot(b[0] - a[0], b[1] - a[1])));
@@ -19,6 +25,7 @@ export function smoothCurve(pts: { a: number; b: number; sharp?: boolean }[], pe
     const endCorner = i + 2 >= n || pts[i + 1].sharp;
     if (startCorner && endCorner) {
       out.push(p2);
+      dots.add(out.length - 1);
       continue;
     }
     // At a corner, mirror the next point so the curve leaves in a straight line toward it.
@@ -40,6 +47,54 @@ export function smoothCurve(pts: { a: number; b: number; sharp?: boolean }[], pe
       const B1 = lerp(A1, A2, t0, t2, t);
       const B2 = lerp(A2, A3, t1, t3, t);
       out.push(lerp(B1, B2, t1, t2, t));
+    }
+    // End exactly on the dot.
+    out[out.length - 1] = p2;
+    dots.add(out.length - 1);
+  }
+  return { out, dots };
+}
+
+/** How finely curves are sampled for solids: the most a smooth outline turns between samples (degrees). */
+export const curveTurn = (detail: number) => (detail < 1 ? 4.5 : detail < 2 ? 1.5 : 0.8);
+
+/**
+ * The same smooth curve as `smoothCurve`, sampled by how much it bends rather
+ * than a fixed count per span: points go wherever the direction has turned
+ * more than `maxTurnDeg` (or the span is longer than `maxStep`, ticks) since
+ * the last one. Tight bends get many points and straight runs few, so the
+ * outline looks smooth without piling up triangles. Every dot you placed is
+ * kept.
+ */
+export function fairSamples(pts: { a: number; b: number; sharp?: boolean }[], maxTurnDeg: number, maxStep = Infinity): [number, number][] {
+  const { out: dense, dots } = markedCurve(pts, 160);
+  if (pts.length < 3 || dense.length < 3) return dense;
+  const limit = (maxTurnDeg * Math.PI) / 180;
+  const dir = (a: [number, number], b: [number, number]) => Math.atan2(b[1] - a[1], b[0] - a[0]);
+  const turn = (x: number, y: number) => {
+    const d = Math.abs(x - y) % (2 * Math.PI);
+    return d > Math.PI ? 2 * Math.PI - d : d;
+  };
+  const out: [number, number][] = [dense[0]];
+  let last = dense[0];
+  let lastDot = true;
+  let bent = 0;
+  let prev = dir(dense[0], dense[1]);
+  for (let i = 1; i < dense.length; i++) {
+    const p = dense[i];
+    const end = dots.has(i) || i === dense.length - 1;
+    const next = i + 1 < dense.length ? dir(p, dense[i + 1]) : prev;
+    bent += turn(prev, next);
+    prev = next;
+    // Keep this sample once the curve has turned enough since the last one (or gone far enough).
+    const far = i + 1 < dense.length && Math.hypot(dense[i + 1][0] - last[0], dense[i + 1][1] - last[1]) > maxStep;
+    if (end || bent >= limit || far) {
+      // A sample just short of a dot makes a sliver, which shades as a line: drop it.
+      if (end && !lastDot && out.length > 1 && bent < limit / 2) out.pop();
+      out.push(p);
+      last = p;
+      lastDot = end;
+      bent = 0;
     }
   }
   return out;

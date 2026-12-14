@@ -23,7 +23,9 @@ import { partLabels } from "../core/plan";
 import { localSize, partWorldBox, type Joint, type Part } from "../core/model";
 import { formatLength, inches, toInches } from "../core/units";
 import { useStore } from "../store";
-import { CornerHandles, MoveHandles, ResizeHandles, RotateHandles } from "./Handles";
+import { TEMPLATES, templateDefaults } from "../core/templates";
+import { EXAMPLES } from "../examples";
+import { CornerHandles, MoveHandles, ResizeHandles, RotateHandles, SnapWarmup } from "./Handles";
 import { PartMesh, useShapesReady } from "./PartMesh";
 
 /** Camera and canvas, shared with the box-select overlay outside the canvas. */
@@ -64,6 +66,7 @@ export function Scene() {
       {!renderMode && <Floor />}
       <Parts />
       <ShadowUpdates />
+      {!renderMode && <SnapWarmup />}
       <Screws />
       <PartLabels />
       <MeasureTool />
@@ -689,7 +692,7 @@ function MeasureTool() {
 
 /** Shares the camera with code outside the canvas, and exposes test helpers with ?debug. */
 function ViewBridge() {
-  const { camera, gl, controls, scene } = useThree() as any;
+  const { camera, gl, controls, scene, get: getThree } = useThree() as any;
   useEffect(() => {
     viewRef.camera = camera;
     viewRef.canvas = gl.domElement;
@@ -698,6 +701,11 @@ function ViewBridge() {
     const w = window as any;
     w.__furnature = {
       store: useStore,
+      gl,
+      three: getThree,
+      templates: TEMPLATES,
+      templateDefaults,
+      examples: EXAMPLES,
       camera,
       scene,
       toScreen: (x: number, y: number, z: number) => {

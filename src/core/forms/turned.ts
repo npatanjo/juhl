@@ -1,7 +1,7 @@
 /** Turned pieces: a profile spun round the part's length (wood, clay, spun metal, shades). */
 import type { CrossSection, ManifoldToplevel } from "manifold-3d";
 import { inches, TICKS_PER_INCH } from "../units";
-import { del, isInt, segmentsFor, smoothCurve } from "./curves";
+import { curveTurn, del, fairSamples, isInt, segmentsFor, smoothCurve } from "./curves";
 import type { FormDef } from "./def";
 import type { ProfilePoint, SolidOpts, TurnedForm } from "./types";
 
@@ -12,6 +12,15 @@ export function profileSamples(f: TurnedForm, per = 12): [number, number][] {
   return smoothCurve(
     f.profile.map((p) => ({ a: p.x, b: p.r, sharp: p.sharp })),
     per,
+  ).map(([x, r]) => [x, Math.max(0, r)]);
+}
+
+/** The outside of a turned piece for building its solid: sampled by how much it bends (see fairSamples). */
+export function profileOutline(f: TurnedForm, maxTurnDeg: number): [number, number][] {
+  return fairSamples(
+    f.profile.map((p) => ({ a: p.x, b: p.r, sharp: p.sharp })),
+    maxTurnDeg,
+    inches(1),
   ).map(([x, r]) => [x, Math.max(0, r)]);
 }
 
@@ -67,7 +76,7 @@ export function defaultTurned(kind: "wood" | "clay" | "metal" | "shade"): Turned
 /** The half-section of a turned piece in (r, x) inches, ready to revolve. */
 export function turnedSection(m: ManifoldToplevel, f: TurnedForm, o: SolidOpts): CrossSection | null {
   const draft = o.detail < 1;
-  const s = profileSamples(f, draft ? 5 : 12).map(([x, r]) => [r * IN, x * IN] as [number, number]);
+  const s = profileOutline(f, curveTurn(o.detail)).map(([x, r]) => [r * IN, x * IN] as [number, number]);
   if (s.length < 2) return null;
   const x0 = s[0][1];
   const x1 = s[s.length - 1][1];

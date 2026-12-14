@@ -8,7 +8,7 @@
  */
 import Module, { type Manifold, type ManifoldToplevel } from "manifold-3d";
 import { cuttersFor, type Box3, type Cutter, type Dims, type Feature } from "./features";
-import { DRAFT_DETAIL, FULL_DETAIL, formSolid, type Form, type SolidOpts } from "./forms";
+import { DRAFT_DETAIL, FULL_DETAIL, VIEW_DETAIL, formSolid, type Form, type SolidOpts } from "./forms";
 import type { Axis, Vec3 } from "./geometry";
 import { TICKS_PER_INCH } from "./units";
 
@@ -226,66 +226,96 @@ export function solidMesh(solid: Manifold): MeshData {
   const vp = mesh.vertProperties;
   const tv = mesh.triVerts;
   const nt = tv.length / 3;
-  const faceN = new Float32Array(nt * 3);
-  const area = new Float32Array(nt);
-  for (let t = 0; t < nt; t++) {
-    const [a, b, c] = [tv[t * 3], tv[t * 3 + 1], tv[t * 3 + 2]];
-    const ax = vp[a * np], ay = vp[a * np + 1], az = vp[a * np + 2];
-    const e1 = [vp[b * np] - ax, vp[b * np + 1] - ay, vp[b * np + 2] - az];
-    const e2 = [vp[c * np] - ax, vp[c * np + 1] - ay, vp[c * np + 2] - az];
-    const n = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]];
-    const len = Math.hypot(n[0], n[1], n[2]) || 1;
-    faceN.set([n[0] / len, n[1] / len, n[2] / len], t * 3);
-    area[t] = len / 2;
-  }
-  // Triangles around each vertex.
   const nv = vp.length / np;
-  const around: number[][] = Array.from({ length: nv }, () => []);
-  for (let t = 0; t < nt; t++) for (let k = 0; k < 3; k++) around[tv[t * 3 + k]].push(t);
+  // (Typed arrays and plain loops: the fine meshes run to a couple of hundred thousand triangles.)
+  const faceN = new Float32Array(nt * 3);
+  // The angle at each corner: normals are blended by it, so a thin sliver
+  // next to a big triangle doesn't pull the shading (it would show as a line).
+  const corner = new Float32Array(nt * 3);
+  const kinds = new Uint8Array(nt);
+  for (let t = 0; t < nt; t++) {
+    const a = tv[t * 3] * np, b = tv[t * 3 + 1] * np, c = tv[t * 3 + 2] * np;
+    const abx = vp[b] - vp[a], aby = vp[b + 1] - vp[a + 1], abz = vp[b + 2] - vp[a + 2];
+    const acx = vp[c] - vp[a], acy = vp[c + 1] - vp[a + 1], acz = vp[c + 2] - vp[a + 2];
+    const bcx = vp[c] - vp[b], bcy = vp[c + 1] - vp[b + 1], bcz = vp[c + 2] - vp[b + 2];
+    const nx = aby * acz - abz * acy, ny = abz * acx - abx * acz, nz = abx * acy - aby * acx;
+    const len = Math.hypot(nx, ny, nz) || 1;
+    faceN[t * 3] = nx / len;
+    faceN[t * 3 + 1] = ny / len;
+    faceN[t * 3 + 2] = nz / len;
+    const lab = Math.hypot(abx, aby, abz) || 1, lac = Math.hypot(acx, acy, acz) || 1, lbc = Math.hypot(bcx, bcy, bcz) || 1;
+    const angle = (x: number) => Math.acos(x > 1 ? 1 : x < -1 ? -1 : x);
+    corner[t * 3] = angle((abx * acx + aby * acy + abz * acz) / (lab * lac));
+    corner[t * 3 + 1] = angle((-abx * bcx - aby * bcy - abz * bcz) / (lab * lbc));
+    corner[t * 3 + 2] = Math.PI - corner[t * 3] - corner[t * 3 + 1];
+    const x = Math.abs(nx), y = Math.abs(ny), z = Math.abs(nz);
+    kinds[t] = x >= y && x >= z ? 0 : y >= z ? 1 : 2;
+  }
+  // Corners around each vertex (triangle * 3 + corner), packed.
+  const start = new Uint32Array(nv + 1);
+  for (let i = 0; i < nt * 3; i++) start[tv[i] + 1]++;
+  for (let v = 0; v < nv; v++) start[v + 1] += start[v];
+  const fill = start.slice(0, nv);
+  const around = new Uint32Array(nt * 3);
+  for (let i = 0; i < nt * 3; i++) around[fill[tv[i]]++] = i;
 
-  const order = Array.from({ length: nt }, (_, t) => t);
-  const kindOf = (t: number) => {
-    const x = Math.abs(faceN[t * 3]), y = Math.abs(faceN[t * 3 + 1]), z = Math.abs(faceN[t * 3 + 2]);
-    return x >= y && x >= z ? 0 : y >= z ? 1 : 2;
-  };
-  const kinds = order.map(kindOf);
-  order.sort((a, b) => kinds[a] - kinds[b]);
-
+  // Triangles sorted by kind: ends, faces, edges.
+  const counts = [0, 0, 0];
+  for (let t = 0; t < nt; t++) counts[kinds[t]]++;
+  const next = [0, counts[0], counts[0] + counts[1]];
   const positions = new Float32Array(nt * 9);
   const normals = new Float32Array(nt * 9);
   const kind = new Uint8Array(nt);
-  order.forEach((t, i) => {
+  for (let t = 0; t < nt; t++) {
+    const i = next[kinds[t]]++;
     kind[i] = kinds[t];
-    const fn = [faceN[t * 3], faceN[t * 3 + 1], faceN[t * 3 + 2]];
+    const fx = faceN[t * 3], fy = faceN[t * 3 + 1], fz = faceN[t * 3 + 2];
     for (let k = 0; k < 3; k++) {
       const v = tv[t * 3 + k];
-      positions.set([vp[v * np], vp[v * np + 1], vp[v * np + 2]], i * 9 + k * 3);
+      const o = i * 9 + k * 3;
+      positions[o] = vp[v * np];
+      positions[o + 1] = vp[v * np + 1];
+      positions[o + 2] = vp[v * np + 2];
       let sx = 0, sy = 0, sz = 0;
-      for (const o of around[v]) {
-        const on = [faceN[o * 3], faceN[o * 3 + 1], faceN[o * 3 + 2]];
-        if (on[0] * fn[0] + on[1] * fn[1] + on[2] * fn[2] < CREASE) continue;
-        sx += on[0] * area[o];
-        sy += on[1] * area[o];
-        sz += on[2] * area[o];
+      for (let j = start[v]; j < start[v + 1]; j++) {
+        const cn = around[j];
+        const u = (cn / 3) | 0;
+        const ox = faceN[u * 3], oy = faceN[u * 3 + 1], oz = faceN[u * 3 + 2];
+        if (ox * fx + oy * fy + oz * fz < CREASE) continue;
+        const w = corner[cn];
+        sx += ox * w;
+        sy += oy * w;
+        sz += oz * w;
       }
       const l = Math.hypot(sx, sy, sz) || 1;
-      normals.set([sx / l, sy / l, sz / l], i * 9 + k * 3);
+      normals[o] = sx / l;
+      normals[o + 1] = sy / l;
+      normals[o + 2] = sz / l;
     }
-  });
+  }
   return { positions, normals, kind, triangles: nt };
 }
 
 const meshCache = new Map<string, MeshData | null>();
+/** The fine meshes for looking at are big: keep fewer of them. */
+const viewCache = new Map<string, MeshData | null>();
+
+/**
+ * How finely to build: "full" for snapping, drawings and plans; "draft" while
+ * a shape is being dragged; "view" for curved parts at rest in the 3D view.
+ */
+export type MeshLevel = "draft" | "full" | "view";
 
 /** Cached triangles for a part shape. Returns null until the CSG engine has loaded. */
-export function partMeshData(key: string, d: Dims, features: Feature[], others: OtherCut[] = [], form?: Form, draft = false): MeshData | null {
+export function partMeshData(key: string, d: Dims, features: Feature[], others: OtherCut[] = [], form?: Form, level: MeshLevel = "full"): MeshData | null {
   if (!wasm) return null;
-  if (draft) key += "~draft";
-  const hit = meshCache.get(key);
+  if (level !== "full") key += `~${level}`;
+  const cache = level === "view" ? viewCache : meshCache;
+  const hit = cache.get(key);
   if (hit !== undefined) return hit;
   let data: MeshData | null = null;
   try {
-    const s = buildSolid(d, features, others, form, draft ? DRAFT_DETAIL : FULL_DETAIL);
+    const s = buildSolid(d, features, others, form, level === "draft" ? DRAFT_DETAIL : level === "view" ? VIEW_DETAIL : FULL_DETAIL);
     if (s) {
       data = s.numTri() > 0 ? solidMesh(s) : null;
       s.delete();
@@ -293,9 +323,40 @@ export function partMeshData(key: string, d: Dims, features: Feature[], others: 
   } catch (e) {
     console.error("Couldn't build the part shape", e);
   }
-  if (meshCache.size > 400) meshCache.delete(meshCache.keys().next().value!);
-  meshCache.set(key, data);
+  cache.set(key, data);
+  trim(level);
   return data;
+}
+
+/** Fine meshes kept, by total triangles (each is about 70 bytes): about 100 MB, enough for a room of curved parts. */
+const VIEW_TRIANGLES = 1_500_000;
+
+/** Drop the oldest meshes past the cache's limit. */
+function trim(level: MeshLevel) {
+  if (level !== "view") {
+    while (meshCache.size > 400) meshCache.delete(meshCache.keys().next().value!);
+    return;
+  }
+  let total = 0;
+  for (const d of viewCache.values()) total += d?.triangles ?? 0;
+  while (total > VIEW_TRIANGLES && viewCache.size > 1) {
+    const k = viewCache.keys().next().value!;
+    total -= viewCache.get(k)?.triangles ?? 0;
+    viewCache.delete(k);
+  }
+}
+
+/** Store a mesh built elsewhere (the display worker). */
+export function putMeshData(key: string, level: MeshLevel, data: MeshData | null): void {
+  const cache = level === "view" ? viewCache : meshCache;
+  const k = level === "full" ? key : `${key}~${level}`;
+  cache.set(k, data);
+  trim(level);
+}
+
+/** Already built at this level (no work to get it)? */
+export function hasMeshData(key: string, level: MeshLevel): boolean {
+  return (level === "view" ? viewCache : meshCache).has(level === "full" ? key : `${key}~${level}`);
 }
 
 /** The material a set of features removes (for highlighting a cut), as mesh data. */

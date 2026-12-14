@@ -100,16 +100,72 @@ export function partShape(part: Part, features: Feature[], keep?: (local: Vec3) 
   const key = featuresKey(features) + formKey(part.form);
   const hit = shapeCache.get(part);
   if (hit && hit.key === key && hit.ready === shapesReady()) return hit.shape;
-  const shape = buildShape(part, features, undefined, localSize(part));
+  const shape = placeShape(localShape(localSize(part), features, part.form), partMatrix(part));
   shapeCache.set(part, { key, ready: shapesReady(), shape });
   return shape;
 }
 
 const shapeCache = new WeakMap<Part, { key: string; ready: boolean; shape: SnapShape }>();
 
+/**
+ * A part's surfaces in its own coordinates (inches), by shape. Moving a part
+ * only moves these: a curved part's thousands of facets are sorted out once,
+ * not every time it's picked up.
+ */
+const localShapes = new Map<string, SnapShape>();
+const IDENTITY = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+
+function localShape(d: Dims, features: Feature[], form?: Form): SnapShape {
+  const key = `${shapesReady() ? 1 : 0}|${meshKey(d, features, form)}`;
+  const hit = localShapes.get(key);
+  if (hit) {
+    // Most recently used goes last, so the oldest is first out.
+    localShapes.delete(key);
+    localShapes.set(key, hit);
+    return hit;
+  }
+  const shape = buildTriangles(localTriangles(d, features, form), IDENTITY);
+  localShapes.set(key, shape);
+  if (localShapes.size > 400) localShapes.delete(localShapes.keys().next().value!);
+  return shape;
+}
+
+/** A shape moved into place by a part's matrix (turns and shifts only). */
+function placeShape(s: SnapShape, m: number[]): SnapShape {
+  const pt = (v: Vec3): Vec3 => [
+    m[0] * v[0] + m[4] * v[1] + m[8] * v[2] + m[12],
+    m[1] * v[0] + m[5] * v[1] + m[9] * v[2] + m[13],
+    m[2] * v[0] + m[6] * v[1] + m[10] * v[2] + m[14],
+  ];
+  const t: Vec3 = [m[12], m[13], m[14]];
+  const faces = s.faces.map((f): PlanarFace => {
+    const n = sub(pt(f.n), t);
+    const tris = new Array<number>(f.tris.length);
+    for (let i = 0; i < f.tris.length; i += 3) {
+      const x = f.tris[i], y = f.tris[i + 1], z = f.tris[i + 2];
+      tris[i] = m[0] * x + m[4] * y + m[8] * z + m[12];
+      tris[i + 1] = m[1] * x + m[5] * y + m[9] * z + m[13];
+      tris[i + 2] = m[2] * x + m[6] * y + m[10] * z + m[14];
+    }
+    return { n, d: f.d + dot(n, t), tris, area: f.area };
+  });
+  const verts = s.verts.map(pt);
+  const min: Vec3 = [Infinity, Infinity, Infinity];
+  const max: Vec3 = [-Infinity, -Infinity, -Infinity];
+  for (const v of verts)
+    for (let j = 0; j < 3; j++) {
+      min[j] = Math.min(min[j], v[j]);
+      max[j] = Math.max(max[j], v[j]);
+    }
+  return { faces, verts, edges: s.edges.map(([a, b]) => [pt(a), pt(b)] as [Vec3, Vec3]), min, max };
+}
+
 function buildShape(part: Part, features: Feature[], keep: ((local: Vec3) => boolean) | undefined, dims: Dims): SnapShape {
-  const tri = localTriangles(dims, features, part.form);
-  const m = partMatrix(part);
+  return buildTriangles(localTriangles(dims, features, part.form), partMatrix(part), keep);
+}
+
+/** Surfaces from a part's triangles (its own inches), placed by matrix `m`. */
+function buildTriangles(tri: ArrayLike<number>, m: number[], keep?: (local: Vec3) => boolean): SnapShape {
   const toWorld = (x: number, y: number, z: number): Vec3 => [
     m[0] * x + m[4] * y + m[8] * z + m[12],
     m[1] * x + m[5] * y + m[9] * z + m[13],
@@ -161,29 +217,36 @@ function buildShape(part: Part, features: Feature[], keep: ((local: Vec3) => boo
   return { faces: [...faces.values()], verts: [...verts.values()], edges, min, max };
 }
 
+/** Get a part's snapping surfaces ready ahead of a drag (it's the slow part of picking up a curved part). */
+export function warmShape(part: Part, features: Feature[]): void {
+  shapeIndex(partShape(part, features));
+}
+
 /** Is `p` on the face (within `eps` inches of one of its triangles)? `p` must already lie in its plane. */
 export function onFace(f: PlanarFace, p: Vec3, eps = 1e-4): boolean {
   const t = f.tris;
+  const [px, py, pz] = p;
+  const [nx, ny, nz] = f.n;
+  // Each edge must have p on its inner side (or within eps of it).
+  const side = (ux: number, uy: number, uz: number, vx: number, vy: number, vz: number) => {
+    const ex = vx - ux, ey = vy - uy, ez = vz - uz;
+    const el = Math.hypot(ex, ey, ez) || 1;
+    const qx = px - ux, qy = py - uy, qz = pz - uz;
+    // (e x q) . n
+    return ((ey * qz - ez * qy) * nx + (ez * qx - ex * qz) * ny + (ex * qy - ey * qx) * nz) / el;
+  };
   for (let i = 0; i < t.length; i += 9) {
-    const a: Vec3 = [t[i], t[i + 1], t[i + 2]];
-    const b: Vec3 = [t[i + 3], t[i + 4], t[i + 5]];
-    const c: Vec3 = [t[i + 6], t[i + 7], t[i + 8]];
-    // Each edge must have p on its inner side (or within eps of it).
-    let inside = true;
-    for (const [u, v] of [
-      [a, b],
-      [b, c],
-      [c, a],
-    ] as [Vec3, Vec3][]) {
-      const e = sub(v, u);
-      const el = Math.hypot(e[0], e[1], e[2]) || 1;
-      const s = dot(cross(e, sub(p, u)), f.n) / el;
-      if (s < -eps) {
-        inside = false;
-        break;
-      }
-    }
-    if (inside) return true;
+    const ax = t[i], ay = t[i + 1], az = t[i + 2];
+    const bx = t[i + 3], by = t[i + 4], bz = t[i + 5];
+    const cx = t[i + 6], cy = t[i + 7], cz = t[i + 8];
+    // Outside the triangle's box: can't be on it.
+    if (px < Math.min(ax, bx, cx) - eps || px > Math.max(ax, bx, cx) + eps) continue;
+    if (py < Math.min(ay, by, cy) - eps || py > Math.max(ay, by, cy) + eps) continue;
+    if (pz < Math.min(az, bz, cz) - eps || pz > Math.max(az, bz, cz) + eps) continue;
+    if (side(ax, ay, az, bx, by, bz) < -eps) continue;
+    if (side(bx, by, bz, cx, cy, cz) < -eps) continue;
+    if (side(cx, cy, cz, ax, ay, az) < -eps) continue;
+    return true;
   }
   return false;
 }
@@ -210,38 +273,196 @@ const MIN_FLUSH_AREA = 0.1;
 const GRAZE = 0.02;
 
 /**
+ * Where things are in a shape, for finding what's near a point quickly: a
+ * grid of cells, each listing the faces and sharp edges that pass through it,
+ * and the larger faces grouped by which way they face. Curved parts (turned,
+ * thrown, shells, cushions) have thousands of small facets, and checking
+ * every corner against every facet made dragging near them crawl.
+ */
+interface ShapeIndex {
+  cell: number;
+  faces: Map<number, number[]>;
+  edges: Map<number, number[]>;
+  /** Faces of MIN_FLUSH_AREA or more, by direction, under both n and -n. */
+  byNormal: Map<number, number[]>;
+}
+
+const indexes = new WeakMap<SnapShape, ShapeIndex>();
+
+/** One number per cell (cells are well within 65,536 of the origin: over a thousand feet). */
+const cellKey = (x: number, y: number, z: number) => ((x + 65536) * 131072 + (y + 65536)) * 131072 + (z + 65536);
+
+function eachCell(cell: number, lo: Vec3, hi: Vec3, fn: (key: number) => void) {
+  const a = lo.map((v) => Math.floor(v / cell));
+  const b = hi.map((v) => Math.floor(v / cell));
+  for (let x = a[0]; x <= b[0]; x++) for (let y = a[1]; y <= b[1]; y++) for (let z = a[2]; z <= b[2]; z++) fn(cellKey(x, y, z));
+}
+
+/** Directions are grouped in steps of 1/100: parallel faces (within 1/1000) share a group or sit next door. */
+const NORMAL_STEP = 100;
+const normalKey = (x: number, y: number, z: number) => cellKey(x, y, z);
+
+function shapeIndex(shape: SnapShape): ShapeIndex {
+  const hit = indexes.get(shape);
+  if (hit) return hit;
+  const span = Math.max(1e-6, ...[0, 1, 2].map((j) => shape.max[j] - shape.min[j]));
+  // About 40 cells across the largest side, never finer than 1/4".
+  const cell = Math.max(0.25, span / 40);
+  const faces = new Map<number, number[]>();
+  const edges = new Map<number, number[]>();
+  const byNormal = new Map<number, number[]>();
+  const put = <K,>(m: Map<K, number[]>, k: K, i: number) => {
+    const list = m.get(k);
+    if (list) {
+      if (list[list.length - 1] !== i) list.push(i);
+    } else m.set(k, [i]);
+  };
+  shape.faces.forEach((f, i) => {
+    // Each triangle on its own, so a long curved band doesn't fill every cell of its box.
+    const t = f.tris;
+    for (let k = 0; k < t.length; k += 9) {
+      const lo: Vec3 = [Math.min(t[k], t[k + 3], t[k + 6]), Math.min(t[k + 1], t[k + 4], t[k + 7]), Math.min(t[k + 2], t[k + 5], t[k + 8])];
+      const hi: Vec3 = [Math.max(t[k], t[k + 3], t[k + 6]), Math.max(t[k + 1], t[k + 4], t[k + 7]), Math.max(t[k + 2], t[k + 5], t[k + 8])];
+      eachCell(cell, lo, hi, (key) => put(faces, key, i));
+    }
+    if (f.area >= MIN_FLUSH_AREA) {
+      const q = f.n.map((x) => Math.round(x * NORMAL_STEP));
+      put(byNormal, normalKey(q[0], q[1], q[2]), i);
+      put(byNormal, normalKey(-q[0], -q[1], -q[2]), i);
+    }
+  });
+  shape.edges.forEach(([a, b], i) => {
+    const lo: Vec3 = [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.min(a[2], b[2])];
+    const hi: Vec3 = [Math.max(a[0], b[0]), Math.max(a[1], b[1]), Math.max(a[2], b[2])];
+    eachCell(cell, lo, hi, (key) => put(edges, key, i));
+  });
+  const idx = { cell, faces, edges, byNormal };
+  indexes.set(shape, idx);
+  return idx;
+}
+
+/**
+ * Indices in `grid` near a box (padded by `pad`), each once. A box spanning
+ * more cells than there are items just returns everything.
+ */
+function nearby(idx: ShapeIndex, grid: Map<number, number[]>, count: number, lo: Vec3, hi: Vec3, pad: number, seen: Uint32Array, stamp: number): number[] {
+  const out: number[] = [];
+  const a = lo.map((v) => Math.floor((v - pad) / idx.cell));
+  const b = hi.map((v) => Math.floor((v + pad) / idx.cell));
+  const cells = (b[0] - a[0] + 1) * (b[1] - a[1] + 1) * (b[2] - a[2] + 1);
+  if (cells > count + 64) {
+    for (let i = 0; i < count; i++) out.push(i);
+    return out;
+  }
+  for (let x = a[0]; x <= b[0]; x++)
+    for (let y = a[1]; y <= b[1]; y++)
+      for (let z = a[2]; z <= b[2]; z++) {
+        const list = grid.get(cellKey(x, y, z));
+        if (!list) continue;
+        for (const i of list)
+          if (seen[i] !== stamp) {
+            seen[i] = stamp;
+            out.push(i);
+          }
+      }
+  return out;
+}
+
+/** A stamp array for de-duplicating lookups, reused between calls. */
+let seenBuf = new Uint32Array(1024);
+let stampNo = 0;
+function stamps(n: number): Uint32Array {
+  if (seenBuf.length < n) {
+    seenBuf = new Uint32Array(Math.max(n, seenBuf.length * 2));
+    stampNo = 0;
+  }
+  return seenBuf;
+}
+function nextStamp(): number {
+  stampNo++;
+  if (stampNo >= 0xffffffff) {
+    seenBuf.fill(0);
+    stampNo = 1;
+  }
+  return stampNo;
+}
+
+/** Pairs of faces (moving, target, cos of the angle between) that can line up flush: parallel, both big enough. */
+const parallelCache = new WeakMap<SnapShape, WeakMap<SnapShape, [PlanarFace, PlanarFace, number][]>>();
+
+function parallelFaces(m: SnapShape, t: SnapShape): [PlanarFace, PlanarFace, number][] {
+  let byTarget = parallelCache.get(m);
+  if (!byTarget) parallelCache.set(m, (byTarget = new WeakMap()));
+  const hit = byTarget.get(t);
+  if (hit) return hit;
+  const tIdx = shapeIndex(t);
+  const out: [PlanarFace, PlanarFace, number][] = [];
+  for (const g of m.faces) {
+    if (g.area < MIN_FLUSH_AREA) continue;
+    const q = g.n.map((x) => Math.round(x * NORMAL_STEP));
+    const seen = stamps(t.faces.length);
+    const stamp = nextStamp();
+    for (let dx = -1; dx <= 1; dx++)
+      for (let dy = -1; dy <= 1; dy++)
+        for (let dz = -1; dz <= 1; dz++)
+          for (const fi of tIdx.byNormal.get(normalKey(q[0] + dx, q[1] + dy, q[2] + dz)) ?? []) {
+            if (seen[fi] === stamp) continue;
+            seen[fi] = stamp;
+            const f = t.faces[fi];
+            const c = dot(g.n, f.n);
+            if (Math.abs(c) >= 1 - 1e-6) out.push([g, f, c]);
+          }
+  }
+  byTarget.set(t, out);
+  return out;
+}
+
+/** The box covering segment p + dir * [s0, s1]. */
+function sweptBox(p: Vec3, dir: Vec3, s0: number, s1: number): [Vec3, Vec3] {
+  const lo: Vec3 = [0, 0, 0];
+  const hi: Vec3 = [0, 0, 0];
+  for (let j = 0; j < 3; j++) {
+    const u = p[j] + dir[j] * s0;
+    const v = p[j] + dir[j] * s1;
+    lo[j] = Math.min(u, v);
+    hi[j] = Math.max(u, v);
+  }
+  return [lo, hi];
+}
+
+/**
  * Every place along `dir` (unit, world) where the moving shapes, shifted by
  * `base`, touch or line up with a target, within `reach` inches of `raw`.
  */
 export function snapCandidates(moving: SnapShape[], targets: SnapShape[], dir: Vec3, base: Vec3, raw: number, reach: number): SnapCandidate[] {
   const out: SnapCandidate[] = [];
   const near = (s: number) => Number.isFinite(s) && Math.abs(s - raw) <= reach;
+  const s0 = raw - reach;
+  const s1 = raw + reach;
   // The space the moving shapes sweep through while within reach.
   const sweepMin: Vec3 = [Infinity, Infinity, Infinity];
   const sweepMax: Vec3 = [-Infinity, -Infinity, -Infinity];
   for (const m of moving)
-    for (const s of [raw - reach, raw + reach])
+    for (const s of [s0, s1])
       for (let j = 0; j < 3; j++) {
         sweepMin[j] = Math.min(sweepMin[j], m.min[j] + base[j] + dir[j] * s);
         sweepMax[j] = Math.max(sweepMax[j], m.max[j] + base[j] + dir[j] * s);
       }
   const pad = 1e-3;
+  // How far off a face a point can be and still count as on it (onFace's eps), plus rounding.
+  const slack = 1e-3;
+  const back = scale(dir, -1);
 
   targets.forEach((t, ti) => {
+    const tIdx = shapeIndex(t);
     // Flush and face-to-face: parallel faces, any distance apart sideways (like lining up with a box face).
     for (const m of moving)
-      for (const g of m.faces) {
-        if (g.area < MIN_FLUSH_AREA) continue;
+      for (const [g, f, c] of parallelFaces(m, t)) {
         const gd = dot(g.n, dir);
         if (Math.abs(gd) < GRAZE) continue;
         const gPlane = g.d + dot(g.n, base);
-        for (const f of t.faces) {
-          if (f.area < MIN_FLUSH_AREA) continue;
-          const c = dot(g.n, f.n);
-          if (Math.abs(c) < 1 - 1e-6) continue;
-          const s = c > 0 ? (f.d - gPlane) / gd : (-f.d - gPlane) / gd;
-          if (near(s)) out.push({ s, kind: c > 0 ? "flush" : "inline", target: ti });
-        }
+        const s = c > 0 ? (f.d - gPlane) / gd : (-f.d - gPlane) / gd;
+        if (near(s)) out.push({ s, kind: c > 0 ? "flush" : "inline", target: ti });
       }
 
     // Touching at an angle only matters close by.
@@ -249,33 +470,73 @@ export function snapCandidates(moving: SnapShape[], targets: SnapShape[], dir: V
     if (!overlaps) return;
 
     for (const m of moving) {
+      const mIdx = shapeIndex(m);
       // A moving corner lands on a target face.
-      for (const f of t.faces) {
-        const fd = dot(f.n, dir);
-        if (Math.abs(fd) < GRAZE) continue;
-        for (const v0 of m.verts) {
-          const v = add(v0, base);
-          const s = (f.d - dot(f.n, v)) / fd;
+      // (Plain numbers in these loops: they run over thousands of corners on every pointer move.)
+      const fSeen = stamps(t.faces.length);
+      const lo: Vec3 = [0, 0, 0];
+      const hi: Vec3 = [0, 0, 0];
+      const hit: Vec3 = [0, 0, 0];
+      const swept = (x: number, y: number, z: number, d: Vec3) => {
+        lo[0] = Math.min(x + d[0] * s0, x + d[0] * s1);
+        hi[0] = Math.max(x + d[0] * s0, x + d[0] * s1);
+        lo[1] = Math.min(y + d[1] * s0, y + d[1] * s1);
+        hi[1] = Math.max(y + d[1] * s0, y + d[1] * s1);
+        lo[2] = Math.min(z + d[2] * s0, z + d[2] * s1);
+        hi[2] = Math.max(z + d[2] * s0, z + d[2] * s1);
+      };
+      const meets = (a: SnapShape) =>
+        hi[0] >= a.min[0] - slack && lo[0] <= a.max[0] + slack &&
+        hi[1] >= a.min[1] - slack && lo[1] <= a.max[1] + slack &&
+        hi[2] >= a.min[2] - slack && lo[2] <= a.max[2] + slack;
+      for (const v0 of m.verts) {
+        const vx = v0[0] + base[0], vy = v0[1] + base[1], vz = v0[2] + base[2];
+        swept(vx, vy, vz, dir);
+        if (!meets(t)) continue;
+        for (const fi of nearby(tIdx, tIdx.faces, t.faces.length, lo, hi, slack, fSeen, nextStamp())) {
+          const f = t.faces[fi];
+          const fd = dot(f.n, dir);
+          if (Math.abs(fd) < GRAZE) continue;
+          const s = (f.d - (f.n[0] * vx + f.n[1] * vy + f.n[2] * vz)) / fd;
           if (!near(s)) continue;
-          if (onFace(f, add(v, scale(dir, s)))) out.push({ s, kind: "corner", target: ti });
+          hit[0] = vx + dir[0] * s;
+          hit[1] = vy + dir[1] * s;
+          hit[2] = vz + dir[2] * s;
+          if (onFace(f, hit)) out.push({ s, kind: "corner", target: ti });
         }
       }
-      // A target corner lands on a moving face.
-      for (const g of m.faces) {
-        const gd = dot(g.n, dir);
-        if (Math.abs(gd) < GRAZE) continue;
-        const gPlane = g.d + dot(g.n, base);
-        for (const w of t.verts) {
-          const s = (dot(g.n, w) - gPlane) / gd;
+      // A target corner lands on a moving face (looked up where the moving part started).
+      const gSeen = stamps(m.faces.length);
+      for (const w of t.verts) {
+        const wx = w[0] - base[0], wy = w[1] - base[1], wz = w[2] - base[2];
+        swept(wx, wy, wz, back);
+        if (!meets(m)) continue;
+        for (const gi of nearby(mIdx, mIdx.faces, m.faces.length, lo, hi, slack, gSeen, nextStamp())) {
+          const g = m.faces[gi];
+          const gd = dot(g.n, dir);
+          if (Math.abs(gd) < GRAZE) continue;
+          // The target corner, in the moving part's starting place, against the face's own plane.
+          const s = (g.n[0] * wx + g.n[1] * wy + g.n[2] * wz - g.d) / gd;
           if (!near(s)) continue;
-          if (onFace(g, sub(sub(w, base), scale(dir, s)))) out.push({ s, kind: "corner", target: ti });
+          hit[0] = wx - dir[0] * s;
+          hit[1] = wy - dir[1] * s;
+          hit[2] = wz - dir[2] * s;
+          if (onFace(g, hit)) out.push({ s, kind: "corner", target: ti });
         }
       }
       // Two edges cross: s*dir + a*(p1 - p0) - b*(q1 - q0) = q0 - p0.
+      const eSeen = stamps(t.edges.length);
       for (const [p0r, p1r] of m.edges) {
         const p0 = add(p0r, base);
+        const p1 = add(p1r, base);
+        const [la, ha] = sweptBox(p0, dir, s0, s1);
+        const [lb, hb] = sweptBox(p1, dir, s0, s1);
+        const lo: Vec3 = [Math.min(la[0], lb[0]), Math.min(la[1], lb[1]), Math.min(la[2], lb[2])];
+        const hi: Vec3 = [Math.max(ha[0], hb[0]), Math.max(ha[1], hb[1]), Math.max(ha[2], hb[2])];
+        if (![0, 1, 2].every((j) => hi[j] >= t.min[j] - slack && lo[j] <= t.max[j] + slack)) continue;
         const ea = sub(p1r, p0r);
-        for (const [q0, q1] of t.edges) {
+        for (const ei of nearby(tIdx, tIdx.edges, t.edges.length, lo, hi, slack, eSeen, nextStamp())) {
+          const [q0, q1] = t.edges[ei];
           const eb = sub(q0, q1);
           const det = dot(dir, cross(ea, eb));
           const la = Math.hypot(...ea) * Math.hypot(...eb);
@@ -313,13 +574,14 @@ const isTouch = (k: SnapKind) => k === "corner" || k === "edge";
 /**
  * The best snap within reach of `raw`, or null. Touching another part wins
  * over lining up with one: the nearest touch that `touchOk(s, target)` accepts
- * (it's asked a few times at most, nearest first), else the nearest line-up.
+ * (it's asked a few times at most, nearest first; null means it ran out of
+ * time, so stop asking), else the nearest line-up.
  * A touch where two parallel faces meet is reported as "face".
  */
 export function bestSnap(
   candidates: SnapCandidate[],
   raw: number,
-  touchOk: (s: number, target: number) => boolean = () => true,
+  touchOk: (s: number, target: number) => boolean | null = () => true,
   maxChecks = 6,
 ): SnapResult | null {
   const byDistance = (a: SnapCandidate, b: SnapCandidate) => Math.abs(a.s - raw) - Math.abs(b.s - raw);
@@ -330,7 +592,10 @@ export function bestSnap(
     if (seen.some((x) => x.target === c.target && Math.abs(x.s - c.s) < 1e-5)) continue;
     if (seen.length >= maxChecks) break;
     seen.push(c);
-    if (!touchOk(c.s, c.target)) continue;
+    const ok = touchOk(c.s, c.target);
+    // Out of time for this pointer move: settle for lining up, and check the rest next move.
+    if (ok === null) break;
+    if (!ok) continue;
     const flat = candidates.some((x) => x.kind === "inline" && x.target === c.target && Math.abs(x.s - c.s) < 1e-5);
     const kind: SnapKind = flat ? "face" : c.kind;
     return { ...c, kind, label: LABEL[kind] };
@@ -400,8 +665,27 @@ export class SnapSession {
     return this.solids.get(key) ?? null;
   }
 
-  /** Do the moving parts, moved `s` inches along `dir` from `base`, stay clear of target `ti`? */
-  clear(dir: Vec3, base: Vec3, s: number, ti: number): boolean {
+  /** Answers from `clear`: the same touch comes up again on most pointer moves near it. */
+  private cleared = new Map<string, boolean>();
+
+  /**
+   * Do the moving parts, moved `s` inches along `dir` from `base`, stay clear
+   * of target `ti`? Null when it isn't known yet and the time is past `until`.
+   */
+  clear(dir: Vec3, base: Vec3, s: number, ti: number, until = Infinity): boolean | null {
+    const r = (x: number) => Math.round(x * 1e6);
+    const key = `${ti}|${s.toFixed(6)}|${dir.map(r).join()}|${base.map(r).join()}`;
+    let ok = this.cleared.get(key);
+    if (ok === undefined) {
+      if (performance.now() > until) return null;
+      ok = this.checkClear(dir, base, s, ti);
+      if (this.cleared.size > 5000) this.cleared.clear();
+      this.cleared.set(key, ok);
+    }
+    return ok;
+  }
+
+  private checkClear(dir: Vec3, base: Vec3, s: number, ti: number): boolean {
     const t = this.targetParts[ti];
     const b = this.solid(`t${ti}`, () => worldSolid(t.part, t.features));
     if (!b) return true;
@@ -416,16 +700,23 @@ export class SnapSession {
     });
   }
 
-  /** The best snap along `dir` (unit, world), with the moving parts already shifted by `base` (inches). */
-  along(dir: Vec3, base: Vec3, raw: number, reach: number): SnapResult | null {
+  /**
+   * The best snap along `dir` (unit, world), with the moving parts already
+   * shifted by `base` (inches). Checking a touch against curved parts can take
+   * a while, so after `budget` milliseconds it stops checking new ones for this
+   * pointer move (answers are kept, so the next move picks up where it left off).
+   */
+  along(dir: Vec3, base: Vec3, raw: number, reach: number, budget = Infinity): SnapResult | null {
     const c = snapCandidates(this.moving, this.targets, dir, base, raw, reach);
+    const until = performance.now() + budget;
     // Check a hair short of the touch, so rounding in the solids can't count against it.
-    return bestSnap(c, raw, (s, ti) => this.clear(dir, base, s - Math.sign(s) * BACKOFF, ti));
+    return bestSnap(c, raw, (s, ti) => this.clear(dir, base, s - Math.sign(s) * BACKOFF, ti, until));
   }
 
   dispose() {
     for (const s of this.solids.values()) s?.delete();
     this.solids.clear();
+    this.cleared.clear();
   }
 }
 
