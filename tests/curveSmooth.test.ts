@@ -1,5 +1,6 @@
 /** Smooth drag and Smooth curve for turned profiles and bent curves (the shape editor). */
 import { describe, expect, it } from "vitest";
+import { fairSamples, smoothCurve } from "../src/core/forms";
 import { fairCurve, softMove, type CurvePoint } from "../src/core/madeEdit";
 
 const line = (n: number): CurvePoint[] => Array.from({ length: n }, (_, i) => ({ a: i * 64, b: 128 }));
@@ -69,5 +70,56 @@ describe("smooth curve", () => {
   it("keeps whole ticks", () => {
     const pts = line(6).map((p, i) => ({ ...p, b: 100 + i * i * 7 }));
     for (const p of fairCurve(pts, false)) expect(Number.isInteger(p.a) && Number.isInteger(p.b)).toBe(true);
+  });
+});
+
+describe("curves for solids are sampled by how much they bend", () => {
+  const pts: CurvePoint[] = [
+    { a: 0, b: 300, sharp: true },
+    { a: 120, b: 420 },
+    { a: 400, b: 180 },
+    { a: 640, b: 60 },
+    { a: 660, b: 60, sharp: true },
+  ];
+  const worstTurn = (s: [number, number][]) => {
+    let m = 0;
+    for (let i = 1; i < s.length - 1; i++) {
+      const a = Math.atan2(s[i][1] - s[i - 1][1], s[i][0] - s[i - 1][0]);
+      const b = Math.atan2(s[i + 1][1] - s[i][1], s[i + 1][0] - s[i][0]);
+      let d = Math.abs(a - b);
+      if (d > Math.PI) d = 2 * Math.PI - d;
+      m = Math.max(m, d);
+    }
+    return (m * 180) / Math.PI;
+  };
+
+  it("keeps the turn between samples small, and every dot", () => {
+    const s = fairSamples(pts, 1.5);
+    // Chords turn a little more than the curve does, and up to half again where a sliver before a dot was dropped.
+    expect(worstTurn(s)).toBeLessThan(1.5 * 2.2);
+    for (const p of pts) expect(s.some(([a, b]) => a === p.a && b === p.b)).toBe(true);
+  });
+
+  it("is smoother than the old fixed count per span, without many more points", () => {
+    const s = fairSamples(pts, 1.5);
+    const old = smoothCurve(pts, 12);
+    expect(worstTurn(s)).toBeLessThan(worstTurn(old));
+    expect(s.length).toBeLessThan(old.length * 3);
+  });
+});
+
+describe("fine display meshes", () => {
+  it("are finer than the regular mesh, and kept apart from it", async () => {
+    const { initShapes, partMeshData, hasMeshData } = await import("../src/core/shape");
+    const { defaultTurned } = await import("../src/core/forms");
+    await initShapes();
+    const form = defaultTurned("wood");
+    const dims: [number, number, number] = [640, 192, 192];
+    const key = "fine-test";
+    const full = partMeshData(key, dims, [], [], form)!;
+    expect(hasMeshData(key, "view")).toBe(false);
+    const view = partMeshData(key, dims, [], [], form, "view")!;
+    expect(hasMeshData(key, "view")).toBe(true);
+    expect(view.triangles).toBeGreaterThan(full.triangles * 2);
   });
 });

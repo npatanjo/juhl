@@ -285,7 +285,9 @@ Select one and the inspector shows:
   Changing a size stretches the shape to fit.
 - **The shape editor:** a side view of the part with dots on it.
   - Drag a dot to reshape. While you drag, the 3D view shows a quick,
-    rougher version; it sharpens up when you let go. The side view holds
+    rougher version; it sharpens up when you let go, and a moment later
+    switches to an extra-fine version for looking at. (Plans, drawings and
+    snapping use the regular detail, so they stay quick.) The side view holds
     still while you drag and fits itself to the new shape when you let go.
   - On a turning, a dot can't be dragged past the dots above and below it.
     Raise the lowest dot and the bottom of the piece comes up where you put

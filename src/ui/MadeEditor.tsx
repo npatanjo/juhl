@@ -5,8 +5,8 @@ import {
   defaultBent,
   defaultTube,
   formDims,
+  fairSamples,
   materialChoices,
-  smoothCurve,
   TUBE_PRESETS,
   type CushionStyle,
   type Form,
@@ -296,7 +296,7 @@ function CurveEditor(props: {
   // Screen space: x right, y up. Turned: x = radius (mirrored), y = height. Bent: x = along, y = up.
   const toXY = (p: { a: number; b: number }): [number, number] => (turned ? [p.b, p.a] : [p.a, p.b]);
   const fromXY = (x: number, y: number): { a: number; b: number } => (turned ? { a: y, b: x } : { a: x, b: y });
-  const curve = useMemo(() => smoothCurve(points, 16).map((p) => toXY({ a: p[0], b: p[1] })), [points, turned]);
+  const curve = useMemo(() => fairSamples(points, 1.5).map((p) => toXY({ a: p[0], b: p[1] })), [points, turned]);
   const xs = curve.map((p) => p[0]);
   const ys = curve.map((p) => p[1]);
   const minX = turned ? -Math.max(...xs) : Math.min(...xs);
@@ -384,7 +384,7 @@ function CurveEditor(props: {
   const path = (pts: [number, number][]) => pts.map((p, i) => `${i ? "L" : "M"}${p[0].toFixed(2)},${(-p[1]).toFixed(2)}`).join("");
   const mirrored = turned ? [...curve].reverse().map(([x, y]) => [-x, y] as [number, number]) : [];
   const silhouette = turned ? path([[0, curve[0][1]], ...curve, [0, curve[curve.length - 1][1]], ...mirrored.map((p) => p)]) : "";
-  const bent = !turned && props.thick ? bentOutline({ kind: "bent", curve: points.map((p) => ({ x: p.a, y: p.b })), thick: props.thick }, 16) : null;
+  const bent = !turned && props.thick ? bentOutline({ kind: "bent", curve: points.map((p) => ({ x: p.a, y: p.b })), thick: props.thick }, { turn: 1.5 }) : null;
   const sel = picked !== null && picked < points.length ? points[picked] : null;
 
   return (

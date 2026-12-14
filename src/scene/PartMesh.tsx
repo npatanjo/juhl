@@ -9,10 +9,11 @@ import { findFinish } from "../core/finishes";
 import { findGlaze, findMaterial, type Material } from "../core/materials";
 import { localSize, meshKey, partSize, type Part } from "../core/model";
 import { featuresKey } from "../core/features";
-import { onShapesReady, partMeshData, removedMeshData, type MeshData } from "../core/shape";
+import { hasMeshData, onShapesReady, partMeshData, removedMeshData, type MeshData } from "../core/shape";
 import { getSpecies } from "../core/species";
 import { toInches } from "../core/units";
 import { useStore } from "../store";
+import { requestFineMesh } from "./fineMesh";
 import { BUMP, materialTexture, metalEnvironment } from "./materialTextures";
 import { END_TEX_INCHES, FACE_TEX_INCHES, hashString, woodTexture } from "./woodTextures";
 
@@ -167,15 +168,45 @@ export const PartMesh = memo(function PartMesh({ part, features, selected, xray,
   const draft = !!form && dragging && key !== settled.current;
   if (!dragging) settled.current = key;
 
+  // Curved parts at rest get a finer mesh for looking at. It's built in the
+  // background (it can take a moment), and the regular one shows until then.
+  const [fineKey, setFineKey] = useState<string | null>(null);
+  const wantFine = !!form && ready && !draft;
+  const fine = wantFine && (fineKey === key || hasMeshData(key, "view"));
+  useEffect(() => {
+    if (!wantFine || fine) return;
+    let cancelled = false;
+    // A short wait first, so a quick run of edits only builds the last one.
+    const t = window.setTimeout(() => {
+      void requestFineMesh(part.id, key, dims, features, form).then((ok) => {
+        if (ok && !cancelled) setFineKey(key);
+      });
+    }, 120);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(t);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, wantFine, fine]);
+
   const geo = useMemo(() => {
     if ((features.length || form) && ready) {
-      const data = partMeshData(key, dims, features, [], form, draft);
+      const data = partMeshData(key, dims, features, [], form, draft ? "draft" : fine ? "view" : "full");
       if (data) return csgGeometry(data, [L, T, W], seed, plyEdges);
     }
     return boxGeometry(L, T, W, seed, plyEdges);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, seed, plyEdges, ready, draft]);
+  }, [key, seed, plyEdges, ready, draft, fine]);
   useEffect(() => () => geo.dispose(), [geo]);
+  // Outlines come from the regular mesh: the creases are the same, and finding them on the fine one takes a while.
+  // (Same object before and after the fine mesh arrives, so they're only found once.)
+  const edgeGeo = useMemo(() => {
+    if (!form || !ready) return undefined;
+    const data = partMeshData(key, dims, features, [], form);
+    return data ? removedGeometry(data, [L, T, W]) : undefined;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, ready]);
+  useEffect(() => () => edgeGeo?.dispose(), [edgeGeo]);
 
   const hKey = highlight?.length ? featuresKey(highlight) : "";
   const removed = useMemo(() => {
@@ -187,6 +218,12 @@ export const PartMesh = memo(function PartMesh({ part, features, selected, xray,
 
   const sectioned = useStore((s) => !!s.section);
   const gl = useThree((s) => s.gl);
+  const redraw = useThree((s) => s.invalidate);
+  // A new mesh (the finer one arriving, say) casts a new shadow.
+  useEffect(() => {
+    gl.shadowMap.needsUpdate = true;
+    redraw();
+  }, [geo, gl, redraw]);
   const glaze = form?.kind === "turned" ? form.glaze : undefined;
   const materials = useMemo(() => {
     if (material) {
@@ -258,7 +295,7 @@ export const PartMesh = memo(function PartMesh({ part, features, selected, xray,
           userData={{ partId: part.id }}
         >
           {!render && !draft && (
-            <Edges threshold={form ? 30 : 20} color={selected ? "#e0772e" : xray ? "#6d5236" : "#2a1d12"} lineWidth={selected ? 2 : 1} transparent opacity={selected ? 1 : 0.42} />
+            <Edges geometry={edgeGeo} threshold={form ? 30 : 20} color={selected ? "#e0772e" : xray ? "#6d5236" : "#2a1d12"} lineWidth={selected ? 2 : 1} transparent opacity={selected ? 1 : 0.42} />
           )}
           {removed && (
             <mesh geometry={removed} renderOrder={5}>

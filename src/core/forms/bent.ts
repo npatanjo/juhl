@@ -1,6 +1,6 @@
 /** Bent laminations and slings: a curve swept across the part's width. */
 import { inches, TICKS_PER_INCH } from "../units";
-import { isInt, smoothCurve } from "./curves";
+import { curveTurn, fairSamples, isInt, smoothCurve } from "./curves";
 import type { FormDef } from "./def";
 import type { BentForm, CurvePoint } from "./types";
 
@@ -14,9 +14,19 @@ export function curveSamples(f: BentForm, per = 12): [number, number][] {
   );
 }
 
-/** Both faces of a bent form, as one closed outline ([x, y] ticks). */
-export function bentOutline(f: BentForm, per = 12): [number, number][] {
-  const c = curveSamples(f, per);
+/**
+ * Both faces of a bent form, as one closed outline ([x, y] ticks). `per`
+ * samples each span evenly; `{ turn }` samples by how much it bends.
+ */
+export function bentOutline(f: BentForm, per: number | { turn: number } = 12): [number, number][] {
+  const c =
+    typeof per === "number"
+      ? curveSamples(f, per)
+      : fairSamples(
+          f.curve.map((p) => ({ a: p.x, b: p.y, sharp: p.sharp })),
+          per.turn,
+          inches(1),
+        );
   const h = f.thick / 2;
   const normals = c.map((_, i) => {
     const a = c[Math.max(0, i - 1)];
@@ -97,7 +107,7 @@ export const bent: FormDef<"bent"> = {
   issues: () => [],
 
   solid(m, f, d, o) {
-    const outline = bentOutline(f, o.detail < 1 ? 5 : 12).map(([x, y]) => [x * IN, y * IN] as [number, number]);
+    const outline = bentOutline(f, { turn: curveTurn(o.detail) }).map(([x, y]) => [x * IN, y * IN] as [number, number]);
     const cs = new m.CrossSection([outline], "NonZero");
     const W = d[2] * IN;
     let solid = cs.extrude(W);
