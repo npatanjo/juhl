@@ -133,13 +133,24 @@ You can start in three ways:
 
 ## Look around
 
-| To | Do this |
+Getting around works like Shapr3D. The left button is for selecting and
+editing; the view moves with the right button, the wheel, or two fingers.
+
+| To | Mouse | Mac trackpad | Windows trackpad |
+| --- | --- | --- | --- |
+| Orbit | Right-drag | Two-finger drag | Ctrl+Shift + drag |
+| Pan | Middle-drag, or Shift + right-drag | Shift + two-finger drag | Ctrl+Alt + drag |
+| Zoom | Scroll (zooms toward the pointer) | Pinch | Pinch |
+
+| To | Press |
 | --- | --- |
-| Orbit | Drag with the left mouse button (in the 3D view) |
-| Pan | Drag with the right mouse button |
-| Zoom | Scroll |
-| See it from the top, front or side | Press **2**, **3** or **4**; **1** goes back to 3D |
-| Fit everything in view | Press **F** |
+| Zoom to the part under the pointer | **Space** |
+| Fit everything in view | **F** |
+| Standard views | **Ctrl/⌘ + 1** home, **2** front, **3** back, **4** top, **5** bottom, **6** right, **7** left, **8** the nearest of these to where you're looking from |
+| Turn the view 15° | **Ctrl/⌘ + arrow keys** (add Shift for 45°) |
+| Flat top, front or side drawing views | **2**, **3** or **4**; **1** goes back to 3D |
+
+In the flat views, right-drag and two-finger drag pan instead of orbit.
 
 The tool rail has more ways to look:
 
@@ -157,13 +168,14 @@ The tool rail has more ways to look:
 
 ## Select parts
 
-- **Click** a part to select it.
-- **Shift+click** adds a part to the selection, or takes it out. The view
-  holds still while you do (Ctrl/⌘+click too).
-- **Shift+drag** on empty space selects with a box. Dragging left to right
+- **Click** a part to select it. Hovering shows which part you'd get.
+- **Shift+click** (or Ctrl/⌘+click) adds a part to the selection, or takes it
+  out.
+- **Drag across empty space** to select with a box. Dragging left to right
   picks parts entirely inside the box. Dragging right to left also picks parts
-  the box touches.
-- **Ctrl/⌘+A** selects everything. **Esc** clears the selection.
+  the box touches. Hold Shift to add to what's already selected.
+- **Ctrl/⌘+A** selects everything. **Esc** or a click on empty space clears
+  the selection.
 - Clicking a part that belongs to an assembly picks the whole assembly.
   **Double-click** to go inside and pick single parts. Click outside or press
   Esc to close it again.
@@ -172,10 +184,17 @@ The tool rail has more ways to look:
 
 ### Move
 
-The quickest way: **drag a selected part** by its body. It slides along the
-floor (or up and down when you look at it from the side), snapping to other
-parts and to the grid just like the arrows. A tiny wiggle won't move it, so a
-click still just clicks.
+The quickest way: **press on any part and drag it**. It gets selected and
+slides along the floor (or up and down when you look at it from the side),
+snapping to other parts and to the grid just like the arrows. A tiny wiggle
+won't move it, so a click still just clicks.
+
+- While you drag, **type a number** to move an exact distance in the
+  direction you're dragging, then press Enter (Esc cancels).
+- Hold **Ctrl** (**⌘** on a Mac) as you start dragging to drag a **copy**
+  and leave the original where it was.
+- The part you snap to lights up with blue edges, and the label says how it
+  lines up (Flush, In line, On face, Touching) and how far you've moved.
 
 With a part selected and the move handles on (**W**), you'll also see three
 arrows and three small squares:
@@ -667,7 +686,14 @@ Alt means Option.
 | --- | --- |
 | Click | Select a part; click it again on a face to start cuts there |
 | Shift+click | Add or remove a part from the selection |
-| Shift+drag | Box select (left to right: inside only; right to left: touching) |
+| Drag on empty space | Box select (left to right: inside only; right to left: touching). Shift adds |
+| Drag a part | Move it (Ctrl/⌘ as you start: drag a copy) |
+| Right-drag / two-finger drag | Orbit |
+| Middle-drag, Shift+right-drag / Shift+two-finger drag | Pan |
+| Scroll / pinch | Zoom toward the pointer |
+| Space | Zoom to the part under the pointer |
+| Ctrl+1 … Ctrl+8 | Home, front, back, top, bottom, right, left, nearest view |
+| Ctrl+arrow keys | Turn the view 15° (Shift: 45°) |
 | Double-click | Open an assembly to edit the parts inside it |
 | W or G | Move arrows and push/pull dots |
 | Q | Rotate rings (toggle) |

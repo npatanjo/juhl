@@ -9,7 +9,9 @@ import {
   saveProjectFile,
   writeAutosave,
 } from "../io/files";
-import { Scene, viewRef } from "../scene/Scene";
+import * as THREE from "three";
+import { orbitView } from "../scene/Navigation";
+import { partAtScreen, Scene, viewRef } from "../scene/Scene";
 import { useStore, type ViewName } from "../store";
 import { Dialogs } from "./Dialogs";
 import { BuildCheckButton, BuildCheckPanel } from "./BuildCheck";
@@ -31,6 +33,30 @@ const loadPlan = () => import("./PlanView");
 const PlanView = lazy(() => loadPlan().then((m) => ({ default: m.PlanView })));
 
 const VIEW_KEYS: Record<string, ViewName> = { "1": "3d", "2": "top", "3": "front", "4": "side" };
+
+/** Ctrl/⌘ + number views (directions toward the camera); 8 is the nearest one to where you're looking from. */
+const STD_VIEWS: Record<string, [number, number, number] | null> = {
+  "1": [0.75, 0.6, 1],
+  "2": [0, 0, 1],
+  "3": [0, 0, -1],
+  "4": [0, 1, 0.0001],
+  "5": [0, -1, 0.0001],
+  "6": [1, 0, 0],
+  "7": [-1, 0, 0],
+  "8": null,
+};
+
+function nearestAxis(): [number, number, number] | null {
+  const c = viewRef.camera;
+  const t = (viewRef.controls as unknown as { target?: THREE.Vector3 } | null)?.target;
+  if (!c || !t) return null;
+  const d = c.position.clone().sub(t);
+  const i = [0, 1, 2].reduce((b, j) => (Math.abs(d.getComponent(j)) > Math.abs(d.getComponent(b)) ? j : b), 0);
+  const v: [number, number, number] = [0, 0, 0];
+  v[i] = Math.sign(d.getComponent(i)) || 1;
+  if (i === 1) v[2] = 0.0001;
+  return v;
+}
 
 export function confirmDiscard(): boolean {
   return !useStore.getState().dirty || window.confirm("You have unsaved changes. Discard them?");
@@ -147,6 +173,13 @@ export function App() {
 
   // Set while E is held down for the rotate rings.
   const heldRotate = useRef(false);
+  // Where the pointer is, for Space (zoom to the part under it).
+  const pointer = useRef({ x: -1, y: -1 });
+  useEffect(() => {
+    const track = (e: PointerEvent) => void (pointer.current = { x: e.clientX, y: e.clientY });
+    window.addEventListener("pointermove", track, { passive: true });
+    return () => window.removeEventListener("pointermove", track);
+  }, []);
 
   // Keyboard shortcuts
   useEffect(() => {
@@ -187,6 +220,19 @@ export function App() {
         e.preventDefault();
         if (e.shiftKey) st.ungroupSelection();
         else st.makeAssembly();
+      } else if (mod && st.screen === "design" && STD_VIEWS[k] !== undefined) {
+        // Shapr3D's standard views: Ctrl/⌘ + 1 home, 2 front, 3 back, 4 top, 5 bottom, 6 right, 7 left, 8 nearest.
+        e.preventDefault();
+        const dir = STD_VIEWS[k] ?? nearestAxis();
+        if (dir) st.aimView({ dir });
+      } else if (mod && st.screen === "design" && k.startsWith("arrow")) {
+        // Turn the view 15° (Shift: 45°).
+        e.preventDefault();
+        const a = THREE.MathUtils.degToRad(e.shiftKey ? 45 : 15);
+        if (k === "arrowleft") orbitView(-a, 0);
+        if (k === "arrowright") orbitView(a, 0);
+        if (k === "arrowup") orbitView(0, -a);
+        if (k === "arrowdown") orbitView(0, a);
       } else if (mod) return;
       else if (st.screen !== "design") return;
       else if (k === "delete" || k === "backspace") {
@@ -227,6 +273,13 @@ export function App() {
         else st.hideSelection();
       } else if (k === "i") st.isolateSelection();
       else if (k === "f") st.setView(st.view);
+      else if (k === " ") {
+        // Space: zoom to the part under the pointer (or the selection, or everything).
+        e.preventDefault();
+        const id = partAtScreen(pointer.current.x, pointer.current.y);
+        if (id) st.aimView({ ids: [id] });
+        else st.setView(st.view);
+      }
       else if (k === "?") setShowKeys((v) => !v);
       else if (k.startsWith("arrow") || k === "pageup" || k === "pagedown") {
         if (!st.selection.length) return;
@@ -378,7 +431,7 @@ export function App() {
           {!renderMode && <SmartBar />}
           {renderMode && (
             <div className="float smartbar">
-              <span className="sb-tip">Render view. Drag to orbit.</span>
+              <span className="sb-tip">Render view. Right-drag to orbit, scroll to zoom.</span>
               <button className="sb" onClick={doImage}>
                 <Icon name="file" />
                 Save picture

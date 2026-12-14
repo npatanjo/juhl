@@ -62,7 +62,7 @@ function IdleBar({ isolated }: { isolated: boolean }) {
   const set = useStore((s) => s.setViewOption);
   return (
     <>
-      <span className="sb-tip">Click a part to select it. Shift+drag across empty space to select several.</span>
+      <span className="sb-tip">Click a part to select it, or drag it to move it. Drag across empty space to select several.</span>
       <Sep />
       <Sb
         icon="board"

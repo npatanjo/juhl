@@ -166,6 +166,13 @@ interface State {
   hoverFace: { partId: string; face: FaceId } | null;
   view: ViewName;
   viewNonce: number; // bumps to re-apply the same view
+  /**
+   * A one-off aim for the next view change: look from `dir` (world, toward
+   * the camera), keep the current direction, and/or frame only `ids`.
+   */
+  viewAim: { dir?: Vec3; keepDir?: boolean; ids?: string[] } | null;
+  /** While dragging: the part the drag just snapped to (its edges light up). */
+  snapTarget: string | null;
   screen: Screen;
   tools: Tool[];
   /** While dragging, edits are live but only one history entry is kept. */
@@ -248,6 +255,8 @@ interface State {
   cutToPart: (id: string, otherId: string, mode: FitMode, replace?: string) => void;
   deleteSelection: () => void;
   duplicateSelection: () => void;
+  /** Mid-drag: put copies of the selection right on top of it and select them (to drag a copy). */
+  copySelectionInPlace: () => string[];
   copySelection: () => void;
   paste: () => void;
   /** Quarter turn about a world axis, keeping the selection's corner in place. */
@@ -279,6 +288,8 @@ interface State {
   selectAll: () => void;
   selectJoint: (id: string | null) => void;
   setView: (v: ViewName) => void;
+  /** Look at the design from a direction (3D view), or zoom to some parts keeping the view direction. */
+  aimView: (aim: { dir?: Vec3; ids?: string[] }) => void;
   setScreen: (s: Screen) => void;
   setViewOption: (
     patch: Partial<
@@ -385,6 +396,8 @@ export const useStore = create<State>((set, get) => ({
   hoverFace: null,
   view: "3d",
   viewNonce: 0,
+  viewAim: null,
+  snapTarget: null,
   screen: "design",
   tools: loadTools(),
   dragging: false,
@@ -448,12 +461,12 @@ export const useStore = create<State>((set, get) => ({
     if (!dragging) return;
     // Drop the history entry if nothing actually moved.
     if (past.length && past[past.length - 1] === project) set({ past: past.slice(0, -1) });
-    set({ dragging: false });
+    set({ dragging: false, snapTarget: null });
   },
   cancelDrag: () => {
     const { past, dragging } = get();
-    if (!dragging || !past.length) return set({ dragging: false });
-    set({ project: past[past.length - 1], past: past.slice(0, -1), dragging: false });
+    if (!dragging || !past.length) return set({ dragging: false, snapTarget: null });
+    set({ project: past[past.length - 1], past: past.slice(0, -1), dragging: false, snapTarget: null });
   },
   attachFaces: (to) => {
     const { attach, selection, project } = get();
@@ -563,6 +576,16 @@ export const useStore = create<State>((set, get) => ({
     const { parts: copies, joints, assemblies } = cloneParts(parts, project.joints, [dx, 0, 0], project.assemblies);
     get().commit((p) => ({ ...p, parts: [...p.parts, ...copies], joints: [...p.joints, ...joints], ...withAssemblies(p, assemblies) }));
     set({ selection: copies.map((c) => c.id) });
+  },
+  copySelectionInPlace: () => {
+    const { selection, project } = get();
+    const parts = selectedParts(project, selection);
+    if (!parts.length) return [];
+    const { parts: copies, joints, assemblies } = cloneParts(parts, project.joints, [0, 0, 0], project.assemblies);
+    get().dragUpdate((p) => ({ ...p, parts: [...p.parts, ...copies], joints: [...p.joints, ...joints], ...withAssemblies(p, assemblies) }));
+    const ids = copies.map((c) => c.id);
+    set({ selection: ids });
+    return ids;
   },
   copySelection: () => {
     const { selection, project } = get();
@@ -792,6 +815,12 @@ export const useStore = create<State>((set, get) => ({
   selectAll: () => set({ selection: get().project.parts.filter((p) => !p.hidden).map((p) => p.id) }),
   selectJoint: (id) => set({ selectedJoint: id }),
   setView: (view) => set({ view, viewNonce: get().viewNonce + 1 }),
+  aimView: (aim) =>
+    set({
+      view: aim.dir ? "3d" : get().view,
+      viewAim: aim.dir ? aim : { ...aim, keepDir: true },
+      viewNonce: get().viewNonce + 1,
+    }),
   setScreen: (screen) => set({ screen }),
   setViewOption: (patch) => set(patch),
   setThemePref: (themePref) => {

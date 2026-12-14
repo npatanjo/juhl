@@ -9,8 +9,12 @@
  * - Click a selected part again to pick a face (it tints orange), then drag
  *   that face: an end or edge changes the length or width, a wide face
  *   changes the thickness, which snaps to thicknesses sold in that wood.
- * - A drag on a part that isn't selected still turns the view, so a quick
- *   orbit never moves anything by accident.
+ * - Press and drag any part, selected or not, and it moves (it gets
+ *   selected as it goes), as in Shapr3D. The view turns with the right
+ *   button, so a left drag is always an edit.
+ * - Hold Ctrl (⌘ on a Mac) as you start dragging to drag a copy instead.
+ * - While moving, type a number for an exact distance in the direction
+ *   you're dragging; Enter applies it, Esc cancels.
  */
 import { Html } from "@react-three/drei";
 import { useThree, type ThreeEvent } from "@react-three/fiber";
@@ -23,10 +27,10 @@ import type { Vec3 } from "../core/geometry";
 import { isMade, localSize, localToWorld, partBox, type BoardPart, type Part, type Project } from "../core/model";
 import { resizeFeatures, resizePart } from "../core/reshape";
 import { partLimits, setBoardThickness, snapThickness } from "../core/shapes";
-import { movingEnd, roundSnap, SnapSession, worldSolid, type SnapResult } from "../core/snapping";
+import { movingEnd, roundSnap, SnapSession, worldSolid, type SnapPart, type SnapResult } from "../core/snapping";
 import { formatLength, inches, snap, toInches, type Ticks } from "../core/units";
 import { useStore } from "../store";
-import { alongLine, fromVec, hintText, moveBy, snapParts, SNAP_BUDGET_MS, SNAP_PX, toVec, worldPerPixel } from "./Handles";
+import { alongLine, fromVec, hintText, moveBy, showSnapTarget, snapParts, SNAP_BUDGET_MS, SNAP_PX, toVec, TypedSize, worldPerPixel } from "./Handles";
 
 /** Set by <DirectDrag/>: parts call it when pressed. */
 export const grabHandler: { current: ((id: string, e: ThreeEvent<PointerEvent>) => void) | null } = { current: null };
@@ -51,6 +55,12 @@ interface Press {
   start?: Map<string, Part>;
   part?: Part;
   session?: SnapSession;
+  /** Drag a copy: the selection before the copy was made (to restore on cancel). */
+  copy?: boolean;
+  before?: string[];
+  /** The last move, for typing a distance along it. */
+  last?: Vec3;
+  targets?: SnapPart[];
 }
 
 /** The world direction of a part's own axis (unit). */
@@ -67,6 +77,9 @@ export function DirectDrag() {
   const controls = useThree((s) => s.controls) as unknown as { enabled: boolean } | null;
   const press = useRef<Press | null>(null);
   const [hint, setHint] = useState<{ at: THREE.Vector3; text: string } | null>(null);
+  /** Typing an exact distance mid-move: the key that started it. */
+  const [typing, setTyping] = useState<string | null>(null);
+  const typed = useRef<((v: Ticks | null) => void) | null>(null);
 
   useEffect(() => {
     const ray = new THREE.Raycaster();
@@ -87,16 +100,26 @@ export function DirectDrag() {
       if (controls) controls.enabled = true;
       document.body.style.cursor = "";
       setHint(null);
+      setTyping(null);
+      typed.current = null;
       if (!p?.started) return;
       p.session?.dispose();
       const st = useStore.getState();
       if (commit) st.endDrag();
-      else st.cancelDrag();
+      else {
+        st.cancelDrag();
+        if (p.before) useStore.setState({ selection: p.before });
+      }
     };
 
     /** Work out the drag once the pointer has really moved. */
     const begin = (p: Press): boolean => {
-      const st = useStore.getState();
+      let st = useStore.getState();
+      // Pressed a part that isn't selected: select it (or its assembly) and move that.
+      if (!st.selection.includes(p.id)) {
+        st.select(p.id);
+        st = useStore.getState();
+      }
       const part = st.project.parts.find((x) => x.id === p.id);
       if (!part) return false;
       p.part = part;
@@ -116,6 +139,7 @@ export function DirectDrag() {
           const from = alongLine(rayAt(p.x, p.y), p.origin, dir);
           if (from === null) return false;
           const { moving, targets } = snapParts(st.project, new Set([part.id]));
+          p.targets = targets;
           const feats = moving[0]?.features ?? [];
           const dims = localSize(part);
           const start0 = localAxis === 0 ? part.length : part.width;
@@ -150,10 +174,19 @@ export function DirectDrag() {
         const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(normal, p.origin);
         const from = rayAt(p.x, p.y).intersectPlane(plane, new THREE.Vector3());
         if (!from) return false;
+        if (p.copy) {
+          // Copies go right on top of the originals, then the copies move.
+          p.before = st.selection;
+          st.beginDrag();
+          st.copySelectionInPlace();
+          st = useStore.getState();
+        }
         const { moving, targets } = snapParts(st.project, new Set(st.selection));
+        p.targets = targets;
         p.start = new Map(moving.map((m) => [m.part.id, m.part]));
         p.session = new SnapSession(moving, targets);
         p.mode = { kind: "move", plane, axes, from };
+        if (p.copy) return true;
       }
       st.beginDrag();
       return true;
@@ -181,7 +214,9 @@ export function DirectDrag() {
         const delta = m.axes[0].clone().multiplyScalar(d0).add(m.axes[1].clone().multiplyScalar(d1));
         const dv: Vec3 = [Math.round(delta.x), Math.round(delta.y), Math.round(delta.z)];
         st.dragUpdate(moveBy(p.start!, QUAT_IDENTITY, dv));
-        setHint({ at: at.clone(), text: hintText(hit, Math.hypot(...dv)) });
+        p.last = dv;
+        showSnapTarget(hit, p.targets);
+        setHint({ at: at.clone(), text: `${p.copy ? "Copy · " : ""}${hintText(hit, Math.hypot(...dv))}` });
         return;
       }
       const t = alongLine(r, p.origin, m.dir);
@@ -202,6 +237,7 @@ export function DirectDrag() {
       const max = m.localAxis === 0 ? partLimits(part).length : partLimits(part).width;
       const clamp = (e: number) => Math.max(inches(1 / 4), Math.min(max, e));
       const hit = free ? null : p.session!.along(toVec(m.dir), [0, 0, 0], raw, reach, SNAP_BUDGET_MS);
+      showSnapTarget(hit, p.targets);
       let extent: Ticks;
       if (hit) extent = start0 + roundSnap(hit.s * 64, hit.kind);
       else {
@@ -217,7 +253,7 @@ export function DirectDrag() {
 
     const move = (ev: PointerEvent) => {
       const p = press.current;
-      if (!p || ev.pointerId !== p.pointerId) return;
+      if (!p || ev.pointerId !== p.pointerId || typed.current) return;
       if (!p.started) {
         if (Math.hypot(ev.clientX - p.x, ev.clientY - p.y) < DEAD_ZONE) return;
         p.started = true;
@@ -231,25 +267,44 @@ export function DirectDrag() {
       update(p, ev.clientX, ev.clientY, ev.altKey);
     };
     const up = (ev: PointerEvent) => {
-      if (press.current && ev.pointerId === press.current.pointerId) stop(true);
+      // While a distance is being typed, the drag waits for Enter or Esc.
+      if (press.current && ev.pointerId === press.current.pointerId && !typed.current) stop(true);
     };
     const key = (ev: KeyboardEvent) => {
-      if (ev.key !== "Escape" || !press.current) return;
-      ev.preventDefault();
-      ev.stopPropagation();
-      stop(false);
+      const p = press.current;
+      if (!p || typed.current) return;
+      if (ev.key === "Escape") {
+        ev.preventDefault();
+        ev.stopPropagation();
+        return stop(false);
+      }
+      // Typing a number mid-move: an exact distance in the direction of the drag.
+      if (p.started && p.mode?.kind === "move" && /^[0-9.\-]$/.test(ev.key)) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        const m = p.mode;
+        const last = p.last && Math.hypot(...p.last) > 0 ? new THREE.Vector3(...p.last).normalize() : m.axes[0].clone();
+        typed.current = (v) => {
+          if (v === null) return stop(false);
+          const dv: Vec3 = [Math.round(last.x * v), Math.round(last.y * v), Math.round(last.z * v)];
+          useStore.getState().dragUpdate(moveBy(p.start!, QUAT_IDENTITY, dv));
+          stop(true);
+        };
+        setTyping(ev.key);
+      }
     };
 
     grabHandler.current = (id, e) => {
-      if (e.button !== 0 || e.shiftKey || e.metaKey || e.ctrlKey) return;
+      // Shift and Ctrl+Shift/Alt presses are for selecting and for turning the view (Windows trackpads).
+      if (e.button !== 0 || e.shiftKey || (e.ctrlKey && e.altKey)) return;
       const st = useStore.getState();
       if (st.measuring || st.attach || st.renderMode || st.dragging || st.edgeRound || press.current) return;
-      if (!st.selection.includes(id)) return; // not selected: the press orbits the view as before
+      const copy = e.metaKey || e.ctrlKey;
       const face = e.face ? faceFromNormal([e.face.normal.x, e.face.normal.y, e.face.normal.z]) : null;
-      const picked = st.pickedFace?.partId === id && st.pickedFace.face === face ? face : null;
+      const picked = !copy && st.selection.includes(id) && st.pickedFace?.partId === id && st.pickedFace.face === face ? face : null;
       // Hold the view still: this press belongs to the part.
       if (controls) controls.enabled = false;
-      press.current = { id, x: e.nativeEvent.clientX, y: e.nativeEvent.clientY, pointerId: e.pointerId, origin: e.point.clone(), face: picked, started: false };
+      press.current = { id, x: e.nativeEvent.clientX, y: e.nativeEvent.clientY, pointerId: e.pointerId, origin: e.point.clone(), face: picked, started: false, copy };
       window.addEventListener("pointermove", move, true);
       window.addEventListener("pointerup", up, true);
       window.addEventListener("keydown", key, true);
@@ -262,8 +317,14 @@ export function DirectDrag() {
 
   if (!hint) return null;
   return (
-    <Html position={hint.at} center zIndexRange={[30, 20]} style={{ pointerEvents: "none", transform: "translateY(-34px)" }}>
-      <div className="snap-hint">{hint.text}</div>
+    <Html position={hint.at} center zIndexRange={[30, 20]} style={{ pointerEvents: typing ? "auto" : "none", transform: "translateY(-34px)" }}>
+      {typing ? (
+        <TypedSize label="Move" value={0} initial={typing} min={-inches(240)} max={inches(240)} onDone={(v) => typed.current?.(v)} />
+      ) : (
+        <div className="snap-hint">
+          {hint.text} {press.current?.mode?.kind === "move" && <span className="hint-sub">type to enter</span>}
+        </div>
+      )}
     </Html>
   );
 }

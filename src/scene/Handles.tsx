@@ -296,6 +296,12 @@ export function moveBy(start: Map<string, Part>, frame: Quat, delta: Vec3) {
   });
 }
 
+/** Light up the part a drag snapped to (targets from snapParts), or none. */
+export function showSnapTarget(hit: SnapResult | null, targets: SnapPart[] | undefined) {
+  const id = hit && targets ? (targets[hit.target]?.part.id ?? null) : null;
+  if (useStore.getState().snapTarget !== id) useStore.setState({ snapTarget: id });
+}
+
 export function hintText(hit: SnapResult | null, dist: Ticks): string {
   return hit ? `${hit.label} · ${formatLength(Math.abs(dist))}` : formatLength(Math.abs(dist));
 }
@@ -361,6 +367,7 @@ interface MoveDrag {
   start: Map<string, Part>;
   frame: Quat;
   session: SnapSession;
+  targets: SnapPart[];
   /** Last move, ticks in the frame. */
   delta: Vec3;
 }
@@ -400,6 +407,7 @@ export function MoveHandles({ primary }: { primary: Part }) {
       start: new Map(moving.map((m) => [m.part.id, m.part])),
       frame: f,
       session: new SnapSession(moving, targets),
+      targets,
       delta: [0, 0, 0],
     };
     st.beginDrag();
@@ -440,6 +448,7 @@ export function MoveHandles({ primary }: { primary: Part }) {
     d.delta = delta;
     st.dragUpdate(moveBy(d.start, d.frame, delta));
     setHint(hintText(hit, Math.hypot(...delta)));
+    showSnapTarget(hit, d.targets);
   };
 
   const finish = () => {
@@ -833,7 +842,7 @@ function PushPull(props: { part: Part; axis: Axis; atMax: boolean; localAxis: 0 
   const camera = useThree((s) => s.camera);
   const height = useThree((s) => s.size.height);
   const [hover, hoverBind] = useHover("grab");
-  const drag = useRef<{ part: Part; origin: THREE.Vector3; dir: THREE.Vector3; from: number; session: SnapSession } | null>(null);
+  const drag = useRef<{ part: Part; origin: THREE.Vector3; dir: THREE.Vector3; from: number; session: SnapSession; targets: SnapPart[] } | null>(null);
   const [label, setLabel] = useState<string | null>(null);
   const [typing, setTyping] = useState<string | null>(null);
   const [mine, setMine] = useState(false);
@@ -878,7 +887,7 @@ function PushPull(props: { part: Part; axis: Axis; atMax: boolean; localAxis: 0 
           return worldSolid(resized(p0, e), resizeFeatures(feats, dims, localAxis, localAtMax, e));
         },
       );
-      drag.current = { part: p0, origin, dir: d, from, session };
+      drag.current = { part: p0, origin, dir: d, from, session, targets };
       setTyping(null);
       setMine(true);
       st.beginDrag();
@@ -894,6 +903,7 @@ function PushPull(props: { part: Part; axis: Axis; atMax: boolean; localAxis: 0 
       const start0 = localAxis === 0 ? d.part.length : d.part.width;
       const reach = Math.min(1.5, Math.max(1 / 32, SNAP_PX * worldPerPixel(camera, d.origin, height)));
       const hit = e.nativeEvent.altKey ? null : d.session.along(toVec(d.dir), [0, 0, 0], raw, reach, SNAP_BUDGET_MS);
+      showSnapTarget(hit, d.targets);
       let extent: Ticks;
       if (hit) extent = start0 + roundSnap(hit.s * 64, hit.kind);
       else {

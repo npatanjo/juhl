@@ -95,7 +95,7 @@ app from the first board to a printed plan, with every tool and shortcut.
 
 ### Designing
 
-- **3D design.** Orbit, pan and zoom, plus Top, Front and Side views (keys 1–4).
+- **3D design.** Shapr3D-style navigation (right-drag orbit, Shift+right or middle-drag pan, zoom to the pointer, trackpad gestures), Ctrl/⌘+1–8 standard views, plus flat Top, Front and Side views (keys 1–4).
   *Render* switches to soft studio lighting with shadows; *Save picture* saves
   a PNG of the view.
 - **Real lumber.** 1x, 5/4 and 2x boards, thick hardwood (6/4 and 8/4), 4x4,
@@ -120,7 +120,7 @@ app from the first board to a printed plan, with every tool and shortcut.
   Turn, Tilt and Lean angles. Rotated groups stay exactly
   aligned. Turn, tip and stand up in 90° steps (R, Shift+R, T), mirror, drop to
   the floor, nudge with the arrow keys.
-- **Selecting and seeing.** Shift+drag to box-select, hide (H) and isolate (I)
+- **Selecting and seeing.** Drag on empty space to box-select, hide (H) and isolate (I)
   parts, X-ray (X), tape measure (M), cut list letters on parts (L), copy and
   paste. Press ? for every shortcut.
 - **Joints.** Select two parts and join them with screws, pocket screws, dowels,

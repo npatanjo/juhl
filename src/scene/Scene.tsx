@@ -31,14 +31,35 @@ import { DirectDrag, grabHandler } from "./DirectDrag";
 import { EdgeRoundHandles } from "./EdgeHandles";
 import { hasShapeDots, ShapeDots } from "./ShapeDots";
 import { BuildMarkers } from "./BuildMarkers";
+import { Navigation } from "./Navigation";
 import { VIEW_COLORS } from "../ui/theme";
 
 /** Camera and canvas, shared with the box-select overlay outside the canvas. */
-export const viewRef: { camera: THREE.Camera | null; canvas: HTMLCanvasElement | null; controls: { enabled: boolean } | null } = {
+export const viewRef: { camera: THREE.Camera | null; canvas: HTMLCanvasElement | null; controls: { enabled: boolean } | null; scene: THREE.Scene | null; pressHits: () => number } = {
   camera: null,
   canvas: null,
   controls: null,
+  scene: null,
+  /** How many parts or handles the last press landed on (0: empty space). */
+  pressHits: () => 0,
 };
+
+/** The part under a screen point, if any (for Space: zoom to it). */
+export function partAtScreen(x: number, y: number): string | null {
+  const { camera, canvas, scene } = viewRef;
+  if (!camera || !canvas || !scene) return null;
+  const r = canvas.getBoundingClientRect();
+  if (x < r.left || x > r.right || y < r.top || y > r.bottom) return null;
+  const ray = new THREE.Raycaster();
+  ray.setFromCamera(new THREE.Vector2(((x - r.left) / r.width) * 2 - 1, -((y - r.top) / r.height) * 2 + 1), camera);
+  for (const hit of ray.intersectObjects(scene.children, true)) {
+    if (!(hit.object as THREE.Mesh).isMesh || !hit.object.visible) continue;
+    let o: THREE.Object3D | null = hit.object;
+    while (o && !o.userData?.partId) o = o.parent;
+    if (o) return o.userData.partId as string;
+  }
+  return null;
+}
 
 /** Pointer events with drawn-on-top handles (dots, edge grabs) ahead of the parts behind them. */
 const handlesFirst: typeof pointerEvents = (store) => ({
@@ -91,6 +112,7 @@ export function Scene() {
       <SectionPlane />
       <ViewBridge />
       <OrbitControls makeDefault enableRotate={view === "3d"} enableDamping dampingFactor={0.14} rotateSpeed={0.8} zoomSpeed={0.9} />
+      <Navigation />
       {!renderMode && (
         <GizmoHelper alignment="bottom-right" margin={[70, 70]}>
           <GizmoViewport labelColor="white" axisHeadScale={0.9} />
@@ -233,15 +255,21 @@ function ViewController() {
 
   useEffect(() => {
     const st = useStore.getState();
+    const aim = st.viewAim;
+    if (aim) useStore.setState({ viewAim: null });
     const sel = st.selection.length ? st.project.parts.filter((p) => st.selection.includes(p.id)) : [];
-    const parts = (sel.length && st.isolated ? sel : st.project.parts).filter((p) => !p.hidden);
+    const only = aim?.ids ? st.project.parts.filter((p) => aim.ids!.includes(p.id)) : [];
+    const parts = (only.length ? only : sel.length && st.isolated ? sel : st.project.parts).filter((p) => !p.hidden);
     const box: Box = unionBoxes(parts.map(partWorldBox)) ?? { min: [0, 0, 0], max: [inches(36), inches(30), inches(18)] };
     const c = center(box).map(toInches);
     const s = size(box).map(toInches);
     const radius = Math.max(12, Math.hypot(s[0], s[1], s[2]) / 2);
     const target = new THREE.Vector3(c[0], c[1], c[2]);
-    const dir =
-      view === "top"
+    const dir = aim?.dir
+      ? new THREE.Vector3(...aim.dir).normalize()
+      : aim?.keepDir && view === "3d" && controls
+        ? camera.position.clone().sub(controls.target).normalize()
+        : view === "top"
         ? new THREE.Vector3(0, 1, 0.0001)
         : view === "front"
           ? new THREE.Vector3(0, 0, 1)
@@ -391,6 +419,7 @@ function Parts() {
   const selectedFeature = useStore((s) => s.selectedFeature);
   const pickedFace = useStore((s) => s.pickedFace);
   const hoverFace = useStore((s) => s.hoverFace);
+  const snapTarget = useStore((s) => s.snapTarget);
   const gizmo = useStore((s) => s.gizmo);
   const attach = useStore((s) => s.attach);
   const edgeRound = useStore((s) => s.edgeRound);
@@ -444,7 +473,7 @@ function Parts() {
       s2.setViewOption({ contextMenu: { x, y, partId: id } });
     };
     // On a Mac the menu event comes as the button goes down: wait for it to come up, and
-    // don't open the menu if the right button was dragged (that pans the view).
+    // don't open the menu if the right button was dragged (that turns the view).
     if (!rightButton.down) return open();
     const up = (ev: PointerEvent) => {
       window.removeEventListener("pointerup", up, true);
@@ -470,6 +499,7 @@ function Parts() {
             part={p}
             features={features}
             selected={selection.includes(p.id)}
+            snapped={snapTarget === p.id}
             primary={isPrimary}
             xray={xray}
             render={renderMode}
@@ -760,6 +790,8 @@ function ViewBridge() {
     viewRef.camera = camera;
     viewRef.canvas = gl.domElement;
     viewRef.controls = controls;
+    viewRef.scene = scene;
+    viewRef.pressHits = () => getThree().internal.initialHits.length;
     if (!new URLSearchParams(window.location.search).has("debug")) return;
     const w = window as any;
     w.__furnature = {

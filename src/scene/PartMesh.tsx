@@ -108,6 +108,8 @@ interface Props {
   features: Feature[];
   selected: boolean;
   primary: boolean;
+  /** The part a drag just snapped to: its edges light up. */
+  snapped?: boolean;
   xray?: boolean;
   render?: boolean;
   /** Cuts to show as orange "removed material". */
@@ -153,7 +155,7 @@ export function baseCenter(part: Part): THREE.Vector3 {
  * group sits at the part's center inside that frame (the move handles attach
  * to it), and the mesh carries the 90° orientation.
  */
-export const PartMesh = memo(function PartMesh({ part, features, selected, xray, render, highlight, face, onSelect, onGrab, onMenu }: Props) {
+export const PartMesh = memo(function PartMesh({ part, features, selected, snapped, xray, render, highlight, face, onSelect, onGrab, onMenu }: Props) {
   const stock = getStock(part.stockId);
   const dims = localSize(part, stock);
   const [L, T, W] = dims.map(toInches);
@@ -324,7 +326,7 @@ export const PartMesh = memo(function PartMesh({ part, features, selected, xray,
           userData={{ partId: part.id }}
         >
           {!render && !draft && (
-            <Edges geometry={edgeGeo} threshold={form ? 30 : 20} color={selected ? "#e0772e" : xray ? "#6d5236" : edgeColor.edge} lineWidth={selected ? 2 : 1} transparent opacity={selected ? 1 : edgeColor.edgeOpacity} />
+            <Edges geometry={edgeGeo} threshold={form ? 30 : 20} color={snapped ? "#3b82f6" : selected ? "#e0772e" : xray ? "#6d5236" : edgeColor.edge} lineWidth={selected || snapped ? 2 : 1} transparent opacity={selected || snapped ? 1 : edgeColor.edgeOpacity} />
           )}
           {removed && (
             <mesh geometry={removed} renderOrder={5}>
