@@ -107,3 +107,19 @@ describe("curves for solids are sampled by how much they bend", () => {
     expect(s.length).toBeLessThan(old.length * 3);
   });
 });
+
+describe("fine display meshes", () => {
+  it("are finer than the regular mesh, and kept apart from it", async () => {
+    const { initShapes, partMeshData, hasMeshData } = await import("../src/core/shape");
+    const { defaultTurned } = await import("../src/core/forms");
+    await initShapes();
+    const form = defaultTurned("wood");
+    const dims: [number, number, number] = [640, 192, 192];
+    const key = "fine-test";
+    const full = partMeshData(key, dims, [], [], form)!;
+    expect(hasMeshData(key, "view")).toBe(false);
+    const view = partMeshData(key, dims, [], [], form, "view")!;
+    expect(hasMeshData(key, "view")).toBe(true);
+    expect(view.triangles).toBeGreaterThan(full.triangles * 2);
+  });
+});

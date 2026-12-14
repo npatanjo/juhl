@@ -110,3 +110,5 @@ export interface SolidOpts {
 }
 export const FULL_DETAIL: SolidOpts = { detail: 1 };
 export const DRAFT_DETAIL: SolidOpts = { detail: 0.6 };
+/** For looking at: parts at rest in the 3D view. Snapping, drawings and plans use FULL_DETAIL. */
+export const VIEW_DETAIL: SolidOpts = { detail: 2 };

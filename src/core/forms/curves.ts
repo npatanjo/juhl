@@ -56,7 +56,7 @@ function markedCurve(pts: { a: number; b: number; sharp?: boolean }[], per: numb
 }
 
 /** How finely curves are sampled for solids: the most a smooth outline turns between samples (degrees). */
-export const curveTurn = (detail: number) => (detail < 1 ? 4.5 : 1.5);
+export const curveTurn = (detail: number) => (detail < 1 ? 4.5 : detail < 2 ? 1.5 : 0.8);
 
 /**
  * The same smooth curve as `smoothCurve`, sampled by how much it bends rather
