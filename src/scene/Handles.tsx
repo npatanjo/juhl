@@ -11,7 +11,6 @@ import { Billboard, Html, Line } from "@react-three/drei";
 import { useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import * as THREE from "three";
-import { getStock } from "../core/catalog";
 import { faceNormal, type EndCut, type Feature } from "../core/features";
 import { qFromAxisAngle, qrot, qSame, type Quat } from "../core/frame";
 import {
@@ -32,9 +31,9 @@ import {
 } from "../core/reshape";
 import { center, unionBoxes, worldAxisOf, type Axis, type Vec3 } from "../core/geometry";
 import { partFeatures } from "../core/joints";
-import { localSize, localToWorld, newId, partBox, partFrame, partSize, partWorldBox, sizeLimits, worldToLocal, type Part, type Project } from "../core/model";
+import { localSize, localToWorld, newId, partBox, partFrame, partSize, partWorldBox, worldToLocal, type Part, type Project } from "../core/model";
 import { evaluateTicks } from "../core/params";
-import { maxWidthAtThickness } from "../core/shapes";
+import { partLimits } from "../core/shapes";
 import { movingEnd, roundSnap, SnapSession, worldSolid, type SnapPart, type SnapResult } from "../core/snapping";
 import { formatLength, inches, parseLength, snap, toInches, type Ticks } from "../core/units";
 import { rotateParts, translateParts, useStore } from "../store";
@@ -697,7 +696,7 @@ function Ring({
  * push or pull that end, or click to type the size. Thickness is the stock's.
  */
 export function ResizeHandles({ part }: { part: Part }) {
-  const stock = getStock(part.stockId);
+  const limits = partLimits(part);
   const box = partBox(part);
   const frame = partFrame(part);
   const frameQ = useMemo(() => new THREE.Quaternion(frame[0], frame[1], frame[2], frame[3]), [frame[0], frame[1], frame[2], frame[3]]);
@@ -724,7 +723,7 @@ export function ResizeHandles({ part }: { part: Part }) {
             localAxis={h.localAxis}
             localAtMax={h.end > 0}
             position={p.map(toInches) as Vec3}
-            maxExtent={h.localAxis === 0 ? sizeLimits(stock).length : maxWidthAtThickness(part)}
+            maxExtent={h.localAxis === 0 ? limits.length : limits.width}
           />
         );
       })}
@@ -1008,7 +1007,7 @@ function CornerDot(props: {
   const dragging = useStore((s) => s.dragging);
   const mine = active === id;
   const across = acrossAxis(corner.face);
-  const maxLength = sizeLimits(getStock(part.stockId)).length;
+  const maxLength = partLimits(part).length;
   const newFeatureId = () => newId("cut");
 
   /** Reshape for the pointer at `t` (part coordinates of the drag's start). */

@@ -15,7 +15,7 @@ import {
 } from "../core/forms";
 import { addTubeCorner, changeMaterial, keepProfileOrder } from "../core/madeEdit";
 import { FOAMS, GLAZES, materialsOf, findMaterial, type MaterialKind } from "../core/materials";
-import { madeOf, partIssues, type MadeOf, type Part, type Project } from "../core/model";
+import { madeOf, partIssues, type MadeOf, type MadePart, type Part, type Project } from "../core/model";
 import { getSpecies } from "../core/species";
 import type { Vec3 } from "../core/geometry";
 import { formatLength, inches, type Ticks } from "../core/units";
@@ -30,7 +30,7 @@ const KIND_LABEL: Record<MadeOf, string> = { wood: "Wood", clay: "Clay", metal: 
 const replacing = (id: string, fn: (p: Part) => Part) => (pr: Project): Project => ({ ...pr, parts: pr.parts.map((x) => (x.id === id ? fn(x) : x)) });
 
 interface FieldProps<K extends FormKind> {
-  part: Part;
+  part: MadePart;
   form: FormOf<K>;
   kind: MadeOf;
   setForm: (f: Form) => void;
@@ -50,12 +50,12 @@ function ShapeFields<K extends FormKind>(p: FieldProps<K>) {
 }
 
 /** The properties panel for a made part. */
-export function MadePartEditor({ part }: { part: Part }) {
+export function MadePartEditor({ part }: { part: MadePart }) {
   const updatePart = useStore((s) => s.updatePart);
   const commit = useStore((s) => s.commit);
   const allJoints = useStore((s) => s.project.joints);
   const joints = allJoints.filter((j) => j.a === part.id || j.b === part.id);
-  const form = part.form!;
+  const form = part.form;
   const kind = madeOf(part);
   const issues = partIssues(part);
   const d = formDims(form, part.length, part.width);
@@ -124,8 +124,8 @@ export function MadePartEditor({ part }: { part: Part }) {
   );
 }
 
-function summary(p: Part, d: Ticks[]): string {
-  const f = p.form!;
+function summary(p: MadePart, d: Ticks[]): string {
+  const f = p.form;
   const what = findMaterial(p.materialId)?.name.toLowerCase() ?? getSpecies(p.speciesId).name.toLowerCase();
   switch (f.kind) {
     case "turned":
@@ -163,10 +163,10 @@ function MaterialSwatches({ kind, value, onChange }: { kind: MaterialKind; value
   );
 }
 
-function SizeFields({ part }: { part: Part }) {
+function SizeFields({ part }: { part: MadePart }) {
   const updatePart = useStore((s) => s.updatePart);
   const setPartExpr = useStore((s) => s.setPartExpr);
-  const f = part.form!;
+  const f = part.form;
   const [lName, wName] =
     f.kind === "turned"
       ? ["Height", "Diameter"]
@@ -533,7 +533,7 @@ function TubeFields({ part, form, setForm }: FieldProps<"tube">) {
       >
         Add a corner{picked !== null && picked < form.path.length ? ` after ${picked + 1}` : ""}
       </button>
-      <p className="muted small">{`X right, Y up, Z toward you. ${part.name} is ${formatLength(Math.round(formDims(part.form!, part.length, part.width)[1]))} tall.`}</p>
+      <p className="muted small">{`X right, Y up, Z toward you. ${part.name} is ${formatLength(Math.round(formDims(part.form, part.length, part.width)[1]))} tall.`}</p>
     </>
   );
 }

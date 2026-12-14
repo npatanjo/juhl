@@ -1,7 +1,7 @@
 /**
  * The design: parts cut from stock, and joints that fasten pairs of parts.
  */
-import { findStock, getStock, maxLength, type Stock } from "./catalog";
+import { findStock, getStock, MADE_STOCK, maxLength, type Stock } from "./catalog";
 import { findScrew } from "./hardware";
 import { findSpecies, defaultSpecies } from "./species";
 import { featureIssues, featuresKey, type Dims, type Feature } from "./features";
@@ -12,7 +12,8 @@ import { apply, IDENTITY, isOrientation, mul, rotatedSize, type Box, type Mat3, 
 import type { Param, PartField } from "./params";
 import { DEFAULT_SNAP, inches, type Ticks } from "./units";
 
-export interface Part {
+/** What every part has. A part is a board or sheet part (`BoardPart`) or a made part (`MadePart`). */
+interface PartBase {
   id: string;
   name: string;
   stockId: string;
@@ -41,11 +42,29 @@ export interface Part {
   group?: string;
   /** Formulas that drive this part's size or position (see params.ts). */
   exprs?: Partial<Record<PartField, string>>;
-  /** A made part: turned, thrown, bent, upholstered or bought (see forms.ts). */
-  form?: Form;
-  /** What a made part is made of when it isn't wood (see materials.ts). Wood uses speciesId. */
+}
+
+/** A part cut from a board or sheet: its thickness and limits come from its stock. */
+export interface BoardPart extends PartBase {
+  form?: undefined;
+  materialId?: undefined;
+}
+
+/**
+ * A made part: turned, thrown, bent, upholstered or bought (see forms/). Its
+ * shape (`form`) sets its thickness; `stockId` is always MADE_STOCK and its
+ * stock entry means nothing. Use `isMade`, `localSize` and `partLimits`
+ * rather than reading its stock.
+ */
+export interface MadePart extends PartBase {
+  form: Form;
+  /** What it's made of when it isn't wood (see materials.ts). Wood uses speciesId. */
   materialId?: string;
 }
+
+export type Part = BoardPart | MadePart;
+
+export const isMade = (p: Part): p is MadePart => p.form !== undefined;
 
 export type { MadeOf };
 
@@ -121,7 +140,7 @@ export function newId(prefix: string): string {
 
 /** Local size of a part: [length, thickness, width]. */
 export function localSize(p: Part, stock?: Stock): Vec3 {
-  if (p.form) return formDims(p.form, p.length, p.width);
+  if (isMade(p)) return formDims(p.form, p.length, p.width);
   return [p.length, (stock ?? getStock(p.stockId)).thickness, p.width];
 }
 
@@ -227,16 +246,18 @@ export function shapeKey(p: Part): string {
   return `${p.stockId}|${p.length}|${p.width}|${featuresKey(p.features)}|${formKey(p.form)}`;
 }
 
-export function makePart(stockId: string, opts: Partial<Part> = {}): Part {
+export function makePart(stockId: string, opts: Partial<BoardPart> | Partial<MadePart> = {}): Part {
   const stock = getStock(stockId);
   const defaultLength = stock.kind === "sheet" ? inches(24) : Math.min(inches(24), maxLength(stock));
-  return {
+  const length = opts.length ?? defaultLength;
+  const width = opts.width ?? (stock.kind === "sheet" ? inches(12) : stock.width);
+  const base: BoardPart = {
     id: newId("part"),
     name: opts.name ?? stock.name,
     stockId,
     speciesId: opts.speciesId ?? defaultSpecies(stock.speciesGroup),
-    length: opts.length ?? defaultLength,
-    width: opts.width ?? (stock.kind === "sheet" ? inches(12) : stock.width),
+    length,
+    width,
     pos: opts.pos ?? [0, 0, 0],
     rot: opts.rot ?? IDENTITY,
     ...(opts.frame ? { frame: opts.frame } : {}),
@@ -245,10 +266,10 @@ export function makePart(stockId: string, opts: Partial<Part> = {}): Part {
     ...(opts.hidden ? { hidden: true } : {}),
     ...(opts.group ? { group: opts.group } : {}),
     ...(opts.exprs && Object.keys(opts.exprs).length ? { exprs: opts.exprs } : {}),
-    // A made part's shape is stored at the part's size (see fitForm).
-    ...(opts.form ? { form: fitForm(opts.form, opts.length ?? defaultLength, opts.width ?? (stock.kind === "sheet" ? inches(12) : stock.width)) } : {}),
-    ...(opts.materialId ? { materialId: opts.materialId } : {}),
   };
+  if (!opts.form) return base;
+  // A made part's shape is stored at the part's size (see fitForm).
+  return { ...base, stockId: MADE_STOCK, form: fitForm(opts.form, length, width), ...(opts.materialId ? { materialId: opts.materialId } : {}) };
 }
 
 /** Upper limits for a part's length and width given its stock. */
@@ -259,14 +280,8 @@ export function sizeLimits(stock: Stock): { length: Ticks; width: Ticks } {
 /** Problems with a single part, for the properties panel and plan warnings. */
 export function partIssues(p: Part): string[] {
   const issues: string[] = [];
-  const stock = findStock(p.stockId);
-  if (!stock) return [`Unknown stock "${p.stockId}"`];
-  const lim = sizeLimits(stock);
-  if (!p.form && p.length > lim.length)
-    issues.push(`Longer than the longest ${stock.name} sold. Split it into two parts or use other stock.`);
-  if (p.width > lim.width) issues.push(`Wider than a ${stock.name}.`);
   if (p.length <= 0 || p.width <= 0) issues.push("Length and width must be greater than zero.");
-  if (p.form) {
+  if (isMade(p)) {
     issues.push(...formIssues(p.form, p.length, p.width));
     if (p.form.kind === "turned" && madeOf(p) === "shade" && !isStraightProfile(p.form))
       issues.push("The plan's flat pattern only fits a straight drum or cone shade. Curved (bell) shades need a pattern made on a form.");
@@ -274,6 +289,11 @@ export function partIssues(p: Part): string[] {
     for (const f of p.features ?? []) for (const i of featureIssues(f, d)) issues.push(i);
     return issues;
   }
+  const stock = findStock(p.stockId);
+  if (!stock) return [`Unknown stock "${p.stockId}"`];
+  const lim = sizeLimits(stock);
+  if (p.length > lim.length) issues.push(`Longer than the longest ${stock.name} sold. Split it into two parts or use other stock.`);
+  if (p.width > lim.width) issues.push(`Wider than a ${stock.name}.`);
   const sp = findSpecies(p.speciesId);
   if (!sp) issues.push(`Unknown species "${p.speciesId}"`);
   else if (!sp.groups.includes(stock.speciesGroup)) issues.push(`${stock.name} isn't usually sold in ${sp.name}.`);

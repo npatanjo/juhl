@@ -13,7 +13,7 @@ import {
   recommendScrew,
   tenonGeometry,
 } from "../core/joints";
-import { partFrame, partIssues, partWorldBox, sizeLimits, type Joint, type Part } from "../core/model";
+import { isMade, partFrame, partIssues, partWorldBox, sizeLimits, type BoardPart, type Joint, type Part } from "../core/model";
 import { getSpecies, SPECIES } from "../core/species";
 import { formatLength, inches } from "../core/units";
 import type { Axis } from "../core/geometry";
@@ -59,7 +59,7 @@ export function Inspector() {
   return (
     <aside className="float right-panel" key={joint ? joint.id : selected.length === 1 ? selected[0].id : "multi"}>
       {joint && <JointEditor joint={joint} parts={parts} />}
-      {!joint && selected.length === 1 && (selected[0].form ? <MadePartEditor part={selected[0]} /> : <PartEditor part={selected[0]} />)}
+      {!joint && selected.length === 1 && (isMade(selected[0]) ? <MadePartEditor part={selected[0]} /> : <PartEditor part={selected[0]} />)}
       {!joint && selected.length > 1 && <MultiEditor parts={selected} />}
     </aside>
   );
@@ -98,7 +98,7 @@ export function JointList({ joints }: { joints: Joint[] }) {
   );
 }
 
-function PartEditor({ part }: { part: Part }) {
+function PartEditor({ part }: { part: BoardPart }) {
   const updatePart = useStore((s) => s.updatePart);
   const setPartExpr = useStore((s) => s.setPartExpr);
   const allJoints = useStore((s) => s.project.joints);

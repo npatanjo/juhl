@@ -152,3 +152,21 @@ describe("6. adding a tube corner after the picked one was removed", () => {
     expect(addTubeCorner(path, 0)[1]).toEqual([inches(9), 0, 0]);
   });
 });
+
+describe("found while making made parts their own type", () => {
+  it("3D labels use the plan's letters for made parts, and don't shift the cut list", async () => {
+    const { partLabels } = await import("../src/core/plan");
+    const shelf = makePart("board-1x12", { name: "Shelf", length: inches(30) });
+    const leg = made(cyl(0, 12));
+    const plan = planOf([leg, shelf]);
+    const labels = partLabels([leg, shelf], tools, []);
+    expect(labels.get(shelf.id)).toBe(plan.labels.get(shelf.id));
+    expect(labels.get(leg.id)).toBe(plan.made[0].label);
+    expect(labels.get(shelf.id)).toBe("A");
+  });
+  it("made parts aren't capped at the placeholder stock's 10 feet", async () => {
+    const { partLimits, MADE_MAX } = await import("../src/core/shapes");
+    expect(partLimits(made(cyl(0, 12))).length).toBe(MADE_MAX);
+    expect(MADE_MAX).toBeGreaterThan(inches(120));
+  });
+});

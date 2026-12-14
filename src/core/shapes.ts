@@ -5,10 +5,10 @@
  */
 import { STOCK, getStock, type Stock } from "./catalog";
 import type { Mat3 } from "./geometry";
-import type { Part } from "./model";
+import { isMade, sizeLimits, type BoardPart, type Part } from "./model";
 import { getSpecies, SPECIES, type Species } from "./species";
 import { orient } from "./orient";
-import { inches, type Ticks } from "./units";
+import { feet, inches, type Ticks } from "./units";
 
 export type ShapeId = "board" | "wide-board" | "strip" | "rail" | "leg" | "post" | "slab" | "panel" | "thin-panel";
 
@@ -102,7 +102,7 @@ export function shapePart(shape: ShapeDef, woodId: string): { stockId: string; o
  * Stock this part could be cut from instead: the same kind and thickness,
  * sold in its wood, wide and long enough. Narrowest first.
  */
-export function stockChoices(part: Pick<Part, "stockId" | "speciesId" | "width" | "length">): Stock[] {
+export function stockChoices(part: Pick<BoardPart, "stockId" | "speciesId" | "width" | "length" | "form">): Stock[] {
   const cur = getStock(part.stockId);
   const sp = getSpecies(part.speciesId);
   return STOCK.filter(
@@ -115,8 +115,17 @@ export function stockChoices(part: Pick<Part, "stockId" | "speciesId" | "width" 
   ).sort((a, b) => a.width - b.width);
 }
 
+/** Made parts aren't limited by a board size: this is just a sane cap for dragging. */
+export const MADE_MAX = feet(20);
+
+/** The longest and widest a part can be: from its stock for boards and sheets. */
+export function partLimits(p: Part): { length: Ticks; width: Ticks } {
+  if (isMade(p)) return { length: MADE_MAX, width: MADE_MAX };
+  return { length: sizeLimits(getStock(p.stockId)).length, width: maxWidthAtThickness(p) };
+}
+
 /** The widest a part can be made at its thickness, in its wood. */
-export function maxWidthAtThickness(part: Pick<Part, "stockId" | "speciesId">): Ticks {
+export function maxWidthAtThickness(part: Pick<BoardPart, "stockId" | "speciesId" | "form">): Ticks {
   const cur = getStock(part.stockId);
   const sp = getSpecies(part.speciesId);
   const ws = STOCK.filter((s) => s.kind === cur.kind && s.thickness === cur.thickness && sp.groups.includes(s.speciesGroup)).map((s) => s.width);
@@ -124,14 +133,14 @@ export function maxWidthAtThickness(part: Pick<Part, "stockId" | "speciesId">): 
 }
 
 /** The narrowest stock of the same thickness that fits a new width (or the current stock if it still fits). */
-export function stockForWidth(part: Pick<Part, "stockId" | "speciesId" | "length">, width: Ticks): string {
+export function stockForWidth(part: Pick<BoardPart, "stockId" | "speciesId" | "length" | "form">, width: Ticks): string {
   const cur = getStock(part.stockId);
   if (width <= cur.width) return cur.id;
   return stockChoices({ ...part, width })[0]?.id ?? cur.id;
 }
 
 /** Thicknesses a part can be, in its wood and kind (boards or sheets). */
-export function thicknessChoices(part: Pick<Part, "stockId" | "speciesId">): Ticks[] {
+export function thicknessChoices(part: Pick<BoardPart, "stockId" | "speciesId" | "form">): Ticks[] {
   const cur = getStock(part.stockId);
   const sp = getSpecies(part.speciesId);
   const set = new Set(STOCK.filter((s) => s.kind === cur.kind && sp.groups.includes(s.speciesGroup)).map((s) => s.thickness));
@@ -140,7 +149,7 @@ export function thicknessChoices(part: Pick<Part, "stockId" | "speciesId">): Tic
 }
 
 /** Change thickness: the narrowest stock at that thickness that's wide enough (or the widest there is). */
-export function stockForThickness(part: Pick<Part, "stockId" | "speciesId" | "width">, thickness: Ticks): Stock | null {
+export function stockForThickness(part: Pick<BoardPart, "stockId" | "speciesId" | "width" | "form">, thickness: Ticks): Stock | null {
   const cur = getStock(part.stockId);
   const sp = getSpecies(part.speciesId);
   const at = STOCK.filter((s) => s.kind === cur.kind && s.thickness === thickness && sp.groups.includes(s.speciesGroup)).sort((a, b) => a.width - b.width);
@@ -151,7 +160,7 @@ export function stockForThickness(part: Pick<Part, "stockId" | "speciesId" | "wi
  * Change a part's wood. When its stock isn't sold in that wood, move to the
  * nearest stock that is (same kind, closest thickness, wide enough).
  */
-export function restock(part: Part, woodId: string): Partial<Part> {
+export function restock(part: BoardPart, woodId: string): Partial<BoardPart> {
   const cur = getStock(part.stockId);
   const wood = getSpecies(woodId);
   const direct = speciesForStock(cur, wood);

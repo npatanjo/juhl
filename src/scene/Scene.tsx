@@ -19,7 +19,7 @@ import { getStock } from "../core/catalog";
 import { faceFromNormal, featuresKey, type Feature } from "../core/features";
 import { center, size, unionBoxes, type Box, type Vec3 } from "../core/geometry";
 import { partFeatures, screwPlacements } from "../core/joints";
-import { buildCutList } from "../core/plan";
+import { partLabels } from "../core/plan";
 import { localSize, partWorldBox, type Joint, type Part } from "../core/model";
 import { formatLength, inches, toInches } from "../core/units";
 import { useStore } from "../store";
@@ -475,9 +475,7 @@ function PartLabels() {
   // Not worked out while dragging (they're hidden then, and the cut list changes every frame).
   const labels = useMemo(() => {
     if (!show || dragging) return null;
-    const m = new Map<string, string>();
-    for (const g of buildCutList(parts, tools, joints)) for (const p of g.parts) m.set(p.id, g.label);
-    return m;
+    return partLabels(parts, tools, joints);
   }, [show, dragging, parts, joints, tools]);
   if (!labels) return null;
   return (

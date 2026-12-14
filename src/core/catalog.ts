@@ -99,7 +99,8 @@ export const STOCK: Stock[] = [
   sheet("sheet-ply-3/4", '3/4" plywood', '3/4"', 23 / 32, "plywood"),
   sheet("sheet-mdf-1/2", '1/2" MDF', '1/2"', 0.5, "mdf"),
   sheet("sheet-mdf-3/4", '3/4" MDF', '3/4"', 0.75, "mdf"),
-  // Made parts aren't cut from one stock size. Any wood can be turned or bent.
+  // Made parts aren't cut from stock: their shape sets their size (see isMade and partLimits in
+  // model.ts and shapes.ts). This entry only names them; nothing should read its sizes.
   {
     id: MADE_STOCK,
     name: "Made part",

@@ -10,7 +10,7 @@ import { findFinish, type Finish } from "./finishes";
 import { findScrew, type Screw } from "./hardware";
 import { cutSpec, jointIssues, jointPresent } from "./joints";
 import { packBoards, layoutSheets, type BoardCut, type SheetLayout } from "./layout";
-import { localSize, partIssues, type Joint, type Part, type Project } from "./model";
+import { isMade, localSize, partIssues, type BoardPart, type Joint, type Part, type Project } from "./model";
 import { buildMadeList, madeShopping, type MadeGroup, type MaterialBuy } from "./made";
 import { getSpecies, type Species } from "./species";
 import { featureOps, jointOps, needsStraightedge, planSawCut, toolSuggestions, type OpPlan } from "./steps";
@@ -141,7 +141,7 @@ export function labelFor(i: number): string {
   return s;
 }
 
-export function buildCutList(parts: Part[], tools: Tool[], joints: Joint[] = []): CutGroup[] {
+export function buildCutList(parts: BoardPart[], tools: Tool[], joints: Joint[] = []): CutGroup[] {
   const byId = new Map(parts.map((p) => [p.id, p]));
   const groups = new Map<string, CutGroup>();
   for (const p of parts) {
@@ -189,6 +189,17 @@ export function buildCutList(parts: Part[], tools: Tool[], joints: Joint[] = [])
 
 // ---------------------------------------------------------------------------
 
+const isBoard = (p: Part): p is BoardPart => !isMade(p);
+
+/** The letter each part has in the plan: cut list first, then made parts (as the plan lists them). */
+export function partLabels(parts: Part[], tools: Tool[], joints: Joint[]): Map<string, string> {
+  const m = new Map<string, string>();
+  const cutList = buildCutList(parts.filter(isBoard), tools, joints);
+  for (const g of cutList) for (const p of g.parts) m.set(p.id, g.label);
+  for (const g of buildMadeList(parts, tools, labelFor, cutList.length)) for (const p of g.parts) m.set(p.id, g.label);
+  return m;
+}
+
 export function buildPlan(project: Project, tools: Tool[]): Plan {
   const { parts, joints, settings } = project;
   const warnings: string[] = [];
@@ -201,7 +212,7 @@ export function buildPlan(project: Project, tools: Tool[]): Plan {
     for (const i of jointIssues(j, byId)) warnings.push(`Joint ${a} → ${b}: ${i}`);
   }
 
-  const cutParts = parts.filter((p) => !p.form);
+  const cutParts = parts.filter(isBoard);
   const cutList = buildCutList(cutParts, tools, joints);
   const made = buildMadeList(parts, tools, labelFor, cutList.length);
   const labels = new Map<string, string>();
