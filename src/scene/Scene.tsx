@@ -14,6 +14,7 @@ import {
 import { Canvas, useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import * as THREE from "three";
+import { logLine } from "../io/log";
 import { getStock } from "../core/catalog";
 import { faceFromNormal, featuresKey, type Feature } from "../core/features";
 import { center, size, unionBoxes, type Box, type Vec3 } from "../core/geometry";
@@ -51,6 +52,9 @@ export function Scene() {
         // Neutral tone mapping keeps wood colors true (ACES shifts warm colors toward orange and darkens them).
         gl.toneMapping = THREE.NeutralToneMapping;
         gl.toneMappingExposure = 1;
+        // A lost graphics context (out of GPU memory, a driver reset) is a common cause of a blank window: log it.
+        gl.domElement.addEventListener("webglcontextlost", () => logLine("error", "3D view: graphics context lost"));
+        gl.domElement.addEventListener("webglcontextrestored", () => logLine("info", "3D view: graphics context restored"));
       }}
     >
       <color attach="background" args={[renderMode ? "#f3efe9" : "#eef0f3"]} />

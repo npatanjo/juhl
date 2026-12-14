@@ -790,3 +790,8 @@ button { border-radius: 8px; padding: 6px 11px; font-weight: 500; }
   .right-dock, .section-bar, .topbar { display: none !important; }
   .plan-page { padding: 0; display: block; }
 }
+
+/* Crash screen */
+.crash { max-width: 520px; margin: 12vh auto; padding: 28px; background: #fff; border-radius: 16px; box-shadow: var(--shadow-lg, 0 10px 40px rgba(0,0,0,.12)); }
+.crash h1 { font-size: 20px; margin: 0 0 8px; }
+.crash pre { background: var(--surface-sunk); padding: 10px; border-radius: 8px; white-space: pre-wrap; font-size: 12px; }
