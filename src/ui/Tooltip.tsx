@@ -7,7 +7,7 @@ import { useEffect, useRef, useState } from "react";
  * key badge.
  */
 export function Tooltips() {
-  const [tip, setTip] = useState<{ text: string; key?: string; x: number; y: number; above: boolean } | null>(null);
+  const [tip, setTip] = useState<{ text: string; key?: string; x: number; y: number; place: "above" | "below" | "left" } | null>(null);
   const timer = useRef<number | undefined>(undefined);
   const lastHide = useRef(0);
   const current = useRef<Element | null>(null);
@@ -39,14 +39,19 @@ export function Tooltips() {
       timer.current = window.setTimeout(() => {
         if (current.current !== el || !el.isConnected) return;
         const r = el.getBoundingClientRect();
-        const above = r.top > window.innerHeight * 0.6;
         const m = text.match(/^(.*?)\s*\(([^()]{1,14})\)$/);
+        const label = { text: m ? m[1] : text, key: m ? m[2] : undefined };
+        // A vertical toolbar on the right edge shows its tips to the left.
+        if (el.closest("[data-tip-side='left']")) {
+          setTip({ ...label, x: r.left - 10, y: r.top + r.height / 2, place: "left" });
+          return;
+        }
+        const above = r.top > window.innerHeight * 0.6;
         setTip({
-          text: m ? m[1] : text,
-          key: m ? m[2] : undefined,
+          ...label,
           x: Math.min(window.innerWidth - 12, Math.max(12, r.left + r.width / 2)),
           y: above ? r.top - 8 : r.bottom + 8,
-          above,
+          place: above ? "above" : "below",
         });
       }, delay);
     };
@@ -72,7 +77,7 @@ export function Tooltips() {
 
   if (!tip) return null;
   return (
-    <div className={`tooltip-anchor${tip.above ? " above" : ""}`} style={{ left: Math.round(tip.x), top: Math.round(tip.y) }}>
+    <div className={`tooltip-anchor ${tip.place}`} style={{ left: Math.round(tip.x), top: Math.round(tip.y) }}>
       <div className="tooltip" role="tooltip">
         {tip.text}
         {tip.key && <kbd>{tip.key}</kbd>}

@@ -43,7 +43,17 @@ OpenCutList (part letters, sheet layouts, CSV export).
   on the model; which boards and sheets to buy is worked out in the plan, where
   each cut list line can be switched to other lumber.
 - **Push and pull.** Drag the dot on a part's end or edge, or click it and type
-  the size. Start typing a number mid-drag to switch to typing.
+  the size. Start typing a number mid-drag to switch to typing. Every other
+  cut stays where it is in the room: a dado stays lined up with its shelf when
+  End 1 is pulled, and a taper that runs to the end keeps running to it.
+- **Drag a corner.** The small squares on the corners of the face you're
+  looking at reshape the board. Slide one along its side to angle the end (a
+  miter on a face, a bevel on an edge), drag it across to taper the side, or
+  anywhere for both; past the end makes the part longer. The line you keep
+  close to stays as it was and lights up, so a clean miter or taper is easy.
+  Hold Shift to snap to common angles (5°, 10°, 15°, 22.5°, 30°, 45°, 60°, 75°;
+  1°–45° for tapers). Click a corner, or start typing mid-drag, to type the
+  end's angle. Esc cancels any drag.
 - **Snapping to the real shape.** Moving and push/pull snap to where parts
   actually touch, cuts included: a board slid toward a miter, a bevel, a
   compound cut, a tapered leg or a part turned to an angle stops against the
@@ -59,6 +69,10 @@ OpenCutList (part letters, sheet layouts, CSV export).
   fill a distance.
 - **Section view.** Cut the model open left to right, top to bottom or front to
   back and slide the cut through it.
+- The 3D view fills the window. The header is three small islands over it
+  (file and name, Design / Plan / My tools, undo and help), view tools sit in
+  a rail down the right edge with the inspector beside it, and the section
+  cut gets its own bar at the top while it's on.
 - Camera moves glide; parts glow under the pointer; screws only show through
   the wood for the part or joint you're looking at; every tool names itself
   (and its key) when you point at it.

@@ -5,6 +5,8 @@ const KEYS: [string, string][] = [
   ["Double-click", "Open an assembly to edit the parts inside it"],
   ["Click a size dot", "Type the size (or start typing a number while dragging one)"],
   ["W or G", "Move arrows and push/pull dots. Type a number mid-drag for an exact distance"],
+  ["Drag a corner square", "Angle the end (along the side) or taper the side (across). Click one to type the angle"],
+  ["Shift while dragging a corner", "Snap to common angles: 15°, 22.5°, 30°, 45°…"],
   ["Alt while dragging", "Move, resize or turn without snapping"],
   ["Q", "Rotate rings (any angle, snaps to the angle step)"],
   ["A", "Attach face to face: click a face on the selection, then the face it sits against"],
@@ -21,7 +23,7 @@ const KEYS: [string, string][] = [
   ["L", "Cut list letters on parts"],
   ["1 2 3 4", "3D, top, front and side views"],
   ["F", "Frame the design"],
-  ["Esc", "Close a dialog or tool, leave an assembly, or clear the selection"],
+  ["Esc", "Cancel a drag, close a dialog or tool, leave an assembly, or clear the selection"],
   ["Ctrl/⌘+Z / Shift+Z", "Undo / redo"],
   ["Ctrl/⌘+S / O / P", "Save / open / print the plan"],
 ];

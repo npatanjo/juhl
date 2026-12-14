@@ -17,8 +17,10 @@ import { partFrame, partIssues, partWorldBox, sizeLimits, type Joint, type Part 
 import { getSpecies, SPECIES } from "../core/species";
 import { formatLength, inches } from "../core/units";
 import type { Axis } from "../core/geometry";
+import { AXIS_COLORS } from "../scene/Handles";
 import { useStore } from "../store";
 import { AngleField, FeatureList } from "./FeatureEditor";
+import { Icon } from "./icons";
 import { joinChoices } from "./joinOptions";
 import { LengthInput } from "./LengthInput";
 import { SpeciesPicker } from "./SpeciesPicker";
@@ -34,6 +36,15 @@ export const JOINT_LABEL: Record<Joint["type"], string> = {
   "mortise-tenon": "Mortise and tenon",
   miter: "Miter",
 };
+
+/** A small (i) that explains a section on hover. */
+function InfoTip({ text }: { text: string }) {
+  return (
+    <span className="info-tip" title={text} aria-label={text} role="img">
+      <Icon name="help" size={14} />
+    </span>
+  );
+}
 
 export function Inspector() {
   const parts = useStore((s) => s.project.parts);
@@ -192,12 +203,17 @@ function PositionFields({ part }: { part: Part }) {
   const size = [0, 1, 2].map((i) => box.max[i] - box.min[i]);
   return (
     <>
-      <h3>Position</h3>
-      <p className="muted small">Distance from the origin to the part's left, bottom, back corner.</p>
+      <h3>
+        Position
+        <InfoTip text="Distance from the origin to the part's left, bottom, back corner" />
+      </h3>
       <div className="field-row three">
-        {(["X (right)", "Y (up)", "Z (toward you)"] as const).map((label, i) => (
-          <label className="field" key={label}>
-            {label}
+        {(["X", "Y", "Z"] as const).map((label, i) => (
+          <label className="field" key={label} title={["Right", "Up", "Toward you"][i]}>
+            <span>
+              <span className="axis-dot" style={{ background: AXIS_COLORS[i] }} />
+              {label}
+            </span>
             <LengthInput
               value={Math.round(box.min[i])}
               expr={part.frame ? undefined : part.exprs?.[FIELD[i]]}
@@ -232,24 +248,22 @@ function AngleFields({ part }: { part: Part }) {
   const set = (patch: Partial<Angles>) => setPartFrame(part.id, qFromAngles({ ...a, ...patch }));
   return (
     <>
-      <h3>Angle</h3>
+      <h3>
+        Angle
+        <InfoTip text="Turn spins around the vertical, tilt tips forward or back, lean tips sideways. Or press Q and drag the rings." />
+      </h3>
       <div className="field-row three">
         <AngleField label="Turn" value={a.turn} min={-180} max={180} onChange={(turn) => set({ turn })} />
         <AngleField label="Tilt" value={a.tilt} min={-90} max={90} onChange={(tilt) => set({ tilt })} />
         <AngleField label="Lean" value={a.lean} min={-180} max={180} onChange={(lean) => set({ lean })} />
       </div>
-      <p className="muted small">
-        Turn spins around the vertical, tilt tips forward or back, lean tips sideways. Or press Q (or the Rotate button)
-        and drag the rings.
-        {part.frame && (
-          <>
-            {" "}
-            <button className="link" onClick={() => setPartFrame(part.id, [0, 0, 0, 1])}>
-              Square it up
-            </button>
-          </>
-        )}
-      </p>
+      {part.frame && (
+        <p className="muted small">
+          <button className="link" onClick={() => setPartFrame(part.id, [0, 0, 0, 1])}>
+            Square it up
+          </button>
+        </p>
+      )}
     </>
   );
 }

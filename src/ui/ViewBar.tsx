@@ -14,56 +14,70 @@ const VIEWS: { id: ViewName; icon: IconName; label: string; key: string }[] = [
 
 const AXIS_NAME = ["Left to right", "Bottom to top", "Back to front"];
 
-/** The floating bar across the top of the viewport: handles, view tools, cameras and snapping. */
+/**
+ * The tool rail down the right edge of the viewport: handles, view tools,
+ * cameras and snapping. Tips open to the left, menus too.
+ */
 export function ViewBar() {
   const gizmo = useStore((s) => s.gizmo);
   const xray = useStore((s) => s.xray);
   const showLabels = useStore((s) => s.showLabels);
   const measuring = useStore((s) => s.measuring);
-  const section = useStore((s) => s.section);
   const view = useStore((s) => s.view);
-  const snap = useStore((s) => s.project.settings.snap);
   const set = useStore((s) => s.setViewOption);
   const setView = useStore((s) => s.setView);
 
   const toggle = (on: boolean, icon: IconName, title: string, onClick: () => void) => (
-    <button className={`icon-btn${on ? " active" : ""}`} title={title} aria-pressed={on} onClick={onClick}>
+    <button key={title} className={`icon-btn${on ? " active" : ""}`} title={title} aria-pressed={on} onClick={onClick}>
       <Icon name={icon} />
     </button>
   );
 
   return (
-    <div className="float viewbar" role="toolbar" aria-label="View">
+    <div className="float rail" role="toolbar" aria-label="View" aria-orientation="vertical" data-tip-side="left">
       {toggle(gizmo === "move", "move", "Move handles (W)", () => set({ gizmo: "move" }))}
       {toggle(gizmo === "rotate", "rotate", "Rotate handles (Q)", () => set({ gizmo: "rotate" }))}
-      <div className="vsep" />
+      <div className="rsep" />
       {toggle(measuring, "measure", "Tape measure (M)", () => set({ measuring: !measuring }))}
       <SectionButton />
       {toggle(xray, "xray", "See through (X)", () => set({ xray: !xray }))}
       {toggle(showLabels, "tag", "Part letters (L)", () => set({ showLabels: !showLabels }))}
-      <div className="vsep" />
+      <div className="rsep" />
       {VIEWS.map((v) => toggle(view === v.id, v.icon, `${v.label} (${v.key})`, () => setView(v.id)))}
       <button className="icon-btn" title="Fit to screen (F)" onClick={() => setView(view)}>
         <Icon name="frame" />
       </button>
-      <div className="vsep" />
-      <select
-        aria-label="Snap to"
-        title="Moves and sizes snap to this step"
-        value={snap}
-        onChange={(e) => {
-          const v = Number(e.target.value);
-          useStore.getState().commit((p) => ({ ...p, settings: { ...p.settings, snap: v } }));
-        }}
-      >
-        {SNAP_STEPS.map((s) => (
-          <option key={s.ticks} value={s.ticks}>
-            Snap {s.label}
-          </option>
-        ))}
-      </select>
-      {section && <SectionSlider />}
+      <div className="rsep" />
+      <SnapButton />
     </div>
+  );
+}
+
+/** The grid step, shown as its fraction; click to pick another. */
+function SnapButton() {
+  const snap = useStore((s) => s.project.settings.snap);
+  const label = SNAP_STEPS.find((s) => s.ticks === snap)?.label ?? formatLength(snap);
+  return (
+    <MenuButton className="icon-btn snap-btn" title="Snap: moves and sizes snap to this step" button={() => <span className="snap-val">{label.replace('"', "")}</span>}>
+      {(close) => (
+        <>
+          <div className="menu-label">Snap moves and sizes to</div>
+          {SNAP_STEPS.map((s) => (
+            <button
+              key={s.ticks}
+              className={s.ticks === snap ? "active" : ""}
+              onClick={() => {
+                useStore.getState().commit((p) => ({ ...p, settings: { ...p.settings, snap: s.ticks } }));
+                close();
+              }}
+            >
+              {s.label}
+              {s.ticks === snap && <span className="menu-check"><Icon name="check" size={16} /></span>}
+            </button>
+          ))}
+        </>
+      )}
+    </MenuButton>
   );
 }
 
@@ -113,6 +127,20 @@ function SectionButton() {
   );
 }
 
+/** While the view is cut open: where the cut is, which side shows, and closing it. Floats at the top. */
+export function SectionBar() {
+  const section = useStore((s) => s.section);
+  if (!section) return null;
+  return (
+    <div className="float section-bar" role="toolbar" aria-label="Section view">
+      <span className="section-name">
+        <Icon name="section" size={16} /> Section
+      </span>
+      <SectionSlider />
+    </div>
+  );
+}
+
 function SectionSlider() {
   const section = useStore((s) => s.section)!;
   const parts = useStore((s) => s.project.parts);
@@ -122,7 +150,6 @@ function SectionSlider() {
   const hi = box ? box.max[section.axis] : inches(36);
   return (
     <div className="section-ctl">
-      <div className="vsep" />
       <input
         type="range"
         aria-label="Section position"

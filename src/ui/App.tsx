@@ -16,7 +16,7 @@ import { BrandMark, FileMenu } from "./FileMenu";
 import { Icon } from "./icons";
 import { LeftPanel } from "./LeftPanel";
 import { SmartBar } from "./SmartBar";
-import { ViewBar } from "./ViewBar";
+import { SectionBar, ViewBar } from "./ViewBar";
 import { Inspector } from "./Inspector";
 import { Marquee } from "./Marquee";
 import { ShortcutHelp } from "./ShortcutHelp";
@@ -205,12 +205,12 @@ export function App() {
   return (
     <div className="app">
       <header className="topbar">
-        <div className="left">
-          <div className="brand">
+        <div className="island left">
+          <span className="brand" title="Furnature">
             <BrandMark />
-            Furnature
-          </div>
+          </span>
           <FileMenu onNew={doNew} onOpen={doOpen} onSave={() => doSave(false)} onSaveAs={() => doSave(true)} onImage={doImage} />
+          <div className="isep" />
           <input
             className="project-name"
             value={project.name}
@@ -219,7 +219,7 @@ export function App() {
           />
           {dirty && <span className="dirty-dot" title="Unsaved changes" />}
         </div>
-        <nav className="tabs">
+        <nav className="island tabs" aria-label="Screens">
           <button className={screen === "design" ? "active" : ""} onClick={() => setScreen("design")}>
             <Icon name="cube" size={16} /> Design
           </button>
@@ -230,7 +230,7 @@ export function App() {
             <Icon name="wrench" size={16} /> My tools
           </button>
         </nav>
-        <div className="right">
+        <div className="island right">
           <button className="icon-btn" onClick={() => useStore.getState().undo()} disabled={!canUndo} title="Undo (Ctrl/⌘+Z)">
             <Icon name="undo" />
           </button>
@@ -239,7 +239,7 @@ export function App() {
           </button>
           {screen === "design" && (
             <>
-              <div className="tsep" />
+              <div className="isep" />
               <button
                 className={`icon-btn${renderMode ? " active" : ""}`}
                 onClick={() => setOpt({ renderMode: !renderMode, measuring: false })}
@@ -291,8 +291,12 @@ export function App() {
             <Marquee />
           </div>
           {!renderMode && <LeftPanel />}
-          {!renderMode && <ViewBar />}
-          {!renderMode && <Inspector />}
+          {!renderMode && (
+            <div className="right-dock">
+              <Inspector />
+              <ViewBar />
+            </div>
+          )}
           {!renderMode && <SmartBar />}
           {renderMode && (
             <div className="float smartbar">
@@ -322,6 +326,7 @@ export function App() {
               </div>
             </div>
           )}
+          {!renderMode && <SectionBar />}
           {measuring && <div className="mode-hint">Tape measure: click two points. Esc to stop.</div>}
           {attach && (
             <div className="mode-hint">
