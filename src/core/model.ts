@@ -5,6 +5,8 @@ import { findStock, getStock, maxLength, type Stock } from "./catalog";
 import { findScrew } from "./hardware";
 import { findSpecies, defaultSpecies } from "./species";
 import { featureIssues, featuresKey, type Dims, type Feature } from "./features";
+import { cleanForm, formDims, formIssues, formKey, type Form } from "./forms";
+import { findMaterial, type MaterialKind } from "./materials";
 import { isIdentity, qconj, qnormalize, qrot, quarterTurnOf, type Quat } from "./frame";
 import { apply, IDENTITY, isOrientation, mul, rotatedSize, type Box, type Mat3, type Vec3 } from "./geometry";
 import type { Param, PartField } from "./params";
@@ -39,6 +41,17 @@ export interface Part {
   group?: string;
   /** Formulas that drive this part's size or position (see params.ts). */
   exprs?: Partial<Record<PartField, string>>;
+  /** A made part: turned, thrown, bent, upholstered or bought (see forms.ts). */
+  form?: Form;
+  /** What a made part is made of when it isn't wood (see materials.ts). Wood uses speciesId. */
+  materialId?: string;
+}
+
+/** What a part is made of: wood, or a material kind. */
+export type MadeOf = "wood" | MaterialKind;
+
+export function madeOf(p: Pick<Part, "materialId">): MadeOf {
+  return findMaterial(p.materialId)?.kind ?? "wood";
 }
 
 /** A named group of parts that moves and copies as one: a carcass, a drawer, a door. */
@@ -108,8 +121,9 @@ export function newId(prefix: string): string {
 }
 
 /** Local size of a part: [length, thickness, width]. */
-export function localSize(p: Part, stock: Stock = getStock(p.stockId)): Vec3 {
-  return [p.length, stock.thickness, p.width];
+export function localSize(p: Part, stock?: Stock): Vec3 {
+  if (p.form) return formDims(p.form, p.length, p.width);
+  return [p.length, (stock ?? getStock(p.stockId)).thickness, p.width];
 }
 
 export function partSize(p: Part): Vec3 {
@@ -204,9 +218,14 @@ export function normalizePart(p: Part): Part {
   return { ...rest, rot: mul(q, p.rot), pos: min };
 }
 
+/** Cache key for a solid's triangles (shared by the 3D view, snapping and drawings). */
+export function meshKey(d: Dims, features: Feature[], form?: Form): string {
+  return `${d.join(",")}|${featuresKey(features)}|${formKey(form)}`;
+}
+
 /** Text key for everything that decides a part's cut shape (for grouping and caching). */
 export function shapeKey(p: Part): string {
-  return `${p.stockId}|${p.length}|${p.width}|${featuresKey(p.features)}`;
+  return `${p.stockId}|${p.length}|${p.width}|${featuresKey(p.features)}|${formKey(p.form)}`;
 }
 
 export function makePart(stockId: string, opts: Partial<Part> = {}): Part {
@@ -227,6 +246,8 @@ export function makePart(stockId: string, opts: Partial<Part> = {}): Part {
     ...(opts.hidden ? { hidden: true } : {}),
     ...(opts.group ? { group: opts.group } : {}),
     ...(opts.exprs && Object.keys(opts.exprs).length ? { exprs: opts.exprs } : {}),
+    ...(opts.form ? { form: opts.form } : {}),
+    ...(opts.materialId ? { materialId: opts.materialId } : {}),
   };
 }
 
@@ -241,10 +262,17 @@ export function partIssues(p: Part): string[] {
   const stock = findStock(p.stockId);
   if (!stock) return [`Unknown stock "${p.stockId}"`];
   const lim = sizeLimits(stock);
-  if (p.length > lim.length)
+  if (!p.form && p.length > lim.length)
     issues.push(`Longer than the longest ${stock.name} sold. Split it into two parts or use other stock.`);
   if (p.width > lim.width) issues.push(`Wider than a ${stock.name}.`);
   if (p.length <= 0 || p.width <= 0) issues.push("Length and width must be greater than zero.");
+  if (p.form) {
+    if (p.length <= 0 || p.width <= 0) issues.push("Length and width must be greater than zero.");
+    issues.push(...formIssues(p.form, p.length, p.width));
+    const d = localSize(p);
+    for (const f of p.features ?? []) for (const i of featureIssues(f, d)) issues.push(i);
+    return issues;
+  }
   const sp = findSpecies(p.speciesId);
   if (!sp) issues.push(`Unknown species "${p.speciesId}"`);
   else if (!sp.groups.includes(stock.speciesGroup)) issues.push(`${stock.name} isn't usually sold in ${sp.name}.`);
@@ -260,9 +288,9 @@ export const FILE_FORMAT = "furnature";
 /**
  * 2 added features, frames, finishes and more joint types. 3 added
  * parameters, formulas, assemblies, mortise-and-tenon and miter joints.
- * Older files open unchanged.
+ * 4 added made parts (forms and materials). Older files open unchanged.
  */
-export const FILE_VERSION = 3;
+export const FILE_VERSION = 4;
 
 export function serializeProject(p: Project): string {
   return JSON.stringify({ format: FILE_FORMAT, version: FILE_VERSION, project: p }, null, 2);
@@ -311,6 +339,12 @@ export function parseProject(text: string): Project {
           if (!["length", "width", "x", "y", "z"].includes(k) || typeof part.exprs[k] !== "string") delete part.exprs[k];
     }
     if (part.group !== undefined && typeof part.group !== "string") delete part.group;
+    if (part.form !== undefined) {
+      const f = cleanForm(part.form);
+      if (f) part.form = f;
+      else delete part.form;
+    }
+    if (part.materialId !== undefined && !findMaterial(part.materialId)) delete part.materialId;
   }
   const params: Param[] = Array.isArray(p.params)
     ? p.params.filter((x: Param) => x && typeof x.id === "string" && typeof x.name === "string" && isInt(x.value))

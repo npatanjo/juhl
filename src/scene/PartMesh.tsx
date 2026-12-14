@@ -6,12 +6,14 @@ import * as THREE from "three";
 import { getStock } from "../core/catalog";
 import { faceFrame, type Dims, type FaceId, type Feature } from "../core/features";
 import { findFinish } from "../core/finishes";
-import { localSize, partSize, type Part } from "../core/model";
+import { findGlaze, findMaterial, type Material } from "../core/materials";
+import { localSize, meshKey, partSize, type Part } from "../core/model";
 import { featuresKey } from "../core/features";
 import { onShapesReady, partMeshData, removedMeshData, type MeshData } from "../core/shape";
 import { getSpecies } from "../core/species";
 import { toInches } from "../core/units";
 import { useStore } from "../store";
+import { BUMP, materialTexture, metalEnvironment } from "./materialTextures";
 import { END_TEX_INCHES, FACE_TEX_INCHES, hashString, woodTexture } from "./woodTextures";
 
 /** True once the CSG engine has loaded (cut parts are boxes until then). */
@@ -149,31 +151,40 @@ export const PartMesh = memo(function PartMesh({ part, features, selected, xray,
   const [L, T, W] = dims.map(toInches);
   const species = getSpecies(part.speciesId);
   const finish = findFinish(part.finishId);
-  const plyEdges = stock.speciesGroup === "plywood";
+  const form = part.form;
+  const material = findMaterial(part.materialId);
+  // Bent wood is a lamination: its edges show the layers like plywood.
+  const plyEdges = stock.speciesGroup === "plywood" || (form?.kind === "bent" && !material);
   const seed = useMemo(() => hashString(part.id), [part.id]);
   const ready = useShapesReady();
-  const fKey = featuresKey(features);
+  const key = meshKey(dims, features, form);
 
   const geo = useMemo(() => {
-    if (features.length && ready) {
-      const data = partMeshData(`${dims.join(",")}|${fKey}`, dims, features);
+    if ((features.length || form) && ready) {
+      const data = partMeshData(key, dims, features, [], form);
       if (data) return csgGeometry(data, [L, T, W], seed, plyEdges);
     }
     return boxGeometry(L, T, W, seed, plyEdges);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [L, T, W, seed, plyEdges, fKey, ready]);
+  }, [key, seed, plyEdges, ready]);
   useEffect(() => () => geo.dispose(), [geo]);
 
   const hKey = highlight?.length ? featuresKey(highlight) : "";
   const removed = useMemo(() => {
     if (!hKey || !ready) return null;
-    const data = removedMeshData(`${dims.join(",")}|${hKey}`, dims, highlight!);
+    const data = removedMeshData(`${meshKey(dims, highlight!, form)}`, dims, highlight!, form);
     return data ? removedGeometry(data, [L, T, W]) : null;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hKey, ready, L, T, W]);
+  }, [hKey, ready, L, T, W, form]);
 
   const sectioned = useStore((s) => !!s.section);
+  const gl = useThree((s) => s.gl);
+  const glaze = form?.kind === "turned" ? form.glaze : undefined;
   const materials = useMemo(() => {
+    if (material) {
+      const mat = madeMaterial(material, glaze, gl, { selected, render, xray, sectioned, seed });
+      return [mat, mat, mat, mat, mat, mat];
+    }
     const mk = (map: THREE.Texture) => {
       const mat = new THREE.MeshStandardMaterial({
         map,
@@ -200,7 +211,7 @@ export const PartMesh = memo(function PartMesh({ part, features, selected, xray,
     const end = mk(woodTexture(species.id, plyEdges ? "ply" : "end"));
     const edge = plyEdges ? mk(woodTexture(species.id, "ply")) : faceMat;
     return [end, end, faceMat, faceMat, edge, edge];
-  }, [species.id, plyEdges, selected, xray, render, finish, sectioned, seed]);
+  }, [species.id, plyEdges, selected, xray, render, finish, sectioned, seed, material, glaze, gl]);
   useEffect(() => () => materials.forEach((m) => m.dispose()), [materials]);
 
   // A soft glow under the pointer, so you can see what a click will pick.
@@ -237,7 +248,7 @@ export const PartMesh = memo(function PartMesh({ part, features, selected, xray,
           userData={{ partId: part.id }}
         >
           {!render && (
-            <Edges threshold={20} color={selected ? "#e0772e" : xray ? "#6d5236" : "#2a1d12"} lineWidth={selected ? 2 : 1} transparent opacity={selected ? 1 : 0.42} />
+            <Edges threshold={form ? 30 : 20} color={selected ? "#e0772e" : xray ? "#6d5236" : "#2a1d12"} lineWidth={selected ? 2 : 1} transparent opacity={selected ? 1 : 0.42} />
           )}
           {removed && (
             <mesh geometry={removed} renderOrder={5}>
@@ -250,6 +261,47 @@ export const PartMesh = memo(function PartMesh({ part, features, selected, xray,
     </group>
   );
 });
+
+/** A material for a made part that isn't wood: clay (glazed or bare), metal, fabric, leather, a shade. */
+function madeMaterial(
+  m: Material,
+  glazeId: string | undefined,
+  gl: THREE.WebGLRenderer,
+  o: { selected: boolean; render?: boolean; xray?: boolean; sectioned: boolean; seed: number },
+): THREE.MeshStandardMaterial {
+  const glaze = m.kind === "clay" ? findGlaze(glazeId) : undefined;
+  const glazed = !!glaze?.color;
+  const tex = m.texture && !glazed ? materialTexture(m.texture) : null;
+  const shade = m.kind === "shade";
+  const mat = new THREE.MeshStandardMaterial({
+    color: new THREE.Color(glazed ? glaze!.color : m.color),
+    roughness: glazed ? glaze!.roughness : m.roughness,
+    metalness: m.metalness,
+    map: tex && m.texture !== "brushed" ? tex : null,
+    bumpMap: tex && BUMP[m.texture!] ? tex : null,
+    bumpScale: tex ? BUMP[m.texture!] : 0,
+    // Shades and shells are open: show their insides.
+    side: shade || o.sectioned || m.kind === "metal" ? THREE.DoubleSide : THREE.FrontSide,
+    transparent: !!o.xray,
+    opacity: o.xray ? 0.3 : 1,
+    depthWrite: !o.xray,
+  });
+  if (m.metalness > 0.5) {
+    mat.envMap = metalEnvironment(gl);
+    mat.envMapIntensity = 0.9;
+  }
+  if (shade && o.render) {
+    // A lit shade glows from the bulb inside.
+    mat.emissive = new THREE.Color(m.color).multiplyScalar(0.55);
+    mat.emissiveIntensity = 1;
+  } else {
+    mat.emissive = new THREE.Color(o.selected && !o.render ? "#e0772e" : "#000000");
+    mat.emissiveIntensity = o.selected && !o.render ? 0.14 : 0;
+  }
+  // Fabrics and leather vary a touch from piece to piece, like boards do.
+  if (m.kind !== "metal") mat.color.multiply(boardTone(o.seed));
+  return mat;
+}
 
 /** A thin orange sheet on one face of the part (part coordinates, centered). */
 function FaceTint({ face, dims }: { face: FaceId; dims: Dims }) {

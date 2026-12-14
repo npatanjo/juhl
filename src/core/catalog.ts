@@ -7,7 +7,8 @@
  */
 import { feet, inches, type Ticks } from "./units";
 
-export type StockKind = "board" | "sheet";
+/** "made": turned, thrown, bent, upholstered or bought parts (see forms.ts); the plan works out their material. */
+export type StockKind = "board" | "sheet" | "made";
 
 /** Which species can come in a given stock. */
 export type SpeciesGroup = "softwood-dimensional" | "board" | "hardwood" | "plywood" | "mdf";
@@ -59,6 +60,8 @@ const sheet = (
   speciesGroup: group,
 });
 
+export const MADE_STOCK = "made";
+
 const BOARD_LENGTHS = [4, 6, 8, 10, 12];
 const FRAMING_LENGTHS = [8, 10, 12, 16];
 
@@ -96,6 +99,17 @@ export const STOCK: Stock[] = [
   sheet("sheet-ply-3/4", '3/4" plywood', '3/4"', 23 / 32, "plywood"),
   sheet("sheet-mdf-1/2", '1/2" MDF', '1/2"', 0.5, "mdf"),
   sheet("sheet-mdf-3/4", '3/4" MDF', '3/4"', 0.75, "mdf"),
+  // Made parts aren't cut from one stock size. Any wood can be turned or bent.
+  {
+    id: MADE_STOCK,
+    name: "Made part",
+    kind: "made",
+    nominal: "",
+    thickness: inches(1),
+    width: inches(96),
+    lengths: [inches(120)],
+    speciesGroup: "hardwood",
+  },
 ];
 
 const BY_ID = new Map(STOCK.map((s) => [s.id, s]));
