@@ -2,7 +2,7 @@ import {
   AccumulativeShadows,
   Environment,
   GizmoHelper,
-  GizmoViewport,
+  GizmoViewcube,
   Grid,
   Html,
   Lightformer,
@@ -20,14 +20,15 @@ import { faceFromNormal, featuresKey, type Feature } from "../core/features";
 import { center, size, unionBoxes, type Box, type Vec3 } from "../core/geometry";
 import { partFeatures, screwPlacements } from "../core/joints";
 import { partLabels } from "../core/plan";
-import { localSize, partWorldBox, worldToLocal, type Joint, type Part } from "../core/model";
+import { localSize, localToWorld, partWorldBox, worldToLocal, type Joint, type Part } from "../core/model";
+import { faceAt, worldSolid, type FacePick } from "../core/snapping";
 import { formatLength, inches, toInches } from "../core/units";
 import { useStore } from "../store";
 import { TEMPLATES, templateDefaults } from "../core/templates";
 import { EXAMPLES } from "../examples";
 import { CornerHandles, MoveHandles, ResizeHandles, RotateHandles, SnapWarmup } from "./Handles";
 import { PartMesh, useShapesReady } from "./PartMesh";
-import { DirectDrag, grabHandler } from "./DirectDrag";
+import { DirectDrag, grabHandler, pressSelected } from "./DirectDrag";
 import { EdgeRoundHandles } from "./EdgeHandles";
 import { hasShapeDots, ShapeDots } from "./ShapeDots";
 import { BuildMarkers } from "./BuildMarkers";
@@ -114,8 +115,8 @@ export function Scene() {
       <OrbitControls makeDefault enableRotate={view === "3d"} enableDamping dampingFactor={0.14} rotateSpeed={0.8} zoomSpeed={0.9} />
       <Navigation />
       {!renderMode && (
-        <GizmoHelper alignment="bottom-right" margin={[70, 70]}>
-          <GizmoViewport labelColor="white" axisHeadScale={0.9} />
+        <GizmoHelper alignment="bottom-right" margin={[74, 74]}>
+          <ViewCube />
         </GizmoHelper>
       )}
     </Canvas>
@@ -345,6 +346,45 @@ function ViewController() {
   return null;
 }
 
+/**
+ * The view cube in the corner: click a face, edge or corner to look from
+ * there (it glides, and frames the design). Colors follow light and dark.
+ */
+const CUBE_BOX = new THREE.BoxGeometry(1, 1, 1);
+
+function ViewCube() {
+  const theme = useStore((s) => s.theme);
+  const c = VIEW_COLORS[theme].cube;
+  const look = (e: ThreeEvent<MouseEvent>) => {
+    e.stopPropagation();
+    const at = e.object.position;
+    const n = at.lengthSq() > 0 ? at.clone() : (e.face?.normal.clone() ?? new THREE.Vector3(0, 0, 1));
+    n.normalize();
+    // Straight down or up needs a nudge so "up" stays defined.
+    if (Math.abs(n.y) > 0.999) n.z = 0.0001;
+    useStore.getState().aimView({ dir: [n.x, n.y, n.z] });
+    return null;
+  };
+  return (
+    <group scale={0.88}>
+      <lineSegments scale={60.5} raycast={() => null}>
+        <edgesGeometry args={[CUBE_BOX]} />
+        <lineBasicMaterial color={c.stroke} transparent opacity={0.9} />
+      </lineSegments>
+      <GizmoViewcube
+        key={theme}
+        font="600 21px Inter, -apple-system, system-ui, sans-serif"
+        color={c.face}
+        textColor={c.text}
+        strokeColor={c.stroke}
+        hoverColor={c.hover}
+        opacity={0.94}
+        onClick={look}
+      />
+    </group>
+  );
+}
+
 /** Section view: clip everything past a plane, and show the plane faintly. */
 function SectionPlane() {
   const section = useStore((s) => s.section);
@@ -449,6 +489,11 @@ function Parts() {
     }
     // Remember where it was clicked: the move arrows go there when the part's middle is off screen.
     if (part) st.setViewOption({ grabPoint: { partId: id, local: worldToLocal(part, [e.point.x * 64, e.point.y * 64, e.point.z * 64]) } });
+    // The press already selected it: this click is that same touch, not a second click.
+    if (pressSelected.id === id && !additive) {
+      pressSelected.id = null;
+      return;
+    }
     // Clicking the part that's already selected picks the face that was clicked (for adding cuts).
     if (!additive && st.selection.length === 1 && st.selection[0] === id && e.face) {
       const n = e.face.normal;
@@ -511,7 +556,7 @@ function Parts() {
           />
         );
       })}
-      {showHandles && primary && !attach && edgeRound && selection.length === 1 && !primary.form && <EdgeRoundHandles part={primary} />}
+      {showHandles && primary && !attach && edgeRound && <EdgeRoundHandles parts={visible.filter((p) => selection.includes(p.id) && !p.form)} />}
       {showHandles && primary && !attach && !edgeRound && gizmo === "move" && <MoveHandles primary={primary} />}
       {showHandles && primary && !attach && gizmo === "rotate" && <RotateHandles />}
       {showHandles && primary && !attach && !edgeRound && selection.length === 1 && gizmo === "move" && <ResizeHandles part={primary} />}
@@ -530,16 +575,40 @@ function pickAttachFace(id: string, e: ThreeEvent<MouseEvent>) {
   const a = st.attach;
   if (!a || !e.face) return;
   const n = e.face.normal.clone().transformDirection(e.object.matrixWorld).normalize();
-  const pick = { point: [e.point.x, e.point.y, e.point.z] as Vec3, normal: [n.x, n.y, n.z] as Vec3 };
+  const pick: FacePick = { point: [e.point.x, e.point.y, e.point.z], normal: [n.x, n.y, n.z] };
   if (a.step === "from") {
-    // Picking on an unselected part selects it (or its whole assembly) and uses that.
-    if (!st.selection.includes(id)) st.select(id);
-    st.setViewOption({ attach: { step: "to", partId: id, from: pick } });
+    // The part picked first is the one that moves (with its assembly): pick it alone, even if
+    // both parts were selected, so the second face can be on the other one.
+    st.select(id);
+    st.setViewOption({ attach: { step: "to", partId: id, from: withFace(id, pick) } });
     return;
   }
   // The second face must be on a part that isn't moving.
   if (st.selection.includes(id) || id === a.partId) return;
-  st.attachFaces(pick);
+  st.attachFaces(withFace(id, pick));
+}
+
+/** Add the whole flat face under a pick, so Attach can line faces up edge to edge. */
+function withFace(id: string, pick: FacePick): FacePick {
+  const { project } = useStore.getState();
+  const part = project.parts.find((p) => p.id === id);
+  if (!part) return pick;
+  const byId = new Map(project.parts.map((p) => [p.id, p]));
+  const solid = worldSolid(part, partFeatures(part, project.joints, byId));
+  if (!solid) return pick;
+  try {
+    const o = localToWorld(part, [0, 0, 0]);
+    const axes = [0, 1, 2].map((i) => {
+      const e: Vec3 = [0, 0, 0];
+      e[i] = 64;
+      const w = localToWorld(part, e);
+      return [(w[0] - o[0]) / 64, (w[1] - o[1]) / 64, (w[2] - o[2]) / 64] as Vec3;
+    });
+    const face = faceAt(solid, pick.point, pick.normal, axes);
+    return face ? { ...pick, face } : pick;
+  } finally {
+    solid.delete();
+  }
 }
 
 /** The face picked first while attaching: a dot and a short line out of the face. */

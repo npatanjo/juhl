@@ -747,6 +747,109 @@ export interface FacePick {
   point: Vec3;
   /** Outward normal, world. */
   normal: Vec3;
+  /** The whole flat face the point is on (see faceAt), when known. */
+  face?: FaceOutline;
+}
+
+/** A flat face's box in its own plane: its middle, the direction it's measured along, and its size. */
+export interface FaceOutline {
+  /** World inches. */
+  center: Vec3;
+  /** In the face, along one of the part's own axes (world, unit). */
+  axis: Vec3;
+  /** Size along `axis` and across it (inches). */
+  size: [number, number];
+}
+
+/**
+ * The flat face of a placed solid (world inches) through `point` with outward
+ * `normal`: every triangle in that plane, boxed along the part axis that lies
+ * most nearly in the face. `axes` are the part's own axes in the world.
+ */
+export function faceAt(solid: Manifold, point: Vec3, normal: Vec3, axes: Vec3[]): FaceOutline | null {
+  const n = norm(normal);
+  const mesh = solid.getMesh();
+  const np = mesh.numProp;
+  const vp = mesh.vertProperties;
+  const tv = mesh.triVerts;
+  const v = (i: number): Vec3 => [vp[i * np], vp[i * np + 1], vp[i * np + 2]];
+  const d0 = dot(point, n);
+  const pts: Vec3[] = [];
+  for (let t = 0; t < tv.length; t += 3) {
+    const a = v(tv[t]);
+    const b = v(tv[t + 1]);
+    const c = v(tv[t + 2]);
+    const tn = cross(sub(b, a), sub(c, a));
+    const len = Math.hypot(...tn);
+    if (len < 1e-12 || dot(tn, n) / len < 0.9999) continue;
+    if (Math.abs(dot(a, n) - d0) > 0.005) continue;
+    pts.push(a, b, c);
+  }
+  if (!pts.length) return null;
+  // The part axis most nearly in the face.
+  let axis: Vec3 | null = null;
+  let best = -1;
+  for (const ax of axes) {
+    const inPlane = sub(ax, scale(n, dot(ax, n)));
+    const l = Math.hypot(...inPlane);
+    if (l > best + 1e-9) {
+      best = l;
+      axis = scale(inPlane, 1 / l);
+    }
+  }
+  if (!axis || best < 1e-6) return null;
+  const across = cross(n, axis);
+  const us = pts.map((p) => dot(p, axis!));
+  const vs = pts.map((p) => dot(p, across));
+  const [u0, u1, v0, v1] = [Math.min(...us), Math.max(...us), Math.min(...vs), Math.max(...vs)];
+  const center = add(add(scale(axis, (u0 + u1) / 2), scale(across, (v0 + v1) / 2)), scale(n, d0));
+  return { center, axis, size: [u1 - u0, v1 - v0] };
+}
+
+/** Two faces are the same size and shape (within 1/32"), so they should meet edge to edge. */
+const sameSize = (a: [number, number], b: [number, number]) => Math.abs(a[0] - b[0]) < 1 / 32 && Math.abs(a[1] - b[1]) < 1 / 32;
+
+/**
+ * Like mateTransform, but when both faces are known it also squares the part
+ * up on the target face: it turns about the face so their edges run the same
+ * way (the smallest such turn), and when the faces are the same size (two
+ * miters, two ends) it brings them together edge to edge instead of point to
+ * point. `anchor` is the point on the moving part that should land on `target`.
+ */
+export function alignedMate(from: FacePick, to: FacePick): { q: Quat; pivot: Vec3; anchor: Vec3; target: Vec3 } {
+  const first = mateTransform(from, to);
+  const fa = from.face;
+  const fb = to.face;
+  if (!fa || !fb) return { q: first.q, pivot: first.pivot, anchor: from.point, target: to.point };
+  const a = qrot(first.q, fa.axis);
+  const u = fb.axis;
+  const v = cross(norm(to.normal), u);
+  const options: { dir: Vec3; size: [number, number] }[] = [
+    { dir: u, size: fb.size },
+    { dir: scale(u, -1), size: fb.size },
+    { dir: v, size: [fb.size[1], fb.size[0]] },
+    { dir: scale(v, -1), size: [fb.size[1], fb.size[0]] },
+  ];
+  // Of the four ways to square up, prefer one that makes same-sized faces match, then the one
+  // that turns the part least from where it is (so an L stays an L and a splice stays a splice).
+  const turnFor = (dir: Vec3): Quat => {
+    const c = Math.max(-1, Math.min(1, dot(a, dir)));
+    let twist: Quat = [0, 0, 0, 1];
+    if (c < 1 - 1e-12) {
+      const ax = cross(a, dir);
+      const l = Math.hypot(...ax);
+      twist = l < 1e-9 ? qFromAxisAngle(norm(to.normal), 180) : qFromAxisAngle(scale(ax, 1 / l), (Math.acos(c) * 180) / Math.PI);
+    }
+    return qnormalize(qmul(twist, first.q));
+  };
+  const angle = (q: Quat) => 2 * Math.acos(Math.min(1, Math.abs(q[3])));
+  const ranked = options
+    .map((o) => ({ ...o, q: turnFor(o.dir) }))
+    .sort((x, y) => Number(sameSize(fa.size, y.size)) - Number(sameSize(fa.size, x.size)) || angle(x.q) - angle(y.q));
+  const pick = ranked[0];
+  const q = pick.q;
+  const whole = sameSize(fa.size, pick.size);
+  return { q, pivot: whole ? fa.center : from.point, anchor: whole ? fa.center : from.point, target: whole ? fb.center : to.point };
 }
 
 /**

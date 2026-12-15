@@ -332,7 +332,7 @@ function RoundEdgesButton() {
   return (
     <button
       className={`sb${on ? " primary" : ""}`}
-      title={on ? "Done rounding edges (Esc)" : "Round edges: drag any edge of this part in to round it over, sized to your router bits"}
+      title={on ? "Done rounding edges (Esc)" : "Round edges: drag an edge in to round it over, sized to your router bits. An edge that runs on across a joint is rounded all the way along"}
       onClick={() => useStore.getState().setViewOption({ edgeRound: !on })}
     >
       <Icon name="roundEdge" />
@@ -378,6 +378,7 @@ function ManyBar({ parts }: { parts: Part[] }) {
       {join?.kind === "apart" && <span className="sb-tip">Touch or overlap them to join.</span>}
       <Sb icon="group" label="Group" title="Make an assembly (⌘G)" onClick={() => s.makeAssembly()} />
       <AlignMenu distribute={parts.length > 2} />
+      {parts.some((p) => !p.form) && <RoundEdgesButton />}
       <AttachButton />
       <TurnMenu />
       <CommonTail multi />

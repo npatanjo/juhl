@@ -4,12 +4,17 @@
  * dragged inward to round it over. The radius snaps to the round-over bits
  * you own (My tools), or common sizes without a router; hold Alt for any
  * size. Drag back out to take the rounding off.
+ *
+ * Several boards can be in Round mode at once, and an edge that carries on
+ * across a joint onto another board (the outside of a mitered corner) is
+ * rounded along its whole run, the way a router follows it (core/edgeChain).
  */
 import { Html, Line } from "@react-three/drei";
 import { useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
 import { useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { EDGES, edgeRoundOf, faceFrame, maxEdgeRound, setEdgeRound, type EdgeId } from "../core/features";
+import { edgeChain, edgeSpan, type EdgeRef } from "../core/edgeChain";
 import { localSize, localToWorld, newId, type Part, type Project } from "../core/model";
 import { hasRouterBit, ROUND_OVER_SIZES, routerBitSizes } from "../core/tools";
 import { formatLength, toInches, type Ticks } from "../core/units";
@@ -35,16 +40,12 @@ function edgeGeometry(p: Part): EdgeGeo[] {
   return EDGES.map((e) => {
     const fa = faceFrame(e.a, d);
     const fb = faceFrame(e.b, d);
-    const p0 = [0, 0, 0];
-    p0[fa.n] = fa.plane;
-    p0[fb.n] = fb.plane;
-    const p1 = [...p0];
-    p1[e.along] = d[e.along];
+    const [p0, p1] = edgeSpan(p, e.id);
     const inl = [0, 0, 0];
     inl[fa.n] = fa.inward;
     inl[fb.n] = fb.inward;
-    const a = w(p0);
-    const b = w(p1);
+    const a = w(p0 as number[]);
+    const b = w(p1 as number[]);
     const mid = a.clone().add(b).multiplyScalar(0.5);
     const into = w([p0[0] + inl[0] * 64, p0[1] + inl[1] * 64, p0[2] + inl[2] * 64]).sub(a).normalize();
     return { id: e.id, a, b, mid, inward: into };
@@ -59,7 +60,17 @@ function snapRadius(raw: Ticks, sizes: Ticks[], max: Ticks): Ticks {
   return ok.reduce((a, b) => (Math.abs(b - raw) < Math.abs(a - raw) ? b : a));
 }
 
-export function EdgeRoundHandles({ part }: { part: Part }) {
+export function EdgeRoundHandles({ parts }: { parts: Part[] }) {
+  return (
+    <>
+      {parts.map((p) => (
+        <PartEdges key={p.id} part={p} />
+      ))}
+    </>
+  );
+}
+
+function PartEdges({ part }: { part: Part }) {
   const edges = useMemo(() => edgeGeometry(part), [part]);
   const tools = useStore((s) => s.tools);
   const camera = useThree((s) => s.camera);
@@ -68,7 +79,7 @@ export function EdgeRoundHandles({ part }: { part: Part }) {
   const [hover, setHover] = useState<EdgeId | null>(null);
   const [active, setActive] = useState<EdgeId | null>(null);
   const [label, setLabel] = useState<{ at: THREE.Vector3; text: string } | null>(null);
-  const drag = useRef<{ edge: EdgeGeo; from: number; start: Part } | null>(null);
+  const drag = useRef<{ edge: EdgeGeo; from: number; start: Project; chain: EdgeRef[] } | null>(null);
   const hits = useRef<(THREE.Mesh | null)[]>([]);
   const d = localSize(part);
   const owned = routerBitSizes(tools, "round");
@@ -84,12 +95,18 @@ export function EdgeRoundHandles({ part }: { part: Part }) {
     });
   });
 
-  const apply = (start: Part, edge: EdgeId, size: Ticks, live: boolean) => {
-    const features = setEdgeRound(start.features ?? [], edge, size, () => newId("feat"));
-    const next: Part = { ...start, ...(features.length ? { features } : { features: undefined }) };
-    const fn = (p: Project) => ({ ...p, parts: p.parts.map((x) => (x.id === start.id ? next : x)) });
-    if (live) useStore.getState().dragUpdate(fn);
-    else useStore.getState().commit(fn);
+  /** Round `edge` and every edge that carries on from it across touching boards. */
+  const apply = (start: Project, chain: EdgeRef[], size: Ticks) => {
+    const byId = new Map(start.parts.map((p) => [p.id, p]));
+    const next = new Map<string, Part>();
+    for (const r of chain) {
+      const p = next.get(r.partId) ?? byId.get(r.partId);
+      if (!p) continue;
+      const cap = maxEdgeRound(r.edge, localSize(p));
+      const features = setEdgeRound(p.features ?? [], r.edge, Math.min(size, cap), () => newId("feat"));
+      next.set(p.id, { ...p, ...(features.length ? { features } : { features: undefined }) });
+    }
+    useStore.getState().dragUpdate((pr: Project) => ({ ...pr, parts: pr.parts.map((x) => next.get(x.id) ?? x) }));
   };
 
   const down = (e: ThreeEvent<PointerEvent>, edge: EdgeGeo) => {
@@ -102,7 +119,8 @@ export function EdgeRoundHandles({ part }: { part: Part }) {
     if (t === null) return;
     // Start from the rounding it has now.
     const r0 = edgeRoundOf(start.features, edge.id) / 64;
-    drag.current = { edge, from: t - r0 * (Math.SQRT2 - 1), start };
+    const chain = edgeChain(st.project.parts, { partId: start.id, edge: edge.id });
+    drag.current = { edge, from: t - r0 * (Math.SQRT2 - 1), start: st.project, chain };
     (e.target as unknown as Element).setPointerCapture?.(e.pointerId);
     if (controls) controls.enabled = false;
     setActive(edge.id);
@@ -118,9 +136,10 @@ export function EdgeRoundHandles({ part }: { part: Part }) {
     const raw = (Math.max(0, t - g.from) / (Math.SQRT2 - 1)) * 64;
     const max = maxEdgeRound(g.edge.id, d);
     const r = e.nativeEvent.altKey ? Math.min(max, Math.round(raw)) : snapRadius(raw, sizes, max);
-    apply(g.start, g.edge.id, r, true);
+    apply(g.start, g.chain, r);
     const noBit = r > 0 && owned.length > 0 && !hasRouterBit(tools, "round", r);
-    setLabel({ at: g.edge.mid, text: r > 0 ? `${formatLength(r)} round-over${noBit ? " · no bit this size" : ""}` : "Square edge" });
+    const run = g.chain.length > 1 ? ` · ${g.chain.length} edges, round the joint` : "";
+    setLabel({ at: g.edge.mid, text: r > 0 ? `${formatLength(r)} round-over${run}${noBit ? " · no bit this size" : ""}` : "Square edge" });
   };
   const up = (e: ThreeEvent<PointerEvent>) => {
     if (!drag.current) return;

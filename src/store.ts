@@ -43,7 +43,7 @@ import {
 import { applyParams, evaluateTicks, hasNames, PART_FIELDS, paramUsed, renameParam, setPartField, solveParams, type Param, type PartField } from "./core/params";
 import { mergeTemplate, type TemplateResult } from "./core/templates";
 import { stockForWidth } from "./core/shapes";
-import { mateTransform, roundedContactMove, type FacePick } from "./core/snapping";
+import { alignedMate, roundedContactMove, type FacePick } from "./core/snapping";
 export type { FacePick };
 import { loadTools, saveTools, type Tool } from "./core/tools";
 import { inches } from "./core/units";
@@ -366,14 +366,14 @@ export function mirrorParts(parts: Part[], axis: Axis, pivot: Vec3): Part[] {
 export function mateParts(parts: Part[], primaryId: string, from: FacePick, to: FacePick): Part[] {
   const prim = parts.find((p) => p.id === primaryId);
   if (!prim) return parts;
-  const { q, pivot } = mateTransform(from, to);
+  const { q, pivot, anchor, target } = alignedMate(from, to);
   const T = 64;
-  const pickLocal = worldToLocal(prim, [from.point[0] * T, from.point[1] * T, from.point[2] * T]);
+  const anchorLocal = worldToLocal(prim, [anchor[0] * T, anchor[1] * T, anchor[2] * T]);
   const turned = rotateParts(parts, q, [pivot[0] * T, pivot[1] * T, pivot[2] * T]);
   const prim2 = turned.find((p) => p.id === primaryId)!;
-  // Where the picked point went (rotation rounds positions to whole ticks).
-  const now = localToWorld(prim2, pickLocal);
-  const delta: Vec3 = [to.point[0] - now[0] / T, to.point[1] - now[1] / T, to.point[2] - now[2] / T];
+  // Where the anchor went (rotation rounds positions to whole ticks).
+  const now = localToWorld(prim2, anchorLocal);
+  const delta: Vec3 = [target[0] - now[0] / T, target[1] - now[1] / T, target[2] - now[2] / T];
   const move = roundedContactMove(delta, partFrame(prim2), to.normal);
   return translateParts(turned, move);
 }

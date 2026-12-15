@@ -76,10 +76,12 @@ file, or changes a key type or flow below, updates this map in the same commit.
 | New cut type | `core/features.ts`, `core/shape.ts`, `core/steps.ts`, `core/drawing.ts`, `core/mirror.ts`, `core/reshape.ts`, `ui/FeatureEditor.tsx`, `ui/SmartBar.tsx` (Add a cut menu) |
 | New made-part kind | `core/forms/<kind>.ts` + `FORMS`, `core/made/<kind>.ts` + `MADE`, `ui/MadeEditor.tsx` `FIELDS`, `ui/MadePlan.tsx` `DETAILS` |
 | Move / resize / rotate handles | `scene/Handles.tsx` (arrows, rings, resize dots, corner squares, `OnScreen`, `useGizmoAnchor`) |
-| Drag a part (move, copy, typed distance) or a picked face | `scene/DirectDrag.tsx` |
+| Drag a part (selects on press, move, copy, typed distance) or a picked face | `scene/DirectDrag.tsx` |
 | Orbit, pan, zoom, trackpad gestures, view keys | `scene/Navigation.tsx` (buttons, wheel, `orbitView`), `ui/App.tsx` (Space, Ctrl/⌘+1–8, Ctrl/⌘+arrows), `ViewController` in `scene/Scene.tsx` (`aimView`) |
 | Box select | `ui/Marquee.tsx` (left-drag on empty space; `viewRef.pressHits()` tells a press on a part from one on empty space) |
-| Round edges in 3D | `scene/EdgeHandles.tsx`, `core/features.ts` `setEdgeRound` |
+| Round edges in 3D | `scene/EdgeHandles.tsx`, `core/features.ts` `setEdgeRound`, `core/edgeChain.ts` (edges that carry on across a joint) |
+| Attach face to face | `pickAttachFace` / `withFace` in `scene/Scene.tsx`, `core/snapping.ts` (`faceAt`, `alignedMate`), `mateParts` in `store.ts` |
+| View cube (bottom right) | `ViewCube` in `scene/Scene.tsx`, colors in `ui/theme.ts` |
 | Shape dots in 3D (turned, bent, tube) | `scene/ShapeDots.tsx`; 2D editor in `ui/MadeEditor.tsx` |
 | Cut to fit (trim / notch) | `core/fitCut.ts`, part-cut in `core/features.ts`, ops in `core/steps.ts` |
 | Right-click menu | `ui/ContextMenu.tsx` (opened from `scene/Scene.tsx`) |

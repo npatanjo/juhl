@@ -32,6 +32,9 @@ import { formatLength, inches, snap, toInches, type Ticks } from "../core/units"
 import { useStore } from "../store";
 import { alongLine, fromVec, hintText, moveBy, showSnapTarget, snapParts, SNAP_BUDGET_MS, SNAP_PX, toVec, TypedSize, worldPerPixel } from "./Handles";
 
+/** The part a press just selected: the click that ends that press shouldn't also pick a face. */
+export const pressSelected: { id: string | null } = { id: null };
+
 /** Set by <DirectDrag/>: parts call it when pressed. */
 export const grabHandler: { current: ((id: string, e: ThreeEvent<PointerEvent>) => void) | null } = { current: null };
 
@@ -300,6 +303,11 @@ export function DirectDrag() {
       const st = useStore.getState();
       if (st.measuring || st.attach || st.renderMode || st.dragging || st.edgeRound || press.current) return;
       const copy = e.metaKey || e.ctrlKey;
+      // A touch selects, right away, without waiting for the button to come up.
+      if (!copy && !st.selection.includes(id)) {
+        st.select(id);
+        pressSelected.id = id;
+      } else pressSelected.id = null;
       const face = e.face ? faceFromNormal([e.face.normal.x, e.face.normal.y, e.face.normal.z]) : null;
       const picked = !copy && st.selection.includes(id) && st.pickedFace?.partId === id && st.pickedFace.face === face ? face : null;
       // Hold the view still: this press belongs to the part.

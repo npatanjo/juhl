@@ -58,6 +58,8 @@ The 3D view fills the window, and everything else floats over it.
   wood, finish, size, cuts, position and angle.
 - **Bottom center:** the smart bar. It offers the next step for what's
   selected: cuts for one part, joints for two, align and group for several.
+- **Bottom right:** the view cube. Click a face (Front, Top, Right…), an edge
+  or a corner to look at the design from there.
 
 Point at any button to see its name and its key.
 
@@ -168,7 +170,9 @@ The tool rail has more ways to look:
 
 ## Select parts
 
-- **Click** a part to select it. Hovering shows which part you'd get.
+- **Click** a part to select it. It's selected the moment you press on it,
+  so you can keep holding and drag it straight away. Hovering shows which
+  part you'd get.
 - **Shift+click** (or Ctrl/⌘+click) adds a part to the selection, or takes it
   out.
 - **Drag across empty space** to select with a box. Dragging left to right
@@ -246,9 +250,17 @@ only this**, **Hide** and **Delete**. Right-drag still orbits the view.
 
 ### Attach face to face
 
-Press **A**, or use **Attach** in the smart bar. Click the face on your part
-that should touch, then click the face it should sit against. Angled cuts
-count. The part turns and moves so the two faces meet flat.
+Press **A**, or use **Attach** in the smart bar. Click the face on the part
+that should move, then click the face it should sit against. Angled cuts
+count. The part turns and moves so the two faces meet flat, squared up with
+each other.
+
+It works with both parts already selected: the part whose face you click
+first is the one that moves.
+
+When the two faces are the same size and shape, like two 45° miters or two
+board ends, they meet edge to edge, so a mitered corner closes up exactly,
+no matter where on each face you click. Otherwise the spots you clicked meet.
 
 ### Undo
 
@@ -348,11 +360,18 @@ with your tools.
 ### Round edges
 
 Click **Round** in the smart bar (or **Round edges** in the right-click menu).
-The part's edges light up. Drag an edge inward to round it over. The size
+The edges of the selected boards light up (select several to work on all of
+them). Drag an edge inward to round it over. The size
 snaps to the round-over bits in **My tools**, and the label says when you
 don't own a bit that size. Hold **Alt** for any size. Rounded edges turn
 orange. Drag one back to nothing to remove it. Click **Done** or press **Esc**
 when you're finished.
+
+Like a router riding along a glued-up joint, an edge that carries on across a
+joint onto another board is rounded all the way along. Round the outside edge
+of a mitered corner and it turns the corner onto the other board. The label
+says how many edges the run covers. Each board's round-over still shows in
+its own plan.
 
 ### Sketch a shape
 

@@ -34,7 +34,26 @@ export function resolveTheme(pref: ThemePref): Theme {
 }
 
 /** Colors for the 3D view in each theme. */
-export const VIEW_COLORS: Record<Theme, { background: string; cell: string; section: string; shadow: number; edge: string; edgeOpacity: number }> = {
-  light: { background: "#eef0f3", cell: "#e1e4e8", section: "#bcc3cc", shadow: 0.16, edge: "#2a1d12", edgeOpacity: 0.42 },
-  dark: { background: "#1d2026", cell: "#3e4552", section: "#5a6475", shadow: 0.32, edge: "#0d0a07", edgeOpacity: 0.6 },
+export const VIEW_COLORS: Record<
+  Theme,
+  { background: string; cell: string; section: string; shadow: number; edge: string; edgeOpacity: number; cube: { face: string; text: string; stroke: string; hover: string } }
+> = {
+  light: {
+    background: "#eef0f3",
+    cell: "#e1e4e8",
+    section: "#bcc3cc",
+    shadow: 0.16,
+    edge: "#2a1d12",
+    edgeOpacity: 0.42,
+    cube: { face: "#ffffff", text: "#4b5260", stroke: "#aeb5c0", hover: "#ffd2b0" },
+  },
+  dark: {
+    background: "#1d2026",
+    cell: "#3e4552",
+    section: "#5a6475",
+    shadow: 0.32,
+    edge: "#0d0a07",
+    edgeOpacity: 0.6,
+    cube: { face: "#3a404b", text: "#d3d7de", stroke: "#5d6573", hover: "#e0772e" },
+  },
 };

@@ -92,7 +92,7 @@ function MenuBody({ partId, close }: { partId: string; close: () => void }) {
     <>
       <div className="menu-label">{multi ? `${selection.length} parts` : part.name}</div>
       {!multi && canMakeRound(part) && <Item icon="cylinder" label="Make round (turned)" onClick={run(() => st.turnBoardRound(part.id))} />}
-      {!multi && board && getStock(part.stockId) && (
+      {board && getStock(part.stockId) && (
         <Item icon="roundEdge" label="Round edges" hint="drag an edge" onClick={run(() => st.setViewOption({ edgeRound: true, gizmo: "move" }))} />
       )}
       {!multi && curved && <Item icon="smooth" label={part.form?.kind === "tube" ? "Smooth the path" : "Smooth the curve"} onClick={run(() => st.smoothShape(part.id))} />}
