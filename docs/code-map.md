@@ -94,8 +94,9 @@ file, or changes a key type or flow below, updates this map in the same commit.
   index per shape, `worldSolid`, `overlapVolume`, `mateTransform`). Keep
   `tests/snapIndex.test.ts` passing.
 - **3D view:** `scene/Scene.tsx` (canvas, lights, floor, which handles show,
-  pointer filter that puts drawn-on-top handles first; `viewRef` and
-  `partAtScreen` for code outside the canvas) → `PartMesh.tsx` (one
+  pointer filter that puts drawn-on-top handles first; `viewRef`,
+  `partAtScreen` and `faceAtScreen` for code outside the canvas; cameras in
+  `ViewRig.tsx`; in 2D the floor gives way to `FlatGrid.tsx`) → `PartMesh.tsx` (one
   mesh per part; flat colors while modeling, textures in Render) and handles.
 - **Theme:** `ui/theme.ts` (pref, `VIEW_COLORS` for viewport/grid/edges);
   `useThemeSync` in `App.tsx` sets `html[data-theme]`; dark overrides are the
@@ -109,13 +110,14 @@ file, or changes a key type or flow below, updates this map in the same commit.
 | New made-part kind | `core/forms/<kind>.ts` + `FORMS`, `core/made/<kind>.ts` + `MADE`, `ui/MadeEditor.tsx` `FIELDS`, `ui/MadePlan.tsx` `DETAILS` |
 | Move / resize / rotate handles | `scene/Handles.tsx` (arrows, rings, resize dots, corner squares, `OnScreen`, `useGizmoAnchor`) |
 | Drag a part (selects on press, move, copy, typed distance) or a picked face (in the part editor: any face) | `scene/DirectDrag.tsx` |
-| Orbit, pan, zoom, trackpad gestures, view keys | `scene/Navigation.tsx` (buttons, wheel, `orbitView`), `ui/App.tsx` (Space, Ctrl/⌘+1–8, Ctrl/⌘+arrows), `ViewController` in `scene/Scene.tsx` (`aimView`) |
+| Orbit, pan, zoom, trackpad gestures, view keys | `scene/Navigation.tsx` (buttons, wheel, `orbitView`, right-drag out of 2D), `ui/App.tsx` (Space, 1–5, Ctrl/⌘+1–8, Ctrl/⌘+arrows), `scene/ViewRig.tsx` (answers `setView` / `setFlat` / `aimView` / `fitView`) |
+| 2D views (straight on, grid, sizes, look at a face) | `core/flatView.ts` (`FlatView`, standard views, `turnFlat`, `rollFlat`, `faceFlat` / `partFaceFlat`, `gridStep`; tests in `tests/flatView.test.ts`), `scene/ViewRig.tsx` (`Cameras`: perspective and flat cameras, the glide that narrows into 2D, `fitFlat`), `scene/FlatGrid.tsx` (`FlatGrid` shader grid, `FlatSizes` dimensions), `ui/ViewBar.tsx` (`FlatBar`), store `view` / `flat` / `lookAtFace` / `flatSizes` |
 | Box select | `ui/Marquee.tsx` (left-drag on empty space; `viewRef.pressHits()` tells a press on a part from one on empty space) |
 | Round edges / chamfer in 3D | `scene/EdgeHandles.tsx` (store `edgeShape`), `core/features.ts` `setEdgeProfile`, `core/edgeChain.ts` (edges that carry on across a joint) |
 | Part editor (one part full screen, modeling tools) | `ui/PartEditor.tsx` (palette `EDIT_TOOLS`, bottom bar, Copy cuts to…), `scene/FaceTools.tsx` (sketch on a face in 3D, depth push, click-to-place cuts), `core/partEdit.ts` (`sketchCut`, `snapOnFace`, `placeCut`, `matchingParts`, `copyCuts`, `mirrorAxesFor`, `shapeWithPoints`), store `editing` / `editPart` / `leaveEditor` / `setEditTool`, editor keys in `editorKey` (`ui/App.tsx`), face hover in `EditorHover` (`scene/Scene.tsx`) |
 | Corners, edges and points in the part editor (pick, drag, Point tool, arrows) | `scene/PointTools.tsx` (hover/pick on screen, drags, hints), `core/facets.ts` (hull, snapping, `moveFace`, `rayEnters`, `snapOnEdge`, `snapOnShapeFace`), store `editPoints` / `pickPoints` / `setShapePoints`; plan steps in `core/steps.ts` `facetOps` |
 | Oval (flattened) turnings | `core/forms/turned.ts` (`flat`, `ovalRatio`, `flatFor`), `core/made/shaped.ts` (plan), Section/Thickness in `ui/MadeEditor.tsx`, Add tile in `ui/LeftPanel.tsx` (`madePart("oval")`) |
-| Camera framing (fit, Space, view keys) | `ViewController` in `scene/Scene.tsx`: `fitView` fits the box corners into the space `viewInsets` leaves between the panels |
+| Camera framing (fit, Space, view keys) | `scene/ViewRig.tsx`: `fitView` (3D) fits the box corners into the space `viewInsets` leaves between the panels; `fitFlat` (2D) also clears the bars (`barInsets`) and leaves room for sizes |
 | Attach face to face | `pickAttachFace` / `withFace` in `scene/Scene.tsx`, `core/snapping.ts` (`faceAt`, `alignedMate`), `mateParts` in `store.ts` |
 | View cube (bottom right) | `ViewCube` in `scene/Scene.tsx`, colors in `ui/theme.ts` |
 | Shape dots in 3D (turned, bent, tube) | `scene/ShapeDots.tsx`; 2D editor in `ui/MadeEditor.tsx` |

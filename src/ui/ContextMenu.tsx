@@ -5,7 +5,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { getStock } from "../core/catalog";
 import { overlappingParts } from "../core/fitCut";
-import type { Axis } from "../core/geometry";
+import type { Axis, Vec3 } from "../core/geometry";
 import { partFeatures } from "../core/joints";
 import { isMade, type Part } from "../core/model";
 import { useStore } from "../store";
@@ -52,7 +52,7 @@ export function ContextMenu() {
   if (!menu) return null;
   return (
     <div ref={ref} className="menu context-menu" role="menu" style={{ position: "fixed", left: pos?.left ?? menu.x, top: pos?.top ?? menu.y, visibility: pos ? "visible" : "hidden" }} onContextMenu={(e) => e.preventDefault()}>
-      <MenuBody partId={menu.partId} close={close} />
+      <MenuBody partId={menu.partId} normal={menu.normal} local={menu.local} close={close} />
     </div>
   );
 }
@@ -67,7 +67,7 @@ function Item({ icon, label, hint, onClick, danger }: { icon?: IconName; label: 
   );
 }
 
-function MenuBody({ partId, close }: { partId: string; close: () => void }) {
+function MenuBody({ partId, normal, local, close }: { partId: string; normal?: Vec3; local?: Vec3; close: () => void }) {
   const st = useStore.getState();
   const project = useStore((s) => s.project);
   const selection = useStore((s) => s.selection);
@@ -93,7 +93,8 @@ function MenuBody({ partId, close }: { partId: string; close: () => void }) {
     <>
       <div className="menu-label">{multi ? `${selection.length} parts` : part.name}</div>
       {!multi && !editing && <Item icon="editPart" label="Edit part" hint="Enter" onClick={run(() => st.editPart(part.id))} />}
-      {!multi && !editing && <hr />}
+      {normal && <Item icon="lookAt" label="Look at this face" hint="5" onClick={run(() => st.lookAtFace(part.id, normal, local))} />}
+      {(normal || (!multi && !editing)) && <hr />}
       {!multi && canMakeRound(part) && <Item icon="cylinder" label="Make round (turned)" onClick={run(() => st.turnBoardRound(part.id))} />}
       {board && getStock(part.stockId) && (
         <Item icon="roundEdge" label="Round edges" hint="drag an edge" onClick={run(() => st.setViewOption({ edgeRound: true, edgeShape: "round", gizmo: "move" }))} />

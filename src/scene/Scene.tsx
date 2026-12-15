@@ -7,17 +7,15 @@ import {
   Html,
   Lightformer,
   OrbitControls,
-  OrthographicCamera,
-  PerspectiveCamera,
   RandomizedLight,
 } from "@react-three/drei";
-import { Canvas, events as pointerEvents, useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Canvas, events as pointerEvents, useThree, type ThreeEvent } from "@react-three/fiber";
+import { memo, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import * as THREE from "three";
 import { logLine } from "../io/log";
 import { getStock } from "../core/catalog";
 import { faceFromNormal, featuresKey, type FaceId, type Feature } from "../core/features";
-import { center, size, unionBoxes, type Box, type Vec3 } from "../core/geometry";
+import { center, size, unionBoxes, type Vec3 } from "../core/geometry";
 import { partFeatures, screwPlacements } from "../core/joints";
 import { partLabels } from "../core/plan";
 import { isMade, localSize, localToWorld, partWorldBox, worldToLocal, type BoardPart, type Joint, type Part } from "../core/model";
@@ -37,6 +35,9 @@ import { hasShapeDots, ShapeDots } from "./ShapeDots";
 import { BuildMarkers } from "./BuildMarkers";
 import { Navigation } from "./Navigation";
 import { VIEW_COLORS } from "../ui/theme";
+import { Cameras } from "./ViewRig";
+import { nearestFlat, type FlatId } from "../core/flatView";
+import { FlatGrid, FlatSizes } from "./FlatGrid";
 
 /** Camera and canvas, shared with the box-select overlay outside the canvas. */
 export const viewRef: { camera: THREE.Camera | null; canvas: HTMLCanvasElement | null; controls: { enabled: boolean } | null; scene: THREE.Scene | null; pressHits: () => number } = {
@@ -61,6 +62,30 @@ export function partAtScreen(x: number, y: number): string | null {
     let o: THREE.Object3D | null = hit.object;
     while (o && !o.userData?.partId) o = o.parent;
     if (o) return o.userData.partId as string;
+  }
+  return null;
+}
+
+/**
+ * The part face under a screen point: which part, which way the face points
+ * in the world and in the part's own directions (for "look at this face").
+ */
+export function faceAtScreen(x: number, y: number): { partId: string; normal: Vec3; local: Vec3 } | null {
+  const { camera, canvas, scene } = viewRef;
+  if (!camera || !canvas || !scene) return null;
+  const r = canvas.getBoundingClientRect();
+  if (x < r.left || x > r.right || y < r.top || y > r.bottom) return null;
+  const ray = new THREE.Raycaster();
+  ray.setFromCamera(new THREE.Vector2(((x - r.left) / r.width) * 2 - 1, -((y - r.top) / r.height) * 2 + 1), camera);
+  for (const hit of ray.intersectObjects(scene.children, true)) {
+    if (!(hit.object as THREE.Mesh).isMesh || !hit.object.visible || !hit.face) continue;
+    let o: THREE.Object3D | null = hit.object;
+    while (o && !o.userData?.partId) o = o.parent;
+    if (!o) continue;
+    // The part's mesh is drawn in the part's own directions (length, thickness, width).
+    const local = hit.face.normal.clone();
+    const n = local.clone().transformDirection(hit.object.matrixWorld);
+    return { partId: o.userData.partId as string, normal: [n.x, n.y, n.z], local: [local.x, local.y, local.z] };
   }
   return null;
 }
@@ -105,10 +130,11 @@ export function Scene() {
       }}
     >
       <color attach="background" args={[renderMode ? (theme === "dark" ? "#24221f" : "#f3efe9") : VIEW_COLORS[theme].background]} />
-      <PerspectiveCamera makeDefault={view === "3d"} position={[60, 50, 80]} fov={40} near={0.5} far={5000} />
-      <OrthographicCamera makeDefault={view !== "3d"} position={[0, 200, 0]} zoom={6} near={-5000} far={5000} />
+      <Cameras />
       {renderMode ? <RenderLighting /> : <WorkLighting />}
-      {!renderMode && <Floor />}
+      {!renderMode && view === "3d" && <Floor />}
+      {!renderMode && view === "2d" && <FlatGrid />}
+      {!renderMode && view === "2d" && <FlatSizes />}
       <Parts />
       <ShadowUpdates />
       {!renderMode && <SnapWarmup />}
@@ -117,7 +143,6 @@ export function Scene() {
       <Screws />
       <PartLabels />
       <MeasureTool />
-      <ViewController />
       <SectionPlane />
       <ViewBridge />
       <OrbitControls makeDefault enableRotate={view === "3d"} enableDamping dampingFactor={0.14} rotateSpeed={0.8} zoomSpeed={0.9} />
@@ -220,7 +245,6 @@ function Floor() {
   );
 }
 
-/** Moves the camera when a view button is pressed, framing the design, with a short eased glide. */
 /**
  * The light doesn't move, so its shadow map only needs drawing again when the
  * design changes, not every time the view turns.
@@ -246,116 +270,6 @@ function ShadowUpdates() {
   return null;
 }
 
-function ViewController() {
-  const view = useStore((s) => s.view);
-  const nonce = useStore((s) => s.viewNonce);
-  const { camera, controls, size: viewport, invalidate } = useThree() as any;
-  const anim = useRef<{
-    camera: THREE.Camera;
-    p0: THREE.Vector3;
-    p1: THREE.Vector3;
-    t0v: THREE.Vector3;
-    t1v: THREE.Vector3;
-    z0: number;
-    z1: number;
-    start: number;
-  } | null>(null);
-  const lastCamera = useRef<THREE.Camera | null>(null);
-
-  useEffect(() => {
-    const st = useStore.getState();
-    const aim = st.viewAim;
-    if (aim) useStore.setState({ viewAim: null });
-    const sel = st.selection.length ? st.project.parts.filter((p) => st.selection.includes(p.id)) : [];
-    const only = aim?.ids ? st.project.parts.filter((p) => aim.ids!.includes(p.id)) : [];
-    const parts = (only.length ? only : sel.length && st.isolated ? sel : st.project.parts).filter((p) => !p.hidden);
-    const box: Box = unionBoxes(parts.map(partWorldBox)) ?? { min: [0, 0, 0], max: [inches(36), inches(30), inches(18)] };
-    const c = center(box).map(toInches);
-    const s = size(box).map(toInches);
-    const radius = Math.max(12, Math.hypot(s[0], s[1], s[2]) / 2);
-    const target = new THREE.Vector3(c[0], c[1], c[2]);
-    const dir = aim?.dir
-      ? new THREE.Vector3(...aim.dir).normalize()
-      : aim?.keepDir && view === "3d" && controls
-        ? camera.position.clone().sub(controls.target).normalize()
-        : view === "top"
-        ? new THREE.Vector3(0, 1, 0.0001)
-        : view === "front"
-          ? new THREE.Vector3(0, 0, 1)
-          : view === "side"
-            ? new THREE.Vector3(1, 0, 0)
-            : new THREE.Vector3(0.75, 0.6, 1).normalize();
-    let pos: THREE.Vector3;
-    let zoom = (camera as THREE.OrthographicCamera).zoom ?? 1;
-    if (camera instanceof THREE.PerspectiveCamera) {
-      // Frame the parts in the part of the view the panels leave open, not behind them.
-      const fit = fitView(camera, box, target, dir, radius, viewInsets());
-      target.copy(fit.target);
-      pos = fit.target.clone().add(dir.multiplyScalar(fit.distance));
-    } else {
-      pos = target.clone().add(dir.multiplyScalar(1000));
-      const [w, h] =
-        view === "top" ? [s[0], s[2]] : view === "front" ? [s[0], s[1]] : view === "side" ? [s[2], s[1]] : [s[0], s[1]];
-      zoom = Math.min(viewport.width / Math.max(w, 12), viewport.height / Math.max(h, 12)) * 0.68;
-    }
-    const sameCamera = lastCamera.current === camera;
-    lastCamera.current = camera;
-    const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-    if (!sameCamera || reduced || !controls) {
-      // A different camera (3D <-> flat views) jumps straight there.
-      anim.current = null;
-      camera.position.copy(pos);
-      if (camera instanceof THREE.OrthographicCamera) camera.zoom = zoom;
-      camera.up.set(0, 1, 0);
-      camera.lookAt(target);
-      camera.updateProjectionMatrix();
-      if (controls) {
-        controls.target.copy(target);
-        controls.update();
-      }
-      invalidate();
-      return;
-    }
-    anim.current = {
-      camera,
-      p0: camera.position.clone(),
-      p1: pos,
-      t0v: controls.target.clone(),
-      t1v: target,
-      z0: (camera as THREE.OrthographicCamera).zoom ?? 1,
-      z1: zoom,
-      start: performance.now(),
-    };
-    invalidate();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [view, nonce, camera, controls]);
-
-  // Grabbing the view stops the glide.
-  useEffect(() => {
-    if (!controls) return;
-    const stop = () => (anim.current = null);
-    controls.addEventListener("start", stop);
-    return () => controls.removeEventListener("start", stop);
-  }, [controls]);
-
-  useFrame((state) => {
-    const a = anim.current;
-    if (!a || a.camera !== camera || !controls) return;
-    state.invalidate(); // keep drawing until the glide ends
-    const t = Math.min(1, (performance.now() - a.start) / 420);
-    const k = 1 - Math.pow(1 - t, 3);
-    camera.position.lerpVectors(a.p0, a.p1, k);
-    controls.target.lerpVectors(a.t0v, a.t1v, k);
-    if (camera instanceof THREE.OrthographicCamera) camera.zoom = a.z0 + (a.z1 - a.z0) * k;
-    camera.up.set(0, 1, 0);
-    camera.lookAt(controls.target);
-    camera.updateProjectionMatrix();
-    controls.update();
-    if (t >= 1) anim.current = null;
-  });
-  return null;
-}
-
 /**
  * The view cube in the corner: click a face, edge or corner to look from
  * there (it glides, and frames the design). Colors follow light and dark.
@@ -368,11 +282,15 @@ function ViewCube() {
   const look = (e: ThreeEvent<MouseEvent>) => {
     e.stopPropagation();
     const at = e.object.position;
-    const n = at.lengthSq() > 0 ? at.clone() : (e.face?.normal.clone() ?? new THREE.Vector3(0, 0, 1));
-    n.normalize();
-    // Straight down or up needs a nudge so "up" stays defined.
-    if (Math.abs(n.y) > 0.999) n.z = 0.0001;
-    useStore.getState().aimView({ dir: [n.x, n.y, n.z] });
+    const st = useStore.getState();
+    // A face looks straight at that side in 2D; an edge or a corner looks from there in 3D.
+    if (at.lengthSq() === 0) {
+      const n = e.face?.normal ?? new THREE.Vector3(0, 0, 1);
+      st.setView(nearestFlat([n.x, n.y, n.z]).id as Exclude<FlatId, "face">);
+      return null;
+    }
+    const n = at.clone().normalize();
+    st.aimView({ dir: [n.x, n.y, n.z] });
     return null;
   };
   return (
@@ -522,11 +440,16 @@ function Parts() {
     if (st.measuring || st.attach || st.dragging) return;
     const x = e.nativeEvent.clientX;
     const y = e.nativeEvent.clientY;
+    // The face clicked (in the part's own directions, and in the world), for "Look at this face".
+    const local = e.face?.normal.clone();
+    const normal = local?.clone().transformDirection(e.object.matrixWorld);
     const open = () => {
       const s2 = useStore.getState();
       // Right-clicking a part that isn't selected selects it first (keeping a selection it's part of).
       if (!s2.selection.includes(id)) s2.select(id);
-      s2.setViewOption({ contextMenu: { x, y, partId: id } });
+      s2.setViewOption({
+        contextMenu: { x, y, partId: id, normal: normal && [normal.x, normal.y, normal.z], local: local && [local.x, local.y, local.z] },
+      });
     };
     // On a Mac the menu event comes as the button goes down: wait for it to come up, and
     // don't open the menu if the right button was dragged (that turns the view).
@@ -715,73 +638,6 @@ function EditorHover() {
     };
   }, [on, camera, gl, scene]);
   return null;
-}
-
-/** How much of the 3D view the floating panels cover at its left and right (pixels). */
-function viewInsets(): { left: number; right: number; width: number } {
-  const vp = viewRef.canvas?.getBoundingClientRect();
-  if (!vp || typeof document === "undefined") return { left: 0, right: 0, width: 1 };
-  let left = 0;
-  let right = 0;
-  for (const el of document.querySelectorAll(".float.left-panel, .float.tool-palette")) {
-    const r = el.getBoundingClientRect();
-    if (r.width > 0 && r.height > 0) left = Math.max(left, r.right - vp.left);
-  }
-  for (const el of document.querySelectorAll(".right-dock > *")) {
-    const r = el.getBoundingClientRect();
-    if (r.width > 0 && r.height > 0) right = Math.max(right, vp.right - r.left);
-  }
-  // Never let the panels squeeze the open part below half the view.
-  const room = vp.width * 0.5;
-  if (left + right > room) {
-    const k = room / (left + right);
-    left *= k;
-    right *= k;
-  }
-  return { left, right, width: vp.width };
-}
-
-/**
- * Where the camera looks and how far back it goes, looking along -`dir`, so
- * every corner of `box` (ticks) fits in about 80% of the view left open
- * between the panels. Fitting the corners rather than a ball around them
- * frames long, thin parts (a rail, a leg) close up instead of lost in the
- * middle; the aim shifts sideways so they sit in the middle of the open space.
- */
-function fitView(
-  camera: THREE.PerspectiveCamera,
-  box: Box,
-  center: THREE.Vector3,
-  dir: THREE.Vector3,
-  radius: number,
-  insets: { left: number; right: number; width: number },
-): { target: THREE.Vector3; distance: number } {
-  const fill = 0.8;
-  const tanV = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
-  const tanHFull = tanV * camera.aspect;
-  const open = Math.max(0.3, 1 - (insets.left + insets.right) / insets.width);
-  const tanH = tanHFull * open * fill;
-  const back = dir.clone().normalize();
-  const right = new THREE.Vector3(0, 1, 0).cross(back);
-  if (right.lengthSq() < 1e-8) right.set(1, 0, 0);
-  right.normalize();
-  const up = back.clone().cross(right).normalize();
-  let d = 0;
-  for (let i = 0; i < 8; i++) {
-    const p = new THREE.Vector3(
-      toInches(i & 1 ? box.max[0] : box.min[0]),
-      toInches(i & 2 ? box.max[1] : box.min[1]),
-      toInches(i & 4 ? box.max[2] : box.min[2]),
-    ).sub(center);
-    const near = p.dot(back);
-    d = Math.max(d, near + Math.abs(p.dot(right)) / tanH, near + Math.abs(p.dot(up)) / (tanV * fill));
-  }
-  // Never so close that a small part fills the screen edge to edge, nor inside the box.
-  const distance = Math.max(d, radius * 0.6 + 6, 18);
-  // The middle of the open space, as a fraction of the view from its middle (-1 left, 1 right).
-  const mid = (insets.left + (insets.width - insets.right)) / insets.width - 1;
-  const target = center.clone().addScaledVector(right, -mid * distance * tanHFull);
-  return { target, distance };
 }
 
 /** Cut list letters floating on each part (the same letters as the plan). */

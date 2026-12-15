@@ -71,6 +71,36 @@ const P: Record<string, ReactNode> = {
       <path d="M2.5 11.5 17.5 8.5" strokeWidth="2" />
     </>
   ),
+  grid2d: (
+    <>
+      <rect x="3.5" y="3.5" width="13" height="13" rx="1.5" />
+      <path d="M3.5 7.8h13M3.5 12.2h13M7.8 3.5v13M12.2 3.5v13" opacity="0.55" />
+    </>
+  ),
+  dimension: (
+    <>
+      <path d="M3.5 6v8M16.5 6v8M3.5 10h13" />
+      <path d="M5.5 8 3.5 10l2 2M14.5 8l2 2-2 2" />
+    </>
+  ),
+  lookAt: (
+    <>
+      <rect x="5.5" y="5.5" width="9" height="9" rx="1" />
+      <path d="M10 2.5v3M10 14.5v3M2.5 10h3M14.5 10h3" />
+    </>
+  ),
+  turnLeft: (
+    <>
+      <path d="M5 9.5a6 6 0 1 1 1.7 4.6" />
+      <path d="M2.8 6.6 5 9.6l3-2" />
+    </>
+  ),
+  turnRight: (
+    <>
+      <path d="M15 9.5a6 6 0 1 0-1.7 4.6" />
+      <path d="M17.2 6.6 15 9.6l-3-2" />
+    </>
+  ),
   cube: (
     <>
       <path d="M4 7 10 3.8 16 7v6.5L10 16.7 4 13.5z" />

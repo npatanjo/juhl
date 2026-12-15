@@ -7,7 +7,7 @@ import { getStock } from "./core/catalog";
 import { fairCurve, fairPath, fitMadePart, turnBoard } from "./core/madeEdit";
 import type { Form } from "./core/forms";
 import { cutToPart, type FitMode } from "./core/fitCut";
-import { defaultFeature, faceFrame, type EdgeShape, type FaceId, type Feature, type FeatureType } from "./core/features";
+import { defaultFeature, FACE_LABEL, faceFrame, faceFromNormal, type EdgeShape, type FaceId, type Feature, type FeatureType } from "./core/features";
 import { copyCuts, placeCut, shapeWithPoints, type CopyMode, type EditTool, type PlaceTool, type UV } from "./core/partEdit";
 import type { ShapePoint } from "./core/facets";
 import { qconj, qFromAxisAngle, qmul, qrot, type Quat } from "./core/frame";
@@ -32,6 +32,7 @@ import {
   makePart,
   newId,
   partFrame,
+  partMatrix,
   partWorldBox,
   worldToLocal,
   type Assembly,
@@ -50,9 +51,13 @@ export type { FacePick };
 import { loadTools, saveTools, type Tool } from "./core/tools";
 import { inches } from "./core/units";
 import { checkBuildability, type BuildIssue } from "./core/buildability";
+import { partFaceFlat, standardFlat, type FlatId, type FlatView } from "./core/flatView";
 import { loadThemePref, resolveTheme, saveThemePref, type Theme, type ThemePref } from "./ui/theme";
 
-export type ViewName = "3d" | "top" | "front" | "side";
+/** 3D (perspective, orbit freely) or 2D (straight at one side, no perspective, on a grid). */
+export type ViewName = "3d" | "2d";
+/** What the view keys and buttons ask for: the 3D view, or one of the standard 2D views. */
+export type ViewKey = "3d" | Exclude<FlatId, "face">;
 export type Screen = "design" | "plan" | "tools";
 export type GizmoMode = "move" | "rotate";
 
@@ -178,12 +183,18 @@ interface State {
   /** A face being pointed at in the panel (tinted in 3D). */
   hoverFace: { partId: string; face: FaceId } | null;
   view: ViewName;
+  /** The 2D view (used while `view` is "2d", kept to go back to). */
+  flat: FlatView;
+  /** Show sizes (overall, and of the selection) in 2D views. */
+  flatSizes: boolean;
+  /** The 2D grid's spacing on screen now (inches), for its label. */
+  gridMinor: number;
   viewNonce: number; // bumps to re-apply the same view
   /**
    * A one-off aim for the next view change: look from `dir` (world, toward
    * the camera), keep the current direction, and/or frame only `ids`.
    */
-  viewAim: { dir?: Vec3; keepDir?: boolean; ids?: string[] } | null;
+  viewAim: { dir?: Vec3; keepDir?: boolean; ids?: string[]; keepFrame?: boolean; orbit?: boolean } | null;
   /** While dragging: the part the drag just snapped to (its edges light up). */
   snapTarget: string | null;
   screen: Screen;
@@ -239,7 +250,8 @@ interface State {
    */
   editPoints: number[];
   /** The right-click menu, at a screen point, for a part. */
-  contextMenu: { x: number; y: number; partId: string } | null;
+  /** The right-click menu: where, on which part, and the face clicked (world direction out of it). */
+  contextMenu: { x: number; y: number; partId: string; normal?: Vec3; local?: Vec3 } | null;
   /** Light, dark, or follow the computer (see ui/theme.ts). */
   themePref: ThemePref;
   /** The theme in use now. */
@@ -326,13 +338,23 @@ interface State {
   selectMany: (ids: string[], additive?: boolean) => void;
   selectAll: () => void;
   selectJoint: (id: string | null) => void;
-  setView: (v: ViewName) => void;
+  /** Go to the 3D view or a standard 2D view, framing the design. */
+  setView: (v: ViewKey) => void;
+  /** Go to a 2D view (a side, or straight at a face). `keepFrame` keeps the zoom and place (turning the view). */
+  setFlat: (f: FlatView, keepFrame?: boolean) => void;
+  /** Frame the design again in the current view (F). */
+  fitView: () => void;
+  /**
+   * Look straight at a part's face in 2D: `normal` is the way it points in
+   * the world, `local` in the part's own directions (to name the face).
+   */
+  lookAtFace: (partId: string, normal: Vec3, local?: Vec3) => void;
   /** Look at the design from a direction (3D view), or zoom to some parts keeping the view direction. */
-  aimView: (aim: { dir?: Vec3; ids?: string[] }) => void;
+  aimView: (aim: { dir?: Vec3; ids?: string[]; keepFrame?: boolean; orbit?: boolean }) => void;
   setScreen: (s: Screen) => void;
   setViewOption: (
     patch: Partial<
-      Pick<State, "gizmo" | "angleStep" | "xray" | "showLabels" | "renderMode" | "measuring" | "pickedFace" | "hoverFace" | "leftTab" | "leftOpen" | "section" | "dialog" | "openGroup" | "addWood" | "attach" | "grabPoint" | "contextMenu" | "edgeRound" | "edgeShape" | "buildOpen" | "buildCheck">
+      Pick<State, "gizmo" | "angleStep" | "xray" | "showLabels" | "renderMode" | "measuring" | "pickedFace" | "hoverFace" | "leftTab" | "leftOpen" | "section" | "dialog" | "openGroup" | "addWood" | "attach" | "grabPoint" | "contextMenu" | "edgeRound" | "edgeShape" | "buildOpen" | "buildCheck" | "flatSizes">
     >,
   ) => void;
 
@@ -452,6 +474,9 @@ export const useStore = create<State>((set, get) => ({
   pickedFace: null,
   hoverFace: null,
   view: "3d",
+  flat: standardFlat("front"),
+  flatSizes: true,
+  gridMinor: 1,
   viewNonce: 0,
   viewAim: null,
   snapTarget: null,
@@ -968,7 +993,28 @@ export const useStore = create<State>((set, get) => ({
   },
   selectAll: () => set({ selection: get().project.parts.filter((p) => !p.hidden).map((p) => p.id) }),
   selectJoint: (id) => set({ selectedJoint: id }),
-  setView: (view) => set({ view, viewNonce: get().viewNonce + 1 }),
+  setView: (v) =>
+    v === "3d"
+      ? set({ view: "3d", viewAim: null, viewNonce: get().viewNonce + 1 })
+      : set({ view: "2d", flat: standardFlat(v), viewAim: null, viewNonce: get().viewNonce + 1 }),
+  setFlat: (flat, keepFrame) => set({ view: "2d", flat, viewAim: keepFrame ? { keepDir: true, keepFrame: true } : null, viewNonce: get().viewNonce + 1 }),
+  fitView: () => set({ viewAim: null, viewNonce: get().viewNonce + 1 }),
+  lookAtFace: (partId, normal, local) => {
+    const part = get().project.parts.find((p) => p.id === partId);
+    if (!part) return;
+    let face = "";
+    let n = normal;
+    if (local && isMade(part)) {
+      // A turned, bent or soft part's surface is curved: look square at its side or end instead.
+      const ax = [0, 1, 2].reduce((b, i) => (Math.abs(local[i]) > Math.abs(local[b]) ? i : b), 0);
+      const m = partMatrix(part);
+      const sign = Math.sign(local[ax]) || 1;
+      n = [m[ax * 4] * sign, m[ax * 4 + 1] * sign, m[ax * 4 + 2] * sign];
+      face = ax === 0 ? "end" : "side";
+    } else if (local) face = Math.max(...local.map(Math.abs)) > 0.999 ? FACE_LABEL[faceFromNormal(local)] : "angled face";
+    const flat = partFaceFlat(part, n, face ? `${part.name} · ${face}` : part.name);
+    set({ view: "2d", flat, viewAim: { ids: [partId], keepDir: true }, viewNonce: get().viewNonce + 1 });
+  },
   aimView: (aim) =>
     set({
       view: aim.dir ? "3d" : get().view,
@@ -1166,7 +1212,7 @@ export const useStore = create<State>((set, get) => ({
     const merged = mergeTemplate(project, res, origin);
     get().commit(() => merged.project);
     set({ selection: merged.ids, selectedJoint: null, selectedFeature: null, openGroup: null, dialog: null, isolated: null });
-    get().setView(get().view);
+    get().fitView();
   },
   arraySelection: (axis, count, step) => {
     const { selection, project } = get();

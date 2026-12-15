@@ -52,14 +52,15 @@ The 3D view fills the window, and everything else floats over it.
 - **Right edge:** the tool rail.
   - Move and rotate handles.
   - Tape measure, section view, see-through (X-ray) and part letters.
-  - The 3D, top, front and side views, and fit to screen.
+  - The 3D view, the top, front and side 2D views, and fit to screen.
   - The snap step: the fraction at the bottom, for example *1/16*.
 - **Beside the rail:** the inspector. It shows whatever is selected: its name,
   wood, finish, size, cuts, position and angle.
 - **Bottom center:** the smart bar. It offers the next step for what's
   selected: cuts for one part, joints for two, align and group for several.
-- **Bottom right:** the view cube. Click a face (Front, Top, Right…), an edge
-  or a corner to look at the design from there.
+- **Bottom right:** the view cube. Click a face (Front, Top, Right…) to look
+  straight at that side in 2D, or an edge or a corner to look from there in
+  3D.
 
 Point at any button to see its name and its key.
 
@@ -160,11 +161,43 @@ editing; the view moves with the right button, the wheel, or two fingers.
 | --- | --- |
 | Zoom to the part under the pointer | **Space** |
 | Fit everything in view | **F** |
-| Standard views | **Ctrl/⌘ + 1** home, **2** front, **3** back, **4** top, **5** bottom, **6** right, **7** left, **8** the nearest of these to where you're looking from |
+| Standard views | **Ctrl/⌘ + 1** home (3D); **2** front, **3** back, **4** top, **5** bottom, **6** right, **7** left (2D); **8** the side nearest to where you're looking from |
 | Turn the view 15° | **Ctrl/⌘ + arrow keys** (add Shift for 45°) |
-| Flat top, front or side drawing views | **2**, **3** or **4**; **1** goes back to 3D |
+| Top, front or side in 2D | **2**, **3** or **4**; **1** goes back to 3D |
+| Look straight at the face under the pointer | **5** |
 
-In the flat views, right-drag and two-finger drag pan instead of orbit.
+### 2D views
+
+A 2D view looks straight at one side of the piece, or at one face of a part,
+with no perspective, on a grid, like a drawing. Use it to line things up, check
+sizes and work on a side of a part in detail.
+
+- **Get there:** click a face of the view cube, press **2**, **3** or **4**
+  (top, front, side) or **Ctrl/⌘ + 2** to **7**, or use the buttons on the
+  tool rail. The view turns square to that side and settles into 2D.
+- **Look at a face:** point at any face of a part and press **5**, or
+  right-click it and choose **Look at this face**. The part sits square on
+  screen (a raked leg stands straight up) and the grid runs along its edges,
+  starting at its corner. On a turned or oval part you look square at its side
+  or end. Off any part, **5** goes to the side nearest to how you're looking.
+- **The grid** gets finer as you zoom in, from feet down to 1/16". The bar at
+  the top shows its spacing (*Grid 1/4"*). In the side views the darker lines
+  are the floor and the origin corner; looking at a face or in the part
+  editor, they're the part's own edges.
+- **Sizes:** the overall width and height show like a shop drawing. Select a
+  part to see its own width and height, and how far it sits from the left and
+  bottom edges (dashed). Looking at a face, you see that part's sizes. Turn
+  them off with the **Sizes** button on the bar at the top.
+- **Move around:** scroll or pinch to zoom, middle-drag or two fingers to
+  slide. **Ctrl/⌘ + arrow keys** (or the turn buttons on the bar) turn a
+  quarter turn to the next side, staying 2D; **Ctrl/⌘ + Shift + ←/→** rolls
+  the view a quarter turn.
+- **Back to 3D:** right-drag to turn the view (it opens back up into
+  perspective as it turns), press **1**, or click **3D** on the bar.
+
+Everything works in 2D as in 3D: select, move (parts slide in the plane you're
+looking at), push and pull faces, and in the part editor move corners and
+points, sketch on a face and place cuts.
 
 Fitting the view (**F**, **Space**, the view keys) frames the parts in the
 open space between the panels, close up, so a long rail or a leg fills the
@@ -891,8 +924,9 @@ Alt means Option.
 | Middle-drag, Shift+right-drag / Shift+two-finger drag | Pan |
 | Scroll / pinch | Zoom toward the pointer |
 | Space | Zoom to the part under the pointer |
-| Ctrl+1 … Ctrl+8 | Home, front, back, top, bottom, right, left, nearest view |
-| Ctrl+arrow keys | Turn the view 15° (Shift: 45°) |
+| Ctrl+1 … Ctrl+8 | Home (3D); front, back, top, bottom, right, left (2D); nearest side |
+| Ctrl+arrow keys | Turn the view 15° (Shift: 45°); in 2D, a quarter turn to the next side |
+| Ctrl+Shift+← / → in 2D | Roll the view a quarter turn |
 | Double-click | Open an assembly to edit the parts inside it |
 | Enter | Edit the selected part on its own (the part editor); Enter or Esc again when done |
 | In the part editor: V, P, L, R, C, S | Select, Point, Line, Rectangle, Circle, Curve |
@@ -923,7 +957,8 @@ Alt means Option.
 | X | See through parts |
 | M | Tape measure |
 | L | Part letters |
-| 1 2 3 4 | 3D, top, front and side views |
+| 1 2 3 4 | 3D view; top, front and side in 2D |
+| 5 | Look straight at the face under the pointer, in 2D |
 | F | Fit the design in view |
 | Esc | Cancel a drag, close a tool or dialog, leave an assembly or the part editor, clear the selection |
 | Ctrl+Z / Shift+Ctrl+Z | Undo / redo |

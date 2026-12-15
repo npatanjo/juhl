@@ -95,7 +95,7 @@ app from the first board to a printed plan, with every tool and shortcut.
 
 ### Designing
 
-- **3D design.** Shapr3D-style navigation (right-drag orbit, Shift+right or middle-drag pan, zoom to the pointer, trackpad gestures), Ctrl/⌘+1–8 standard views, plus flat Top, Front and Side views (keys 1–4).
+- **3D design.** Shapr3D-style navigation (right-drag orbit, Shift+right or middle-drag pan, zoom to the pointer, trackpad gestures), Ctrl/⌘+1–8 standard views. Straight-on 2D views (view cube faces, keys 2–4, or 5 to look at the face under the pointer) drop the perspective and add a grid that follows the zoom, with shop-drawing sizes.
   *Render* switches to soft studio lighting with shadows; *Save picture* saves
   a PNG of the view.
 - **Real lumber.** 1x, 5/4 and 2x boards, thick hardwood (6/4 and 8/4), 4x4,

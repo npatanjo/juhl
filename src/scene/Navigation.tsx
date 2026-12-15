@@ -8,6 +8,9 @@
  * - Windows trackpad: Ctrl+Shift + drag orbits, Ctrl+Alt + drag pans.
  * - Keys (in App.tsx): Space zooms to the part under the pointer,
  *   Ctrl/⌘+1…8 standard views, Ctrl/⌘+arrows turn the view 15° (Shift: 45°).
+ * - In 2D views: the wheel and pinch zoom, middle-drag and two fingers
+ *   slide the view, and right-drag turns it, which takes you back to 3D
+ *   (the view opens up into perspective as it turns).
  *
  * Built on the view's OrbitControls: this sets its buttons and takes the
  * trackpad's scroll gestures before the controls read them as zoom.
@@ -119,12 +122,54 @@ export function Navigation() {
   const height = useThree((s) => s.size.height);
   const invalidate = useThree((s) => s.invalidate);
 
-  // Buttons: left is ours (select, drag parts); right orbits (pans in flat views); middle pans.
+  // Buttons: left is ours (select, drag parts); right orbits (in 2D we take it: see below); middle pans.
   useEffect(() => {
     if (!controls) return;
-    controls.mouseButtons = { LEFT: NONE, MIDDLE: THREE.MOUSE.PAN, RIGHT: view === "3d" ? THREE.MOUSE.ROTATE : THREE.MOUSE.PAN };
+    controls.mouseButtons = { LEFT: NONE, MIDDLE: THREE.MOUSE.PAN, RIGHT: view === "3d" ? THREE.MOUSE.ROTATE : NONE };
     controls.zoomToCursor = true;
   }, [controls, view]);
+
+  // 2D: right-drag turns the view, out of 2D. The first few pixels ask for 3D (keeping the same
+  // spot and size, the perspective opening up as it goes), then the drag orbits as usual.
+  // (Listening all the time: the drag carries on after the view has switched to 3D.)
+  useEffect(() => {
+    const host = (gl.domElement.parentElement ?? gl.domElement) as HTMLElement;
+    let drag: { x: number; y: number; out: boolean } | null = null;
+    const onDown = (e: PointerEvent) => {
+      if (e.button === 2 && useStore.getState().view === "2d") drag = { x: e.clientX, y: e.clientY, out: false };
+    };
+    const onMove = (e: PointerEvent) => {
+      if (!drag) return;
+      if (!drag.out) {
+        if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 5) return;
+        drag.out = true;
+        const cam = viewRef.camera;
+        const c = ctl();
+        if (!cam || !c) return;
+        const d = cam.position.clone().sub(c.target).normalize();
+        useStore.getState().aimView({ dir: [d.x, d.y, d.z], keepFrame: true, orbit: true });
+        drag.x = e.clientX;
+        drag.y = e.clientY;
+        return;
+      }
+      const k = ((2 * Math.PI) / Math.max(300, height)) * 0.8;
+      orbitView(-(e.clientX - drag.x) * k, -(e.clientY - drag.y) * k);
+      drag.x = e.clientX;
+      drag.y = e.clientY;
+      invalidate();
+    };
+    const onUp = (e: PointerEvent) => {
+      if (e.button === 2) drag = null;
+    };
+    host.addEventListener("pointerdown", onDown);
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    return () => {
+      host.removeEventListener("pointerdown", onDown);
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+    };
+  }, [gl, height, invalidate]);
 
   useEffect(() => {
     if (!controls) return;

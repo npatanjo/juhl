@@ -41,11 +41,31 @@ describe("aiming the view", () => {
 
   it("a direction switches to the 3D view; zooming to parts keeps the view", () => {
     st().setView("top");
+    expect(st().view).toBe("2d");
+    expect(st().flat.id).toBe("top");
     st().aimView({ ids: ["x"] });
-    expect(st().view).toBe("top");
+    expect(st().view).toBe("2d");
     expect(st().viewAim).toEqual({ ids: ["x"], keepDir: true });
     st().aimView({ dir: [0, 0, 1] });
     expect(st().view).toBe("3d");
     expect(st().viewAim?.dir).toEqual([0, 0, 1]);
+  });
+
+  it("looks straight at a part's face in 2D, named for the face, framing that part", () => {
+    st().addPart("board-1x4", { length: inches(10) });
+    const id = st().selection[0];
+    const n = st().viewNonce;
+    // The board lies along x, thickness up: its top face points up.
+    st().lookAtFace(id, [0, 1, 0], [0, 1, 0]);
+    expect(st().view).toBe("2d");
+    expect(st().flat.id).toBe("face");
+    expect(st().flat.partId).toBe(id);
+    expect(st().flat.label).toMatch(/Face/);
+    expect(st().flat.up).toEqual([0, 0, -1]);
+    expect(st().viewAim).toEqual({ ids: [id], keepDir: true });
+    expect(st().viewNonce).toBe(n + 1);
+    // Turning keeps the zoom and place.
+    st().setFlat(st().flat, true);
+    expect(st().viewAim).toMatchObject({ keepFrame: true });
   });
 });
