@@ -33,6 +33,17 @@ export function isStraightProfile(f: TurnedForm): boolean {
   return pts.every((p) => Math.abs(a.r + ((b.r - a.r) * (p.x - a.x)) / (b.x - a.x) - p.r) <= inches(1 / 16));
 }
 
+/** How much thinner than wide a turned piece is: 1 for round, less for an oval (see TurnedForm.flat). */
+export function ovalRatio(f: TurnedForm): number {
+  return f.flat && f.flat > 0 && f.flat < 1000 ? Math.max(0.1, f.flat / 1000) : 1;
+}
+
+/** The flat setting for an oval `thick` across when it's `width` wide (undefined when that's round). */
+export function flatFor(thick: number, width: number): number | undefined {
+  if (width <= 0 || thick >= width) return undefined;
+  return Math.max(100, Math.min(999, Math.round((thick / width) * 1000)));
+}
+
 const pp = (x: number, r: number, sharp?: boolean): ProfilePoint => ({ x: inches(x), r: inches(r), ...(sharp ? { sharp } : {}) });
 
 /** A plain spindle: a gentle taper. */
@@ -128,6 +139,7 @@ export const turned: FormDef<"turned"> = {
     if (isInt(x.bore) && x.bore > 0) out.bore = x.bore;
     if (typeof x.glaze === "string") out.glaze = x.glaze;
     if (typeof x.blank === "string") out.blank = x.blank;
+    if (isInt(x.flat) && x.flat >= 100 && x.flat < 1000) out.flat = x.flat;
     return out;
   },
 
@@ -136,14 +148,14 @@ export const turned: FormDef<"turned"> = {
     const xs = f.profile.map((p) => p.x);
     const h = Math.max(...xs) - Math.min(...xs);
     const d = 2 * Math.max(...f.profile.map((p) => p.r));
-    return [h, d, d];
+    return [h, Math.round(d * ovalRatio(f)), d];
   },
 
-  dims: (_f, length, width) => [length, width, width],
+  dims: (f, length, width) => [length, Math.max(1, Math.round(width * ovalRatio(f))), width],
   origin: (f) => [Math.min(...f.profile.map((p) => p.x)), 0, 0],
 
   fit(f, length, width) {
-    const [h, d] = turned.nativeSize(f);
+    const [h, , d] = turned.nativeSize(f);
     // The piece always starts at the bottom of the part, even when the lowest dot was raised.
     const x0 = Math.min(...f.profile.map((p) => p.x));
     const sx = h > 0 ? length / h : 1;
@@ -169,10 +181,12 @@ export const turned: FormDef<"turned"> = {
     const rMax = Math.max(...f.profile.map((p) => p.r)) * IN;
     const solid = section.revolve(segmentsFor(rMax, o.detail, 32, 128));
     section.delete();
-    // Revolve spins about y and lays that axis along z: (r cos, r sin, x). Send z -> x.
+    // Revolve spins about y and lays that axis along z: (r cos, r sin, x). Send z -> x,
+    // and squash the thickness for an oval.
     const T = d[1] * IN;
     const W = d[2] * IN;
-    const out = solid.transform([0, 1, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, T / 2, W / 2, 1] as any);
+    const k = ovalRatio(f);
+    const out = solid.transform([0, k, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, T / 2, W / 2, 1] as any);
     solid.delete();
     return out;
   },

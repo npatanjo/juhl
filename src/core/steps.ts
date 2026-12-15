@@ -8,7 +8,9 @@
  * say which tool would help most.
  */
 import type { Stock } from "./catalog";
-import { describeFeature, rowHoles, EDGE_BY_ID, faceFrame, type Dims, type Feature, type PartCut } from "./features";
+import type { Axis } from "./geometry";
+import { describeFeature, rowHoles, EDGE_BY_ID, faceFrame, type Dims, type Facets, type Feature, type PartCut } from "./features";
+import { hullOf, onBoxSide, pointAt, tiltFrom } from "./facets";
 import type { Screw } from "./hardware";
 import type { Joint, Part } from "./model";
 import { getSpecies } from "./species";
@@ -406,6 +408,8 @@ export function featureOps(f: Feature, d: Dims, stock: Stock, tools: Tool[]): Op
     }
     case "part-cut":
       return fitCutOps(f, d, sheet, tools, what);
+    case "facets":
+      return facetOps(f, d, sheet, tools);
     case "arc": {
       return [
         pickMethod(what, [
@@ -418,6 +422,51 @@ export function featureOps(f: Feature, d: Dims, stock: Stock, tools: Tool[]): Op
       ];
     }
   }
+}
+
+/**
+ * Moved corners: each angled face is one flat cut. A face that runs straight
+ * through the thickness, the width or the length is a saw cut along a line
+ * marked on the faces it crosses; a face tilted every way (a corner taken
+ * down) is marked at its corners and planed or rasped down to the lines.
+ */
+function facetOps(f: Facets, d: Dims, sheet: boolean, tools: Tool[]): OpPlan[] {
+  const [L, T, W] = d;
+  const pts = f.points.map((p) => pointAt(p, d));
+  const h = hullOf(pts);
+  if (!h) return [];
+  const faces = h.faces.filter((x) => !onBoxSide(x, d));
+  const names = ["length", "thickness", "width"];
+  return faces.map((face, i) => {
+    const label = faces.length > 1 ? `Angled face ${i + 1} of ${faces.length}` : "Angled face";
+    const corners = face.loop.map((k) => pts[k]);
+    const span = (ax: number) => Math.max(...corners.map((p) => p[ax])) - Math.min(...corners.map((p) => p[ax]));
+    const straight = [0, 1, 2].find((ax) => face.n[ax] === 0 && span(ax) >= d[ax] - 1);
+    const mark = `Mark its ${face.loop.length} corners from the drawing`;
+    if (straight !== undefined) {
+      // A straight cut through one whole side: a line marked on the two sides it crosses.
+      const across = [0, 1, 2].filter((ax) => ax !== straight);
+      const line = Math.round(Math.hypot(span(across[0]), span(across[1])));
+      const main = (Math.abs(face.n[across[0]]) >= Math.abs(face.n[across[1]]) ? across[0] : across[1]) as Axis;
+      const tilt = Math.round(tiltFrom(face.n, main) * 2) / 2;
+      // Saw it the way the rest of the plan saws: across the grain (a miter or a bevel), or along it (a taper).
+      let op: Operation = main === 0 ? "crosscut" : "rip";
+      let depth = T;
+      let cutLength = line;
+      let bevel = 0;
+      if (straight === 2 && main === 0) [cutLength, bevel] = [W, tilt]; // bevel across the width
+      else if (straight === 2) depth = W; // a taper through the width, marked on the edges
+      else if (straight === 0) [op, depth, cutLength, bevel] = ["rip", main === 1 ? W : T, L, tilt]; // a bevel the whole length
+      const sawn = planSawCut(sheet ? "sheet-cut" : op, depth, cutLength, tools, `${label}: saw straight through the ${names[straight]}`, 2, bevel);
+      return { ...sawn, how: join(`${mark} and join them with straight lines on both sides (about ${tilt}° off square).`, sawn.how, op === "rip" ? needsStraightedge(tools, cutLength) : undefined) };
+    }
+    return pickMethod(`${label}: take the corner down to a flat`, [
+      { need: ["crosscut", "plane"], status: "ok", how: `${mark}, saw off most of the waste, then plane down to the lines, checking with a straightedge both ways.` },
+      { need: ["plane"], status: "ok", how: `${mark} and plane down to the lines, checking with a straightedge both ways.` },
+      { need: ["crosscut", "shape"], status: "workaround", how: `${mark}, saw off most of the waste, then rasp down to the lines and check it's flat with a straightedge.` },
+      { need: ["crosscut", "sand"], status: "rough", how: `${mark}, saw off most of the waste, then sand down to the lines on a flat block. Slow.` },
+    ], tools, d[1]);
+  });
 }
 
 /** Ways to clear a flat-bottomed channel or step. */

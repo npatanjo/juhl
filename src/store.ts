@@ -8,7 +8,8 @@ import { fairCurve, fairPath, fitMadePart, turnBoard } from "./core/madeEdit";
 import type { Form } from "./core/forms";
 import { cutToPart, type FitMode } from "./core/fitCut";
 import { defaultFeature, faceFrame, type EdgeShape, type FaceId, type Feature, type FeatureType } from "./core/features";
-import { copyCuts, placeCut, type CopyMode, type EditTool, type PlaceTool, type UV } from "./core/partEdit";
+import { copyCuts, placeCut, shapeWithPoints, type CopyMode, type EditTool, type PlaceTool, type UV } from "./core/partEdit";
+import type { ShapePoint } from "./core/facets";
 import { qconj, qFromAxisAngle, qmul, type Quat } from "./core/frame";
 import { center, unionBoxes, type Axis, type Box, type Vec3 } from "./core/geometry";
 import {
@@ -96,7 +97,9 @@ function saveLibrary(items: LibraryItem[]) {
  * or, during a drag, the project when the drag began. A drag rebuilds its parts
  * from their starting copies, formulas included, on every pointer move, so
  * measuring against the previous move would bring a formula back and snap the
- * size to it every other move.
+ * size to it every other move. Made parts are fitted the same way: a move that
+ * lands on the same size as the last one would otherwise read as "the shape
+ * changed, the size didn't" and snap back to the shape's starting size.
  */
 /** The project when the current drag began (see reconcile). */
 let dragBase: Project | null = null;
@@ -122,7 +125,7 @@ export function reconcile(prev: Project, next: Project, base: Project = prev): P
     changed = true;
     return Object.keys(exprs).length ? { ...p, exprs } : (({ exprs: _e, ...rest }) => rest)(p);
   });
-  return fitForms(prev, fitStocks(applyParams(changed ? { ...next, parts } : next)));
+  return fitForms(base, fitStocks(applyParams(changed ? { ...next, parts } : next)));
 }
 
 /** Made parts: shape and size kept in step (see fitMadePart). */
@@ -230,6 +233,11 @@ interface State {
    * tools (ui/PartEditor.tsx). `restore` is the view to go back to.
    */
   editing: { partId: string; tool: EditTool; restore: { isolated: string[] | null; openGroup: string | null } } | null;
+  /**
+   * The part editor: corners and points picked (indices into the part's shape
+   * points, see core/facets.ts). Picking an edge or a face picks its points.
+   */
+  editPoints: number[];
   /** The right-click menu, at a screen point, for a part. */
   contextMenu: { x: number; y: number; partId: string } | null;
   /** Light, dark, or follow the computer (see ui/theme.ts). */
@@ -298,6 +306,10 @@ interface State {
   placeCutAt: (partId: string, type: PlaceTool, face: FaceId, at: UV) => void;
   /** Give other parts this part's cuts, mirrored to suit where each sits or as they are. Returns the parts that couldn't be mirrored. */
   copyCutsTo: (sourceId: string, targetIds: string[], mode: CopyMode) => string[];
+  /** Pick corners and points in the part editor (`add` keeps what was picked, toggling these). */
+  pickPoints: (ids: number[], add?: boolean) => void;
+  /** Shape a board by its points (one undo step); see core/facets.ts. */
+  setShapePoints: (partId: string, pts: ShapePoint[]) => void;
 
   addFeature: (partId: string, type: FeatureType) => void;
   updateFeature: (partId: string, featureId: string, patch: Partial<Feature>) => void;
@@ -449,6 +461,7 @@ export const useStore = create<State>((set, get) => ({
   edgeRound: false,
   edgeShape: "round",
   editing: null,
+  editPoints: [],
   themePref: loadThemePref(),
   theme: resolveTheme(loadThemePref()),
   buildCheck: null,
@@ -727,6 +740,7 @@ export const useStore = create<State>((set, get) => ({
     const restore = st.editing?.restore ?? { isolated: st.isolated, openGroup: st.openGroup };
     set({
       editing: { partId: id, tool: "select", restore },
+      editPoints: [],
       isolated: [id],
       openGroup: part.group ?? null,
       selection: [id],
@@ -749,6 +763,7 @@ export const useStore = create<State>((set, get) => ({
     if (!editing) return;
     set({
       editing: null,
+      editPoints: [],
       isolated: editing.restore.isolated,
       openGroup: editing.restore.openGroup,
       edgeRound: false,
@@ -769,7 +784,21 @@ export const useStore = create<State>((set, get) => ({
       ...(edges ? { edgeShape: tool === "chamfer" ? ("chamfer" as const) : ("round" as const) } : {}),
       measuring: false,
       pickedFace: null,
+      editPoints: [],
     });
+  },
+  pickPoints: (ids, add) => {
+    if (!add) return set({ editPoints: [...new Set(ids)] });
+    const cur = new Set(get().editPoints);
+    const all = ids.every((i) => cur.has(i));
+    for (const i of ids) all ? cur.delete(i) : cur.add(i);
+    set({ editPoints: [...cur] });
+  },
+  setShapePoints: (partId, pts) => {
+    const part = get().project.parts.find((p) => p.id === partId);
+    if (!part || isMade(part)) return;
+    const next = shapeWithPoints(part, pts, newId("cut"));
+    get().commit((p) => ({ ...p, parts: p.parts.map((x) => (x.id === partId ? next : x)) }));
   },
   placeCutAt: (partId, type, face, at) => {
     const part = get().project.parts.find((p) => p.id === partId);
@@ -1188,6 +1217,7 @@ export const useStore = create<State>((set, get) => ({
       section: null,
       dialog: null,
       editing: null,
+      editPoints: [],
       edgeRound: false,
     }),
   loadProject: (project, filePath) =>
@@ -1205,6 +1235,7 @@ export const useStore = create<State>((set, get) => ({
       section: null,
       dialog: null,
       editing: null,
+      editPoints: [],
       edgeRound: false,
       viewNonce: get().viewNonce + 1,
     }),

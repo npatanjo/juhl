@@ -91,6 +91,16 @@ export function mirrorFeature(f: Feature, axis: Axis, d: Dims): Feature {
       return { ...f, edges: f.edges.map((e) => mirrorEdge(e, axis)) };
     case "part-cut":
       return mirrorPartCut(f, axis, D);
+    case "facets":
+      // Points are measured from the nearer side: mirroring measures them from the other one.
+      return {
+        ...f,
+        points: f.points.map((p) => ({
+          ...p,
+          far: p.far.map((x, i) => (i === axis ? !x : x)) as [boolean, boolean, boolean],
+          ...(p.corner !== undefined ? { corner: p.corner ^ (1 << axis) } : {}),
+        })),
+      };
     case "arc": {
       const fr = faceFrame(f.side, d);
       let g = { ...f, side: mirrorFace(f.side, axis) };

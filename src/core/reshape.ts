@@ -200,6 +200,9 @@ export function shiftFeatures(features: Feature[], axis: 0 | 2, s: number, d: Di
       }
       case "part-cut":
         return shiftPartCut(f, axis === 0 ? [s, 0, 0] : [0, 0, s]);
+      case "facets":
+        // Measured from the nearer side, so they go with whichever end or edge moved.
+        return f;
     }
   });
 }

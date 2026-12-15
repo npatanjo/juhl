@@ -7,7 +7,7 @@
  * Each kind lives in its own module and fills in a `MadeKindDef`; MADE below
  * is the table of them, in the order they're listed in the plan.
  */
-import { fitForm, formDims, formKey, type Form } from "../forms";
+import { fitForm, formDims, formKey, ovalRatio, type Form } from "../forms";
 import { DEFAULT_MATERIAL, findMaterial } from "../materials";
 import { madeOf, type Part } from "../model";
 import { getSpecies } from "../species";
@@ -18,16 +18,19 @@ import { cushion } from "./cushion";
 import { hardware } from "./hardware";
 import type { AddBuy } from "./shop";
 import { tube } from "./tube";
+import { shapedWood } from "./shaped";
 import { shade, spun, thrown, turnedMetal, turnedWood } from "./turned";
 import type { MadeGroup, MadeKind, MadeKindDef, MaterialBuy } from "./types";
 
 export * from "./types";
 export { revolvedVolume, scaleTurned, shadePattern, sideArea, stations, turningBlank } from "./turned";
 export { cushionNumbers } from "./cushion";
+export { shapingBlank } from "./shaped";
 
 /** Every kind of made part, in plan order. */
 export const MADE: { [K in MadeKind]: MadeKindDef } = {
   "turned-wood": turnedWood,
+  "shaped-wood": shapedWood,
   thrown,
   spun,
   "turned-metal": turnedMetal,
@@ -49,7 +52,7 @@ export function kindOf(p: Part & { form: Form }): MadeKind {
       if (mo === "clay") return "thrown";
       if (mo === "shade" || mo === "fabric") return "shade";
       if (mo === "metal") return f.wall ? "spun" : "turned-metal";
-      return "turned-wood";
+      return ovalRatio(f) < 1 ? "shaped-wood" : "turned-wood";
     case "tube":
       return "tube";
     case "bent":

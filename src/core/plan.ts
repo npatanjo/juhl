@@ -251,7 +251,7 @@ export function buildPlan(project: Project, tools: Tool[]): Plan {
     for (const piece of b.pieces)
       if (piece.length > longest)
         warnings.push(
-          `${g.parts[0].name}: the turning blank (${formatLength(piece.length)}) is longer than any ${b.stock.name} sold. Glue it up end to end, buy a turning blank this long, or have it turned.`,
+          `${g.parts[0].name}: the ${b.mode === "shaped" ? "" : "turning "}blank (${formatLength(piece.length)}) is longer than any ${b.stock.name} sold. Glue it up end to end, buy a turning blank this long, or have it turned.`,
         );
     for (const p of g.parts) {
       for (const piece of b.pieces)

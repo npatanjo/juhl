@@ -9,8 +9,9 @@ import { Html } from "@react-three/drei";
 import { useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
 import { useRef, useState } from "react";
 import * as THREE from "three";
+import { ovalRatio } from "../core/forms";
 import type { Form } from "../core/forms/types";
-import { keepProfileOrder } from "../core/madeEdit";
+import { dragShapeDot } from "../core/madeEdit";
 import { localSize, localToWorld, worldToLocal, type Part, type Project } from "../core/model"; import type { Vec3 } from "../core/geometry";
 import { formatLength, toInches } from "../core/units";
 import { useStore } from "../store";
@@ -18,7 +19,6 @@ import { HOT, worldPerPixel } from "./Handles";
 
 /** Dot radius on screen, in pixels. */
 const DOT_PX = 5.5;
-const SNAP = 4; // 1/16"
 
 type Editable = Extract<Form, { kind: "turned" | "bent" | "tube" }>;
 
@@ -42,28 +42,12 @@ function dotsLocal(p: Part, f: Editable, s: [number, number]): Vec3[] {
   const d = localSize(p);
   switch (f.kind) {
     case "turned":
-      return f.profile.map((q) => [q.x, d[1] / 2 + s[0] * q.r, d[2] / 2 + s[1] * q.r]);
+      // A flattened piece is thinner through its thickness.
+      return f.profile.map((q) => [q.x, d[1] / 2 + s[0] * q.r * ovalRatio(f), d[2] / 2 + s[1] * q.r]);
     case "bent":
       return f.curve.map((q) => [q.x, q.y, 0]);
     case "tube":
       return f.path.map((q) => [...q] as Vec3);
-  }
-}
-
-const snap = (v: number, free: boolean) => (free ? Math.round(v) : Math.round(v / SNAP) * SNAP);
-
-/** The form with dot `i` moved to local point `l`. */
-function moved(f: Editable, i: number, l: Vec3, s: [number, number], d: Vec3, free: boolean): Editable {
-  switch (f.kind) {
-    case "turned": {
-      const x = keepProfileOrder(f.profile.map((q) => q.x), i, snap(l[0], free));
-      const r = Math.max(0, snap((l[1] - d[1] / 2) * s[0] + (l[2] - d[2] / 2) * s[1], free));
-      return { ...f, profile: f.profile.map((q, k) => (k === i ? { ...q, x, r } : q)) };
-    }
-    case "bent":
-      return { ...f, curve: f.curve.map((q, k) => (k === i ? { ...q, x: snap(l[0], free), y: snap(l[1], free) } : q)) };
-    case "tube":
-      return { ...f, path: f.path.map((q, k) => (k === i ? (l.map((v) => snap(v, free)) as Vec3) : q)) };
   }
 }
 
@@ -140,10 +124,8 @@ export function ShapeDots({ part }: { part: Part }) {
     e.stopPropagation();
     const hit = e.ray.intersectPlane(g.plane, new THREE.Vector3());
     if (!hit) return;
-    const sf = g.start.form as Editable;
-    const next = moved(sf, g.i, toL(g.start, hit), g.side, localSize(g.start), e.nativeEvent.altKey);
-    const id = g.start.id;
-    useStore.getState().dragUpdate((p: Project) => ({ ...p, parts: p.parts.map((x) => (x.id === id ? { ...x, form: next } : x)) }));
+    const fitted = dragShapeDot(g.start, g.i, toL(g.start, hit), g.side, e.nativeEvent.altKey);
+    useStore.getState().dragUpdate((p: Project) => ({ ...p, parts: p.parts.map((x) => (x.id === fitted.id ? fitted : x)) }));
     invalidate();
   };
   const up = (e?: ThreeEvent<PointerEvent>) => {

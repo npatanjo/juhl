@@ -249,6 +249,8 @@ export function featureView(f: Feature): ViewId {
       return "end";
     case "part-cut":
       return "top";
+    case "facets":
+      return "front";
   }
 }
 

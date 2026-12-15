@@ -11,6 +11,7 @@ import type { AddBuy } from "./shop";
 
 export type MadeKind =
   | "turned-wood"
+  | "shaped-wood"
   | "thrown"
   | "spun"
   | "turned-metal"
@@ -36,10 +37,16 @@ export interface BlankPiece {
 export interface TurningBlank {
   stock: Stock;
   species: Species;
-  /** "spindle": turned between centers, grain along the axis. "faceplate": a disc, grain across. */
-  mode: "spindle" | "faceplate";
-  /** Square size of the blank across the grain or across the disc. */
+  /**
+   * "spindle": turned between centers, grain along the axis. "faceplate": a
+   * disc, grain across. "shaped": an oval shaped by hand, `square` wide and
+   * `thick` thick.
+   */
+  mode: "spindle" | "faceplate" | "shaped";
+  /** Square size of the blank across the grain or across the disc (its width when shaped). */
   square: Ticks;
+  /** Shaped blanks: thickness (less than `square`). */
+  thick?: Ticks;
   /** Blank length (spindle) or thickness (faceplate). */
   length: Ticks;
   layers: number;

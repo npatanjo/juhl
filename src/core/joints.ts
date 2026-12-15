@@ -566,7 +566,7 @@ export function cutSpec(part: Part, joints: Joint[], byId: Map<string, Part>): {
   if (!tenons.length) return { dims: [L, T, W], features: base, tenons: 0 };
   const L2 = L + add1 + add2;
   const dims: Dims = [L2, T, W];
-  const shifted = add1 ? shiftAlong(base, add1) : base;
+  const shifted = stretchFacets(add1 ? shiftAlong(base, add1) : base, add1, add2);
   const cuts: Feature[] = [];
   for (const t of tenons) {
     const x0 = t.end === "end1" ? 0 : L2 - t.spec.length;
@@ -585,6 +585,26 @@ export function cutSpec(part: Part, joints: Joint[], byId: Map<string, Part>): {
     });
   }
   return { dims, features: [...shifted, ...cuts], tenons: tenons.length };
+}
+
+/**
+ * Moved corners with tenons added: points the shaping moved stay where they
+ * were on the body, while points still at an end go out to the tenon's end,
+ * so the shaping doesn't cut the tenon off.
+ */
+function stretchFacets(fs: Feature[], add1: Ticks, add2: Ticks): Feature[] {
+  if (!add1 && !add2) return fs;
+  return fs.map((f) => {
+    if (f.type !== "facets") return f;
+    return {
+      ...f,
+      points: f.points.map((p) => {
+        if (p.at[0] === 0) return p;
+        const at: Vec3 = [p.at[0] + (p.far[0] ? add2 : add1), p.at[1], p.at[2]];
+        return { ...p, at };
+      }),
+    };
+  });
 }
 
 /** Move features along the length (for a tenon added at End 1). */

@@ -24,7 +24,7 @@ import { FULL_DETAIL, type Form, type FormKind, type FormOf, type MadeOf, type S
 
 export * from "./types";
 export { cross, curveTurn, fairSamples, polylineLength, smoothCurve } from "./curves";
-export { profileSamples, profileOutline, isStraightProfile, defaultTurned, spindleProfile, vaseProfile, flareProfile, drumProfile, baseProfile, turnedSection } from "./turned";
+export { ovalRatio, flatFor, profileSamples, profileOutline, isStraightProfile, defaultTurned, spindleProfile, vaseProfile, flareProfile, drumProfile, baseProfile, turnedSection } from "./turned";
 export { tubeRun, TUBE_PRESETS, defaultTube, type TubeRun } from "./tube";
 export { curveSamples, bentOutline, BENT_PRESETS, defaultBent } from "./bent";
 export { defaultCushion } from "./cushion";

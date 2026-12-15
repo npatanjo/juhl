@@ -14,6 +14,7 @@
  * This module only describes features. shape.ts turns them into solids.
  */
 import type { Axis, Vec3 } from "./geometry";
+import { boxCorners, facetPlanes, facetPoint, hullOf, pointAt } from "./facets";
 import { formatLength, inches, snap, type Ticks } from "./units";
 
 export type FaceId = "face1" | "face2" | "edge1" | "edge2" | "end1" | "end2";
@@ -198,7 +199,26 @@ export interface PartCut extends FeatureBase {
   matrix?: number[];
 }
 
-export type Feature = EndCut | Taper | Notch | Dado | Groove | Rabbet | Mortise | Hole | HoleRow | EdgeProfile | Arc | Profile | PartCut;
+/** A point that shapes a board (see facets.ts): measured in from the nearer side on each axis. */
+export interface FacetPoint {
+  /** Distance in from a side along each axis (length, thickness, width), ticks. */
+  at: Vec3;
+  /** Per axis: measured from the far side (End 2, Face 1, Edge 2) instead of the near one. */
+  far: [boolean, boolean, boolean];
+  /** The box corner it started at (0-7, see boxCorners); none for a point you added. */
+  corner?: number;
+}
+
+/**
+ * Corners and points moved to shape the board (facets.ts): the board is cut
+ * down to the flat-faced shape the points span. Each angled face is one cut.
+ */
+export interface Facets extends FeatureBase {
+  type: "facets";
+  points: FacetPoint[];
+}
+
+export type Feature = EndCut | Taper | Notch | Dado | Groove | Rabbet | Mortise | Hole | HoleRow | EdgeProfile | Arc | Profile | PartCut | Facets;
 export type FeatureType = Feature["type"];
 
 /** Feature types a person can add from the part panel, in menu order. */
@@ -231,6 +251,7 @@ export const FEATURE_NAME: Record<FeatureType, string> = {
   arc: "Curved cut",
   profile: "Sketch cut",
   "part-cut": "Cut to fit",
+  facets: "Moved corners",
 };
 
 // ---------------------------------------------------------------------------
@@ -524,6 +545,11 @@ export function cuttersFor(f: Feature, d: Dims): Cutter[] {
       }
       return out;
     }
+    case "facets":
+      return facetPlanes(
+        f.points.map((p) => pointAt(p, d)),
+        d,
+      ).map((pl) => ({ kind: "plane", normal: pl.n, offset: pl.c }));
     case "part-cut":
       if (f.mode === "butt" && f.normal && f.offset !== undefined && Math.hypot(...f.normal) > 0) return [{ kind: "plane", normal: f.normal, offset: f.offset }];
       if (f.mode === "notch" && f.box && f.matrix?.length === 16) return [{ kind: "obox", size: f.box, matrix: f.matrix }];
@@ -649,6 +675,9 @@ export function defaultFeature(type: FeatureType, d: Dims, id: string): Feature 
     case "part-cut":
       // Made by "cut to touching part" (fitCut.ts), never from a blank menu entry.
       return { id, type, mode: "butt", to: "", toName: "another part" };
+    case "facets":
+      // Made by moving corners in the part editor, never from a blank menu entry.
+      return { id, type, points: boxCorners(d).map((v, corner) => facetPoint(v, d, corner)) };
     case "end-cut":
       return { id, type, end: "end2", miter: 45, bevel: 0 };
     case "taper":
@@ -771,6 +800,11 @@ export function describeFeature(f: Feature, d: Dims): string {
     }
     case "part-cut":
       return f.mode === "butt" ? `Trimmed to meet ${f.toName}` : `Notched to fit around ${f.toName}`;
+    case "facets": {
+      const n = cuttersFor(f, d).length;
+      const added = f.points.filter((p) => p.corner === undefined).length;
+      return `${n} angled face${n === 1 ? "" : "s"} from moved corners${added ? ` (${added} added point${added === 1 ? "" : "s"})` : ""}`;
+    }
     case "arc":
       return `Curve in ${FACE_LABEL[f.side]} from ${fl(f.from)} to ${fl(f.to)}, ${fl(f.rise)} deep at the middle`;
   }
@@ -858,6 +892,9 @@ export function featureIssues(f: Feature, d: Dims): string[] {
       break;
     case "part-cut":
       if (!cuttersFor(f, d).length) out.push("This fit cut is damaged. Delete it and cut to the part again.");
+      break;
+    case "facets":
+      if (!hullOf(f.points.map((p) => pointAt(p, d)))) out.push("The points don't leave any wood. Put some corners back.");
       break;
     case "arc":
       pos(f.rise, "Depth");

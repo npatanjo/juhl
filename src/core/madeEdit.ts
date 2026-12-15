@@ -12,6 +12,7 @@ import {
   HARDWARE,
   fitForm,
   formOrigin,
+  ovalRatio,
   nativeSize,
   shapeSets,
   type BentForm,
@@ -80,6 +81,48 @@ export function fitMadePart(prev: Part | undefined, p: Part): Part {
   }
   const form = fitForm(p.form, p.length, p.width);
   return form === p.form ? p : { ...p, form };
+}
+
+/** Shape dots snap to 1/16" (4 ticks) unless dragged freely. */
+const DOT_SNAP = 4;
+const dotSnap = (v: number, free: boolean) => (free ? Math.round(v) : Math.round(v / DOT_SNAP) * DOT_SNAP);
+
+/**
+ * A shape dot dragged in the 3D view: dot `i` of `start` (the part as it was
+ * when the drag began) moved to `l`, a point in that part's own coordinates
+ * (ticks). `side` is the outline direction a turned dot sits on (local y, z).
+ * Returns the part refitted to its new shape, so it stays put on screen.
+ * Always build from the drag's start: building on the last move's part would
+ * add the shift that keeps the shape in place again on every move.
+ */
+export function dragShapeDot(start: Part, i: number, l: Vec3, side: [number, number], free: boolean): Part {
+  const f = start.form;
+  if (!f) return start;
+  const d = localSize(start);
+  let next: Form;
+  switch (f.kind) {
+    case "turned": {
+      const x = keepProfileOrder(
+        f.profile.map((q) => q.x),
+        i,
+        dotSnap(l[0], free),
+      );
+      // Across the outline you see; a flattened piece is thinner through its thickness.
+      const flat = ovalRatio(f);
+      const r = Math.max(0, dotSnap(((l[1] - d[1] / 2) * side[0]) / flat + (l[2] - d[2] / 2) * side[1], free));
+      next = { ...f, profile: f.profile.map((q, k) => (k === i ? { ...q, x, r } : q)) };
+      break;
+    }
+    case "bent":
+      next = { ...f, curve: f.curve.map((q, k) => (k === i ? { ...q, x: dotSnap(l[0], free), y: dotSnap(l[1], free) } : q)) };
+      break;
+    case "tube":
+      next = { ...f, path: f.path.map((q, k) => (k === i ? (l.map((v) => dotSnap(v, free)) as Vec3) : q)) };
+      break;
+    default:
+      return start;
+  }
+  return fitMadePart(start, { ...start, form: next });
 }
 
 /** A turned profile runs bottom to top: point `i` moved to height `x` can't pass the points either side. */

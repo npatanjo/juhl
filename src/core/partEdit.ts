@@ -5,7 +5,10 @@
  */
 import { defaultFeature, faceFrame, type Dims, type EndSide, type FaceFrame, type FaceId, type Feature, type FeatureType, type SketchPoint } from "./features";
 import type { Axis, Vec3 } from "./geometry";
+import { placePoints, withShapePoints, type ShapePoint } from "./facets";
 import { mirrorFeatures } from "./mirror";
+import { resizePart } from "./reshape";
+import { partLimits } from "./shapes";
 import { isMade, localSize, localToWorld, partWorldBox, type BoardPart, type Part, type Project } from "./model";
 import type { Ticks } from "./units";
 
@@ -393,4 +396,44 @@ export function copyCuts(project: Project, sourceId: string, targetIds: string[]
     byId.set(t.id, { ...t, features: [...feats, ...keep] });
   }
   return { project: { ...project, parts: project.parts.map((p) => byId.get(p.id) ?? p) }, asIs };
+}
+
+/* ---------- Moving corners and points ---------- */
+
+/**
+ * A board shaped by points (see facets.ts), built from `start`, the part as it
+ * was before the move: the points are held to its thickness, the part grows
+ * at an end or an edge when a point goes past it (the room position of
+ * everything else stays put), and the facets feature is set to the points.
+ */
+export function shapeWithPoints(start: BoardPart, pts: ShapePoint[], id: string): BoardPart {
+  const d = localSize(start);
+  const lim = partLimits(start);
+  // Hold points to what the part can grow to: the stock's longest length and widest width.
+  const roomL = Math.max(0, lim.length - d[0]);
+  const roomW = Math.max(0, lim.width - d[2]);
+  let lo0 = Math.min(0, ...pts.map((p) => p.v[0]));
+  let lo2 = Math.min(0, ...pts.map((p) => p.v[2]));
+  const clampAxis = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
+  lo0 = Math.max(lo0, -roomL);
+  const hi0 = d[0] + roomL + lo0;
+  lo2 = Math.max(lo2, -roomW);
+  const hi2 = d[2] + roomW + lo2;
+  const held = pts.map((p) => ({ ...p, v: [clampAxis(p.v[0], lo0, Math.max(d[0], hi0)), p.v[1], clampAxis(p.v[2], lo2, Math.max(d[2], hi2))] as Vec3 }));
+  const placed = placePoints(
+    held.map((p) => p.v),
+    d,
+  );
+  let part: BoardPart = start;
+  const g = placed.grow;
+  if (g.end1) part = resizePart(part, 0, false, part.length + g.end1) as BoardPart;
+  if (g.end2) part = resizePart(part, 0, true, part.length + g.end2) as BoardPart;
+  if (g.edge1) part = resizePart(part, 2, false, part.width + g.edge1) as BoardPart;
+  if (g.edge2) part = resizePart(part, 2, true, part.width + g.edge2) as BoardPart;
+  const shift: Vec3 = [g.end1, 0, g.edge1];
+  const next = placed.pts.map((v, i) => ({ ...held[i], v: [v[0] + shift[0], v[1], v[2] + shift[2]] as Vec3 }));
+  const features = withShapePoints(part.features, localSize(part), next, id);
+  if (features.length) return { ...part, features };
+  const { features: _f, ...rest } = part;
+  return rest as BoardPart;
 }

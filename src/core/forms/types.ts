@@ -42,6 +42,12 @@ export interface TurnedForm {
   glaze?: string;
   /** Wood: the board it's turned from (a stock id), when it was made from a board in the design. */
   blank?: string;
+  /**
+   * Flattened: an oval section, its thickness this many thousandths of its
+   * width (100-999). Can't be turned on a lathe: it's shaped by hand from a
+   * board. Missing means round.
+   */
+  flat?: number;
 }
 
 export interface TubeForm {
