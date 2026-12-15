@@ -67,9 +67,11 @@ export function overlappingParts(project: Project, id: string, features: (p: Par
 
 /**
  * The plane (in A's own coordinates) to trim A back to B's face: removes
- * where dot(normal, p) > offset. B's face is the one A comes in through: the
- * face whose outside A's middle is furthest out past. Null when A's middle is
- * inside B (nothing sensible to keep).
+ * where dot(normal, p) > offset. B's face is the one A comes in through: of
+ * the faces A's middle is outside of, the one A goes least far past (a rail
+ * pushed into a leg enters through the leg's face; a rail just under a
+ * crossing slat is trimmed to the slat's underside, not its side). Null when
+ * A's middle is inside B (nothing sensible to keep).
  */
 export function buttPlane(a: Part, b: Part): { normal: Vec3; offset: number } | null {
   const A = axesOf(a);
@@ -77,7 +79,9 @@ export function buttPlane(a: Part, b: Part): { normal: Vec3; offset: number } | 
   const db = localSize(b);
   const da = localSize(a);
   const cA = localToWorld(a, [da[0] / 2, da[1] / 2, da[2] / 2]);
-  let best: { n: Vec3; pt: Vec3; d: number } | null = null;
+  const corners: Vec3[] = [];
+  for (const x of [0, da[0]]) for (const y of [0, da[1]]) for (const z of [0, da[2]]) corners.push(localToWorld(a, [x, y, z]));
+  let best: { n: Vec3; pt: Vec3; d: number; past: number } | null = null;
   for (let i = 0; i < 3; i++)
     for (const side of [0, 1]) {
       const n: Vec3 = side ? B.R[i] : (B.R[i].map((x) => -x) as Vec3);
@@ -85,7 +89,11 @@ export function buttPlane(a: Part, b: Part): { normal: Vec3; offset: number } | 
       local[i] = side ? db[i] : 0;
       const pt = localToWorld(b, local);
       const d = dot(sub(cA, pt), n);
-      if (d > 0 && (!best || d > best.d)) best = { n, pt, d };
+      if (d <= 0) continue;
+      // How far A reaches past this face into B (at most through B).
+      const past = Math.min(db[i], Math.max(...corners.map((c) => dot(sub(pt, c), n))));
+      if (past <= 0) continue;
+      if (!best || past < best.past - 0.5 || (Math.abs(past - best.past) <= 0.5 && d > best.d)) best = { n, pt, d, past };
     }
   if (!best) return null;
   // Remove where dot(world(p) - pt, n) < 0, with world(p) = t + R p:

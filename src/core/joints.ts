@@ -221,7 +221,11 @@ export function recommendScrew(g: JointGeometry, type: JointType): Screw {
   }
   if (type === "dowel") {
     const thin = Math.min(...[0, 1, 2].filter((i) => i !== g.contact.axis).map((i) => g.contact.rect.max[i] - g.contact.rect.min[i]));
-    const dowels = SCREWS.filter((s) => s.kind === "dowel");
+    const all = SCREWS.filter((s) => s.kind === "dowel");
+    // Half of it goes in each part: it has to fit both (see jointIssues), and be well under half as thick as the wood.
+    const room = Math.min(g.throughDepth, g.biteDepth) - inches(1 / 8);
+    const fits = all.filter((s) => s.length / 2 + inches(1 / 16) <= room && s.diameter! <= thin / 2);
+    const dowels = fits.length ? fits : all;
     const target = thin / 3;
     return dowels.reduce((best, s) => (Math.abs(s.diameter! - target) < Math.abs(best.diameter! - target) ? s : best));
   }
@@ -534,7 +538,12 @@ export function defaultTenon(a: Part, b: Part): TenonSpec | null {
   const r16 = (t: number) => Math.max(4, Math.round(t / 4) * 4);
   const thickness = Math.max(inches(1 / 4), r16(T / 3));
   const shoulder = W >= inches(2) ? inches(1 / 4) : r16(W / 8);
-  const length = Math.min(inches(1.25), r16((g.biteDepth * 2) / 3));
+  // Two thirds of the way into B, measured from A's end (an angled or coped shoulder starts a little inside it).
+  const ba = partBox(a);
+  const ax = g.contact.axis;
+  const end = g.contact.side > 0 ? ba.max[ax] : ba.min[ax];
+  const deep = g.biteDepth + (g.contact.side > 0 ? g.contact.plane - end : end - g.contact.plane);
+  const length = Math.min(inches(1.25), r16((Math.max(0, deep) * 2) / 3));
   return { length, thickness, shoulder };
 }
 

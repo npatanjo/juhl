@@ -37,6 +37,22 @@ describe("cut to touching part", () => {
     expect(overlappingParts(p, p.parts[1].id).map((x) => x.name)).toEqual(["Leg"]);
   });
 
+  it("a rail just under a sloping slat that crosses it is trimmed to the slat's underside, not its side", () => {
+    // A rail on edge along X (3-1/2" tall), and a slat running front to back across it, sloping 5° and sitting into its top.
+    const r = makePart("board-1x4", { name: "Rail", length: inches(24), rot: [1, 0, 0, 0, 0, -1, 0, 1, 0], pos: [0, 0, 0] });
+    let slat = makePart("board-1x3", { name: "Slat", length: inches(20), rot: [0, 0, -1, 0, 1, 0, 1, 0, 0], pos: [inches(6), inches(3.5 - 1 / 16), -inches(8)] });
+    const b = partWorldBox(slat);
+    slat = rotateParts([slat], qFromAxisAngle([1, 0, 0], -5), [0, 1, 2].map((i) => (b.min[i] + b.max[i]) / 2) as [number, number, number])[0];
+    expect(overlap(r, slat)).toBeGreaterThan(0.01);
+    const cut = cutToPart(r, slat, "butt");
+    const f = cut.features?.[0];
+    expect(f?.type).toBe("part-cut");
+    // The cut bevels the rail's top to the slat, rather than cutting across its length at the slat's side.
+    if (f?.type === "part-cut") expect(Math.abs(f.normal![0])).toBeLessThan(0.01);
+    expect(cut.length).toBe(r.length);
+    expect(overlap(cut, slat)).toBeLessThan(0.001);
+  });
+
   it("a square butt just shortens the rail so it ends at the leg's face", () => {
     const l = leg();
     const r = rail();

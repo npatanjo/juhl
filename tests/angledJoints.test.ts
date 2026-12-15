@@ -127,7 +127,8 @@ describe("parts at an angle", () => {
     const tenon = (t.spec.length * t.spec.thickness * (W - 2 * t.spec.shoulder)) / 64 ** 3;
     // The body keeps its angled end; the tenon (and a sliver of root) is added.
     expect(withTenon).toBeGreaterThan(body + tenon * 0.99);
-    expect(withTenon).toBeLessThan(body + tenon * 1.2);
+    const root = (t.root * t.spec.thickness * (W - 2 * t.spec.shoulder)) / 64 ** 3;
+    expect(withTenon).toBeLessThan(body + tenon + root);
     expect(T).toBeGreaterThan(0);
   });
 
@@ -213,5 +214,34 @@ describe("oval and turned parts", () => {
     // One piece: the tenon's root reaches back to the coped shoulder.
     expect(sRail2.decompose().length).toBe(1);
     for (const x of [sLeg, sRail, both, boxy, withTenon, sLeg2, sRail2, both2]) x.delete();
+  });
+});
+
+describe("mirroring parts at an angle", () => {
+  it("mirrors a raked, tapered oval leg and its coped rail as true mirror images", async () => {
+    const { mirrorParts } = await import("../src/store");
+    const o = madePart("oval", "walnut");
+    // Taper the oval: narrow at the foot, wide at the top.
+    const form = { ...(o.form as any), profile: [{ x: 0, r: inches(0.625) }, { x: inches(12), r: inches(1) }] };
+    let leg = makePart("board-1x4", { ...o, form, name: "Leg", pos: [0, 0, 0] } as Partial<Part>);
+    leg = rotateParts([leg], qFromAxisAngle([1, 0, 0], 8), [inches(0.5), inches(6), inches(1)])[0];
+    let rail = makePart("board-1x4", { name: "Rail", length: inches(10), rot: ON_EDGE, pos: [inches(0.75), inches(4), inches(0.625)] });
+    rail = rotateParts([rail], qFromAxisAngle([0, 0, 1], 5), [inches(1), inches(5.75), inches(1)])[0];
+    rail = cutToPart(rail, leg, "notch");
+    const [ml, mr] = mirrorParts([leg, rail], 0, [inches(14), 0, 0]);
+    const world = (p: Part) => buildSolid(localSize(p), p.features ?? [], [], p.form)!.transform(partMatrix(p) as any);
+    // The mirrored leg is the original reflected across X = 14".
+    const reflect = [-1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 28, 0, 0, 1];
+    const a = world(leg).transform(reflect as any);
+    const b = world(ml);
+    const diff = a.subtract(b).volume() + b.subtract(a).volume();
+    expect(diff).toBeLessThan(0.2);
+    // The rail still fits the leg as it did.
+    const before = world(rail).intersect(world(leg)).volume();
+    const after = world(mr).intersect(world(ml)).volume();
+    expect(after).toBeLessThan(before + 0.01);
+    const ra = world(rail).transform(reflect as any);
+    const rb = world(mr);
+    expect(ra.subtract(rb).volume() + rb.subtract(ra).volume()).toBeLessThan(0.2);
   });
 });

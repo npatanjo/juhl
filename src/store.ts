@@ -10,7 +10,7 @@ import { cutToPart, type FitMode } from "./core/fitCut";
 import { defaultFeature, faceFrame, type EdgeShape, type FaceId, type Feature, type FeatureType } from "./core/features";
 import { copyCuts, placeCut, shapeWithPoints, type CopyMode, type EditTool, type PlaceTool, type UV } from "./core/partEdit";
 import type { ShapePoint } from "./core/facets";
-import { qconj, qFromAxisAngle, qmul, type Quat } from "./core/frame";
+import { qconj, qFromAxisAngle, qmul, qrot, type Quat } from "./core/frame";
 import { center, unionBoxes, type Axis, type Box, type Vec3 } from "./core/geometry";
 import {
   defaultTenon,
@@ -24,7 +24,7 @@ import {
   recommendScrew,
   tenonGeometry,
 } from "./core/joints";
-import { mirrorFeatures } from "./core/mirror";
+import { mirrorFeatures, mirrorForm } from "./core/mirror";
 import {
   emptyProject,
   localSize,
@@ -381,19 +381,37 @@ const selectedParts = (project: Project, ids: string[]) => project.parts.filter(
 import { rotateParts, translateParts } from "./core/transform";
 export { rotateParts, translateParts };
 
-/** Mirror parts across the plane through `pivot` square to a world axis. */
+/**
+ * Mirror parts across the plane through `pivot` square to a world axis.
+ *
+ * Each part is flipped along its own axis that lies most nearly across the
+ * mirror (a leg's thickness, mirrored left to right), and turned to suit: the
+ * flip and the mirror together make a plain turn, so the part keeps a real
+ * orientation. Its cuts and made shape flip along that one axis, so a tapered
+ * turned leg stays the right way up and a cut on its inside face stays inside.
+ */
 export function mirrorParts(parts: Part[], axis: Axis, pivot: Vec3): Part[] {
-  // A mirror is a point reflection (flip every cut, move the center) followed by a half turn.
-  const reflected = parts.map((p) => {
-    const b = partWorldBox(p);
-    const c = center(b);
-    const target: Vec3 = [2 * pivot[0] - c[0], 2 * pivot[1] - c[1], 2 * pivot[2] - c[2]];
-    const moved = translateParts([p], [target[0] - c[0], target[1] - c[1], target[2] - c[2]])[0];
-    return { ...moved, features: mirrorFeatures(p.features, [0, 1, 2], localSize(p)) };
-  });
   const axisVec: Vec3 = [0, 0, 0];
   axisVec[axis] = 1;
-  return rotateParts(reflected, qFromAxisAngle(axisVec, 180), pivot);
+  const half = qFromAxisAngle(axisVec, 180);
+  return parts.map((p) => {
+    // The part's own axis most nearly along the mirror axis.
+    const dirs = ([0, 1, 2] as Axis[]).map((i) => {
+      const col: Vec3 = [p.rot[i], p.rot[3 + i], p.rot[6 + i]];
+      return Math.abs((p.frame ? qrot(p.frame, col) : col)[axis]);
+    });
+    const k = dirs.indexOf(Math.max(...dirs)) as Axis;
+    const d = localSize(p);
+    // Point reflection of its cuts and shape on every axis, then back on the two others (a half turn about k).
+    const rot = p.rot.map((v, i) => (i % 3 === k ? v : -v)) as Part["rot"];
+    const flipped: Part = { ...p, rot, features: mirrorFeatures(p.features, [k], d), ...(isMade(p) ? { form: mirrorForm(p.form, k, d) } : {}) } as Part;
+    // Move its middle across the mirror, then turn it a half turn about the mirror axis through its middle.
+    const c = center(partWorldBox(p));
+    const target: Vec3 = [...c];
+    target[axis] = 2 * pivot[axis] - c[axis];
+    const moved = translateParts([flipped], [target[0] - c[0], target[1] - c[1], target[2] - c[2]])[0];
+    return rotateParts([moved], half, target)[0];
+  });
 }
 
 /**

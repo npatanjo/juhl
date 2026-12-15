@@ -4,6 +4,7 @@
  * up 2" from End 2, and so on.
  */
 import { EDGES, faceFrame, mirrorPartCut, type Dims, type EdgeId, type FaceId, type Feature } from "./features";
+import type { Form } from "./forms";
 import type { Axis } from "./geometry";
 
 const SWAP: Record<FaceId, FaceId> = {
@@ -113,4 +114,23 @@ export function mirrorFeature(f: Feature, axis: Axis, d: Dims): Feature {
 export function mirrorFeatures(fs: Feature[] | undefined, axes: Axis[], d: Dims): Feature[] | undefined {
   if (!fs?.length) return fs;
   return fs.map((f) => axes.reduce((g, ax) => mirrorFeature(g, ax, d), f));
+}
+
+/**
+ * A made part's shape mirrored along one of its own axes (d = its size).
+ * Turned and oval pieces are the same either way across; only their length
+ * runs the other way. Bent shapes flip their curve, tubes their path.
+ */
+export function mirrorForm(f: Form, axis: Axis, d: Dims): Form {
+  switch (f.kind) {
+    case "turned":
+      return axis === 0 ? { ...f, profile: [...f.profile].reverse().map((p) => ({ ...p, x: d[0] - p.x })) } : f;
+    case "bent":
+      if (axis === 2) return f;
+      return { ...f, curve: f.curve.map((p) => (axis === 0 ? { ...p, x: d[0] - p.x } : { ...p, y: d[1] - p.y })) };
+    case "tube":
+      return { ...f, path: f.path.map((p) => p.map((v, i) => (i === axis ? d[axis] - v : v)) as typeof p) };
+    default:
+      return f;
+  }
 }
