@@ -245,6 +245,16 @@ export function App() {
     return () => window.removeEventListener("pointermove", track);
   }, []);
 
+  // A picked menu (wood, thickness, finish) lets go of the keyboard, so the next
+  // shortcut works instead of jumping the menu to a choice starting with that letter.
+  useEffect(() => {
+    const done = (e: Event) => {
+      if (e.target instanceof HTMLSelectElement && !e.target.closest(".dialog, .modal")) e.target.blur();
+    };
+    document.addEventListener("change", done, true);
+    return () => document.removeEventListener("change", done, true);
+  }, []);
+
   // Keyboard shortcuts
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {

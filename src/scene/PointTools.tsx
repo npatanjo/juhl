@@ -66,6 +66,9 @@ interface Drag {
   startPts: ShapePoint[];
   x: number;
   y: number;
+  /** Where the pointer is now (client pixels). */
+  px: number;
+  py: number;
   moved: boolean;
   /** Fixed by the arrow it started on (Tab doesn't switch it). */
   locked: boolean;
@@ -325,7 +328,7 @@ export function PointTools({ part, tool }: { part: BoardPart; tool: "select" | "
       const from = alongLine(rayAt(x0, y0), origin, dirWorld(dir));
       if (from === null) return false;
       const face = target?.kind === "face" && !arrow ? target.f : null;
-      drag.current = { ids, axis, dir, origin, from, start: p, startPts: P, x: x0, y: y0, moved: false, locked: !!arrow, face, startHull: h, last: { delta: 0, angle: null, snap: null } };
+      drag.current = { ids, axis, dir, origin, from, start: p, startPts: P, x: x0, y: y0, px: x, py: y, moved: false, locked: !!arrow, face, startHull: h, last: { delta: 0, angle: null, snap: null } };
       if (controls) controls.enabled = false;
       useStore.getState().beginDrag();
       return true;
@@ -453,6 +456,8 @@ export function PointTools({ part, tool }: { part: BoardPart; tool: "select" | "
         if (typingNow.current) return;
         if (!g.moved && Math.hypot(e.clientX - g.x, e.clientY - g.y) < DEAD_ZONE) return;
         g.moved = true;
+        g.px = e.clientX;
+        g.py = e.clientY;
         const t = alongLine(rayAt(e.clientX, e.clientY), g.origin, dirWorld(g.dir));
         if (t === null) return;
         apply((t - g.from) * 64, e.altKey);
@@ -540,16 +545,23 @@ export function PointTools({ part, tool }: { part: BoardPart; tool: "select" | "
           const ax = ((g.axis + 1) % 3) as Axis;
           g.axis = ax;
           g.dir = new THREE.Vector3(ax === 0 ? 1 : 0, ax === 1 ? 1 : 0, ax === 2 ? 1 : 0);
-          const t = alongLine(rayAt(g.x, g.y), g.origin, dirWorld(g.dir));
-          g.from = t ?? 0;
-          apply(0, true);
+          // Measured from the press, to where the pointer is now: the move shows right away.
+          const t0 = alongLine(rayAt(g.x, g.y), g.origin, dirWorld(g.dir));
+          g.from = t0 ?? 0;
+          const t = alongLine(rayAt(g.px, g.py), g.origin, dirWorld(g.dir));
+          apply(t0 !== null && t !== null ? (t - t0) * 64 : 0, false);
           return;
         }
         if (/^[0-9.\-]$/.test(e.key) && g.moved && !typingNow.current) {
           e.preventDefault();
           e.stopImmediatePropagation();
-          // Along the way it was being dragged.
-          const along = g.axis !== null ? Math.sign(g.last.delta) * (g.dir.getComponent(g.axis) < 0 ? -1 : 1) : Math.sign(g.last.delta);
+          // Along the way it was being dragged (on screen, if it hasn't moved yet).
+          let along = g.axis !== null ? Math.sign(g.last.delta) * (g.dir.getComponent(g.axis) < 0 ? -1 : 1) : Math.sign(g.last.delta);
+          if (!along) {
+            const a = screenOf(g.origin);
+            const b = screenOf(g.origin.clone().add(dirWorld(g.dir)));
+            along = Math.sign((b.x - a.x) * (g.px - g.x) + (b.y - a.y) * (g.py - g.y));
+          }
           startTyping(e.key, along || 1);
         }
         return;

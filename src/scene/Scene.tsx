@@ -1040,6 +1040,11 @@ function ViewBridge() {
         const r = gl.domElement.getBoundingClientRect();
         return { x: r.left + ((v.x + 1) / 2) * r.width, y: r.top + ((1 - v.y) / 2) * r.height };
       },
+      /** A point in a part's own coordinates (ticks) to world inches. */
+      partToWorld: (id: string, x: number, y: number, z: number) => {
+        const part = useStore.getState().project.parts.find((p) => p.id === id);
+        return part ? localToWorld(part, [x, y, z]).map(toInches) : null;
+      },
     };
   }, [camera, gl, controls, scene]);
   return null;
