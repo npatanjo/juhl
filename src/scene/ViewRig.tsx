@@ -16,7 +16,7 @@ import { OrthographicCamera, PerspectiveCamera } from "@react-three/drei";
 import { useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
-import { extentsIn, fromPlane, type FlatView } from "../core/flatView";
+import { extentsIn, fromPlane, gridLabel, gridStep, type FlatView } from "../core/flatView";
 import { center, size, unionBoxes, type Box, type Vec3 } from "../core/geometry";
 import { partCorners, partWorldBox, type Part } from "../core/model";
 import { inches, toInches } from "../core/units";
@@ -401,3 +401,24 @@ function ViewController({
 }
 
 const size3 = (b: Box) => size(b).map(toInches);
+
+/**
+ * The step drags snap to. In 3D, the snap setting; in 2D, the finest grid
+ * line you can see (1" zoomed out, down to 1/16" zoomed in), so zooming in
+ * gives finer control. Snaps to other parts still come first, Alt still
+ * drags freely, and a typed number is still exact.
+ */
+export function dragStep(): number {
+  const st = useStore.getState();
+  const cam = viewRef.camera as THREE.OrthographicCamera | null;
+  if (st.view !== "2d" || !cam?.isOrthographicCamera) return st.project.settings.snap;
+  const g = gridStep(cam.zoom);
+  return Math.max(1, Math.round((g.fade >= 0.5 ? g.fine : g.minor) * 64));
+}
+
+/** What a drag's hint adds in 2D: the grid step it's snapping to (" · 1/4" grid"), or nothing in 3D. */
+export function stepNote(): string {
+  const st = useStore.getState();
+  if (st.view !== "2d") return "";
+  return ` · ${gridLabel(dragStep() / 64)} grid`;
+}

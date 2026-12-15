@@ -40,6 +40,7 @@ import { formatLength, inches, toInches, type Ticks } from "../core/units";
 import { newId } from "../core/model";
 import { useStore } from "../store";
 import { alongLine, AXIS_COLORS, HOT, OnScreen, SNAP_PX, TypedSize, worldPerPixel } from "./Handles";
+import { dragStep, stepNote } from "./ViewRig";
 
 const ACCENT = "#3b82f6";
 /** How close (pixels) the pointer must be to pick a dot, and an edge. */
@@ -122,7 +123,6 @@ export function PointTools({ part, tool }: { part: BoardPart; tool: "select" | "
   const height = useThree((s) => s.size.height);
   const invalidate = useThree((s) => s.invalidate);
   const controls = useThree((s) => s.controls) as unknown as { enabled: boolean } | null;
-  const grid = useStore((s) => s.project.settings.snap);
   const picked = useStore((s) => s.editPoints);
   const dragging = useStore((s) => s.dragging);
   const d = localSize(part) as Vec3;
@@ -141,8 +141,8 @@ export function PointTools({ part, tool }: { part: BoardPart; tool: "select" | "
   const typedRef = useRef<((v: Ticks | null) => void) | null>(null);
   const typingNow = useRef(false);
   const typingSign = useRef(1);
-  const live = useRef({ part, pts, hull, sel, tool, grid, matrix, hover, facing });
-  live.current = { part, pts, hull, sel, tool, grid, matrix, hover, facing };
+  const live = useRef({ part, pts, hull, sel, tool, matrix, hover, facing });
+  live.current = { part, pts, hull, sel, tool, matrix, hover, facing };
 
   // Which faces face the camera, checked each frame and only stored when it changes.
   useFrame(() => {
@@ -247,7 +247,8 @@ export function PointTools({ part, tool }: { part: BoardPart; tool: "select" | "
 
     /** The Point tool: where a new point would go. */
     const ghostAt = (x: number, y: number): { v: Vec3; label?: string } | null => {
-      const { pts: P, hull: h, facing: fc, part: p, grid: g } = live.current;
+      const { pts: P, hull: h, facing: fc, part: p } = live.current;
+      const g = dragStep();
       if (!h) return null;
       const dims = localSize(p);
       const V = P.map((q) => q.v);
@@ -345,17 +346,17 @@ export function PointTools({ part, tool }: { part: BoardPart; tool: "select" | "
       if (g.axis !== null) {
         // Along the axis itself (an arrow pointing the other way measures backwards).
         const sign = g.dir.getComponent(g.axis) < 0 ? -1 : 1;
-        const m = movePoints(V, g.ids, g.axis, raw * sign, dims, { grid: live.current.grid, reach: exact ? 0 : reachTicks(V[g.ids[0]]), free: free || exact, angles: !free && !exact });
+        const m = movePoints(V, g.ids, g.axis, raw * sign, dims, { grid: dragStep(), reach: exact ? 0 : reachTicks(V[g.ids[0]]), free: free || exact, angles: !free && !exact });
         moved = m.pts;
         info = { delta: m.delta, angle: m.angle, snap: m.snap };
       } else if (g.face !== null && g.startHull) {
         // An angled face: slides square to itself, keeping its slope.
         // A typed distance is how far it slides along the edges, as the hint shows.
-        const m = moveFace(V, g.startHull, g.face, raw, dims, { step: free ? 0 : exact ? 1 : Math.max(1, live.current.grid), slide: exact });
+        const m = moveFace(V, g.startHull, g.face, raw, dims, { step: free ? 0 : exact ? 1 : dragStep(), slide: exact });
         moved = m.pts;
         info = { delta: Math.round(m.slide), angle: null, snap: null };
       } else {
-        const step = free || exact ? 1 : Math.max(1, live.current.grid);
+        const step = free || exact ? 1 : dragStep();
         const delta = Math.round(raw / step) * step;
         moved = V.map((v, i) => (g.ids.includes(i) ? ([0, 1, 2].map((k) => Math.round(v[k] + g.dir.getComponent(k) * delta)) as Vec3) : v));
         info = { delta, angle: null, snap: null };
@@ -372,7 +373,8 @@ export function PointTools({ part, tool }: { part: BoardPart; tool: "select" | "
       if (info.angle !== null) parts.push(`${Math.round(info.angle * 10) / 10}°`);
       const snapText = info.snap ? SNAP_LABEL[info.snap] : "";
       if (snapText) parts.unshift(snapText);
-      setHint({ at: where, text: parts.join(" · ") + (g.axis !== null ? ` ${AXIS_NAME[g.axis]}` : g.face !== null ? (info.delta >= 0 ? " out along the edges" : " in along the edges") : "") });
+      const along = g.axis !== null ? ` ${AXIS_NAME[g.axis]}` : g.face !== null ? (info.delta >= 0 ? " out along the edges" : " in along the edges") : "";
+      setHint({ at: where, text: parts.join(" · ") + along + (snapText || free || exact ? "" : stepNote()) });
       invalidate();
     };
 

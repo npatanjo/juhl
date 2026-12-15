@@ -37,6 +37,7 @@ import { partLimits } from "../core/shapes";
 import { movingEnd, roundSnap, SnapSession, warmShape, worldSolid, type SnapPart, type SnapResult } from "../core/snapping";
 import { formatLength, inches, parseLength, snap, toInches, type Ticks } from "../core/units";
 import { rotateParts, translateParts, useStore } from "../store";
+import { dragStep, stepNote } from "./ViewRig";
 
 /* ---------- Look ---------- */
 
@@ -419,7 +420,7 @@ export function MoveHandles({ primary }: { primary: Part }) {
     const d = drag.current;
     if (!d || typing) return;
     const st = useStore.getState();
-    const step = st.project.settings.snap;
+    const step = dragStep();
     const free = e.nativeEvent.altKey; // hold Alt (Option) to move without snapping
     const reach = Math.min(1.5, Math.max(1 / 32, SNAP_PX * worldPerPixel(camera, d.origin, height)));
     const delta: Vec3 = [0, 0, 0];
@@ -447,7 +448,7 @@ export function MoveHandles({ primary }: { primary: Part }) {
     }
     d.delta = delta;
     st.dragUpdate(moveBy(d.start, d.frame, delta));
-    setHint(hintText(hit, Math.hypot(...delta)));
+    setHint(hintText(hit, Math.hypot(...delta)) + (hit || free ? "" : stepNote()));
     showSnapTarget(hit, d.targets);
   };
 
@@ -898,7 +899,6 @@ function PushPull(props: { part: Part; axis: Axis; atMax: boolean; localAxis: 0 
       if (!d) return;
       const t = alongLine(e.ray, d.origin, d.dir);
       if (t === null) return;
-      const st = useStore.getState();
       const raw = t - d.from;
       const start0 = localAxis === 0 ? d.part.length : d.part.width;
       const reach = Math.min(1.5, Math.max(1 / 32, SNAP_PX * worldPerPixel(camera, d.origin, height)));
@@ -909,11 +909,11 @@ function PushPull(props: { part: Part; axis: Axis; atMax: boolean; localAxis: 0 
       else {
         // Snap the face itself to the grid.
         const face0 = atMax ? partBox(d.part).max[axis] : partBox(d.part).min[axis];
-        const face = snap(face0 + Math.round(raw * 64) * (atMax ? 1 : -1), e.nativeEvent.altKey ? 1 : st.project.settings.snap);
+        const face = snap(face0 + Math.round(raw * 64) * (atMax ? 1 : -1), e.nativeEvent.altKey ? 1 : dragStep());
         extent = start0 + (face - face0) * (atMax ? 1 : -1);
       }
       const got = apply(d.part, extent, true);
-      setLabel(hit ? `${hit.label} · ${formatLength(got)}` : formatLength(got));
+      setLabel(hit ? `${hit.label} · ${formatLength(got)}` : formatLength(got) + (e.nativeEvent.altKey ? "" : stepNote()));
     },
     end: (clicked) => {
       drag.current?.session.dispose();
@@ -1126,7 +1126,7 @@ function CornerDot(props: {
     const r = dragCorner(localSize(d.p0), d.feats, corner, t, {
       snapAngles: shift,
       stick: STICK_PX * ticksPerPx,
-      step: alt ? 1 : st.project.settings.snap,
+      step: alt ? 1 : dragStep(),
       newId: newFeatureId,
     });
     // Past what can be cut: stay at the last shape that could.

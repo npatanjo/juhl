@@ -23,6 +23,7 @@ import { isPlaceTool, isSketchTool, sketchCut, snapOnFace, uvToLocal, type EditT
 import { formatLength, parseLength, toInches, type Ticks } from "../core/units";
 import { useStore } from "../store";
 import { HOT, SNAP_PX, worldPerPixel } from "./Handles";
+import { dragStep } from "./ViewRig";
 
 const ACCENT = "#3b82f6";
 /** Two clicks this close in time (ms) and space (px) are a double-click: it closes a line sketch. */
@@ -90,7 +91,6 @@ export function FaceTools({ part, tool }: { part: BoardPart; tool: EditTool }) {
   const camera = useThree((s) => s.camera);
   const gl = useThree((s) => s.gl);
   const height = useThree((s) => s.size.height);
-  const grid = useStore((s) => s.project.settings.snap);
   const d = localSize(part) as [number, number, number];
   const matrix = useMemo(() => new THREE.Matrix4().fromArray(partMatrix(part)), [part]);
 
@@ -98,8 +98,8 @@ export function FaceTools({ part, tool }: { part: BoardPart; tool: EditTool }) {
   const [sketch, setSketch] = useState<Sketch | null>(null);
   const [pending, setPending] = useState<Pending | null>(null);
   // The handlers below read these, not the (possibly stale) state.
-  const live = useRef({ hover, sketch, pending, part, tool, grid, matrix });
-  live.current = { hover, sketch, pending, part, tool, grid, matrix };
+  const live = useRef({ hover, sketch, pending, part, tool, matrix });
+  live.current = { hover, sketch, pending, part, tool, matrix };
 
   useEffect(() => {
     const el = gl.domElement;
@@ -147,7 +147,7 @@ export function FaceTools({ part, tool }: { part: BoardPart; tool: EditTool }) {
         const f0 = drawn[0];
         if (Math.hypot(hit.at.u - f0.u, hit.at.v - f0.v) <= reach * 1.3) return { face: hit.face, at: f0, label: "Close" };
       }
-      const s = snapOnFace(hit.at, fr, live.current.grid, reach, drawn);
+      const s = snapOnFace(hit.at, fr, dragStep(), reach, drawn);
       return { face: hit.face, at: s.at, label: s.label };
     };
 
@@ -233,7 +233,7 @@ export function FaceTools({ part, tool }: { part: BoardPart; tool: EditTool }) {
         depthDrag.moved = true;
         const inches = (dx * depthDrag.screen.x + dy * depthDrag.screen.y) / depthDrag.perInch;
         const fr = faceFrame(pend.face, localSize(live.current.part));
-        const step = e.altKey ? 1 : Math.max(1, live.current.grid);
+        const step = e.altKey ? 1 : dragStep();
         const raw = depthDrag.d0 + inches * 64;
         const depth = Math.max(4, Math.min(fr.maxDepth, Math.round(raw / step) * step));
         setDepth(pend, depth, depth >= fr.maxDepth);

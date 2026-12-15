@@ -199,6 +199,12 @@ Everything works in 2D as in 3D: select, move (parts slide in the plane you're
 looking at), push and pull faces, and in the part editor move corners and
 points, sketch on a face and place cuts.
 
+**Snapping in 2D.** Drags snap to the finest grid lines you can see instead of
+the snap setting: about 1" zoomed out, down to 1/16" zoomed in, so zoom in for
+finer control. The label by the pointer shows the step (for example
+*1/4" grid*). Edges, corners and middles of other parts still snap first. Hold
+**Alt (⌥)** to drag freely, or type a number for an exact distance, as in 3D.
+
 Fitting the view (**F**, **Space**, the view keys) frames the parts in the
 open space between the panels, close up, so a long rail or a leg fills the
 view instead of sitting small in the middle.

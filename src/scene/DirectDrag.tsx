@@ -33,6 +33,7 @@ import { movingEnd, roundSnap, SnapSession, worldSolid, type SnapPart, type Snap
 import { formatLength, inches, snap, toInches, type Ticks } from "../core/units";
 import { useStore } from "../store";
 import { alongLine, fromVec, hintText, moveBy, showSnapTarget, snapParts, SNAP_BUDGET_MS, SNAP_PX, toVec, TypedSize, worldPerPixel } from "./Handles";
+import { dragStep, stepNote } from "./ViewRig";
 
 /** The part a press just selected: the click that ends that press shouldn't also pick a face. */
 export const pressSelected: { id: string | null } = { id: null };
@@ -208,7 +209,7 @@ export function DirectDrag() {
         const at = r.intersectPlane(m.plane, new THREE.Vector3());
         if (!at) return;
         const off = at.clone().sub(m.from);
-        const step = st.project.settings.snap;
+        const step = dragStep();
         let hit: SnapResult | null = null;
         const solve = (dir: THREE.Vector3, raw: number, base: Vec3): number => {
           const h = free ? null : p.session!.along(toVec(dir), base, raw, reach, SNAP_BUDGET_MS);
@@ -223,7 +224,7 @@ export function DirectDrag() {
         st.dragUpdate(moveBy(p.start!, QUAT_IDENTITY, dv));
         p.last = dv;
         showSnapTarget(hit, p.targets);
-        setHint({ at: at.clone(), text: `${p.copy ? "Copy · " : ""}${hintText(hit, Math.hypot(...dv))}` });
+        setHint({ at: at.clone(), text: `${p.copy ? "Copy · " : ""}${hintText(hit, Math.hypot(...dv))}${hit || free ? "" : stepNote()}` });
         return;
       }
       const t = alongLine(r, p.origin, m.dir);
@@ -248,14 +249,14 @@ export function DirectDrag() {
       let extent: Ticks;
       if (hit) extent = start0 + roundSnap(hit.s * 64, hit.kind);
       else {
-        const face = snap(m.face0 + Math.round(raw * 64) * (m.atMax ? 1 : -1), free ? 1 : st.project.settings.snap);
+        const face = snap(m.face0 + Math.round(raw * 64) * (m.atMax ? 1 : -1), free ? 1 : dragStep());
         extent = start0 + (face - m.face0) * (m.atMax ? 1 : -1);
       }
       const next = resizePart(part, m.localAxis, m.localAtMax, clamp(extent));
       st.dragUpdate((pr: Project) => ({ ...pr, parts: pr.parts.map((x) => (x.id === part.id ? next : x)) }));
       const got = m.localAxis === 0 ? next.length : next.width;
       const what = m.localAxis === 0 ? "Length" : "Width";
-      setHint({ at: p.origin.clone().addScaledVector(m.dir, raw), text: hit ? `${hit.label} · ${what} ${formatLength(got)}` : `${what} ${formatLength(got)}` });
+      setHint({ at: p.origin.clone().addScaledVector(m.dir, raw), text: hit ? `${hit.label} · ${what} ${formatLength(got)}` : `${what} ${formatLength(got)}${free ? "" : stepNote()}` });
     };
 
     const move = (ev: PointerEvent) => {
