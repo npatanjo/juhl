@@ -13,6 +13,7 @@ import { applyMatrix, frameMatrix, invertRigid, shareInside, solidContact } from
 import { qconj, qrot, qSame, type Quat } from "./frame";
 import { findContact, intersects, type Axis, type Box, type Contact, type Vec3 } from "./geometry";
 import { shiftPartCut, type Dims, type Feature, type PartCut } from "./features";
+import { findMaterial } from "./materials";
 import { isMade, localSize, partBox, partFrame, partSize, type Joint, type JointType, type Part, type TenonSpec } from "./model";
 import { formatLength, inches, type Ticks } from "./units";
 
@@ -158,21 +159,25 @@ function extentInFrameOf(a: Part, b: Part, ax: Axis): Ticks {
   return Math.max(...vals) - Math.min(...vals);
 }
 
-export function jointGeometry(a: Part, b: Part): JointGeometry | null {
+export function jointGeometry(a: Part, b: Part, only?: Axis): JointGeometry | null {
   if (bySolid(a, b)) {
-    const s = solidContact(a, b);
-    if (s !== undefined) return s && { contact: s.contact, throughDepth: s.through, biteDepth: s.bite, frame: partFrame(a) };
+    const s = solidContact(a, b, only);
+    if (s !== undefined) return s && { contact: s.contact, throughDepth: flange(a, s.through), biteDepth: flange(b, s.bite), frame: partFrame(a) };
   }
   const contact = partContact(a, b);
   if (!contact) return null;
   const ax = contact.axis;
   return {
     contact,
-    throughDepth: partSize(a)[ax],
-    biteDepth: Math.round(extentInFrameOf(a, b, ax)),
+    throughDepth: flange(a, partSize(a)[ax]),
+    biteDepth: flange(b, Math.round(extentInFrameOf(a, b, ax))),
     frame: partFrame(a),
   };
 }
+
+/** Bought hardware (a base, a bracket) fastens through its mounting plate, not its whole size. */
+const FLANGE = inches(1 / 4);
+const flange = (p: Part, depth: Ticks) => (isMade(p) && p.form.kind === "hardware" ? Math.min(depth, FLANGE) : depth);
 
 /** Where two parts overlap (for joints that cut), in their shared frame. */
 export function overlapBox(a: Part, b: Part): Box | null {
@@ -192,6 +197,9 @@ const maxScrew = (g: JointGeometry) => g.throughDepth + g.biteDepth - inches(1 /
 export const usesFastener = (t: JointType) => t === "screw" || t === "pocket-screw" || t === "dowel";
 /** Joints that cut into the parts. */
 export const cutsParts = (t: JointType) => t === "housing" || t === "half-lap" || t === "miter" || t === "mortise-tenon";
+/** Bent tube, spun metal and bought metal parts. */
+export const isMetal = (p: Part) => isMade(p) && findMaterial(p.materialId)?.kind === "metal";
+
 /** Joints whose parts must overlap (the rest must touch). */
 export const needsOverlap = (t: JointType) => t === "housing" || t === "half-lap" || t === "miter";
 /** Is the joint's geometry there: overlapping or touching as the type needs? */
@@ -215,6 +223,7 @@ export function fastenGeometry(a: Part, b: Part): { g: JointGeometry; first: Par
  * of the thinner part's thickness.
  */
 export function recommendScrew(g: JointGeometry, type: JointType): Screw {
+  if (type === "hinge") return getScrew("hinge-cup-overlay");
   if (type === "pocket-screw") {
     // Pocket screws: 1-1/4" for 3/4" stock, 2-1/2" for 1-1/2" stock.
     return getScrew(g.throughDepth >= inches(1.25) ? "pocket-8-2.5" : "pocket-8-1.25");
@@ -242,6 +251,8 @@ export function recommendCount(g: JointGeometry, type: JointType = "screw"): num
   const spans = [0, 1, 2].filter((i) => i !== g.contact.axis).map((i) => r.max[i] - r.min[i]);
   const long = Math.max(...spans);
   if (type === "dowel") return Math.max(2, Math.min(8, Math.round(long / inches(4)) + 1));
+  // Doors: two hinges up to 36", three to 60", four above that.
+  if (type === "hinge") return long <= inches(36) ? 2 : long <= inches(60) ? 3 : 4;
   // about one screw per 6", at least 2
   return Math.max(2, Math.min(12, Math.round(long / inches(6)) + 1));
 }
@@ -256,8 +267,8 @@ function endGrainShare(a: Part, b: Part, g: JointGeometry): number {
   };
   const ax = g.contact.axis;
   let ends = 0;
-  if (lenAxis(a) === ax) ends++;
-  if (sameFrame(a, b) && lenAxis(b) === ax) ends++;
+  if (!isMade(a) && lenAxis(a) === ax) ends++;
+  if (!isMade(b) && sameFrame(a, b) && lenAxis(b) === ax) ends++;
   return ends;
 }
 
@@ -300,7 +311,16 @@ export function jointIssues(j: Joint, parts: Map<string, Part>): string[] {
     if (endGrainShare(a, b, g) > 0) issues.push("End grain doesn't glue well. Add screws or dowels.");
     return issues;
   }
+  if (j.type === "weld") {
+    if (!isMetal(a) || !isMetal(b)) issues.push("Only metal parts can be welded. Use screws or bolts to fix metal to wood.");
+    return issues;
+  }
   const screw = getScrew(j.screwId);
+  if (j.type === "hinge") {
+    if (screw.kind !== "hinge") issues.push("Pick a hinge for a hinged joint.");
+    if (isMade(a) || isMade(b)) issues.push("Hinges go between boards or plywood.");
+    return issues;
+  }
   if (j.type === "screw" && screw.kind !== "wood") issues.push("Use wood screws for a face-screwed joint.");
   if (j.type === "pocket-screw" && screw.kind !== "pocket") issues.push("Use pocket screws for a pocket screw joint.");
   if (j.type === "dowel" && screw.kind !== "dowel") issues.push("Pick a dowel size for a dowel joint.");
@@ -532,7 +552,7 @@ const MORTISE_CLEARANCE = 4;
 
 /** Sensible tenon sizes for A going into B. */
 export function defaultTenon(a: Part, b: Part): TenonSpec | null {
-  const g = jointGeometry(a, b);
+  const g = jointGeometry(a, b, frameAxisOf(a, 0).axis);
   if (!g) return null;
   const [, T, W] = localSize(a);
   const r16 = (t: number) => Math.max(4, Math.round(t / 4) * 4);
@@ -543,8 +563,20 @@ export function defaultTenon(a: Part, b: Part): TenonSpec | null {
   const ax = g.contact.axis;
   const end = g.contact.side > 0 ? ba.max[ax] : ba.min[ax];
   const deep = g.biteDepth + (g.contact.side > 0 ? g.contact.plane - end : end - g.contact.plane);
-  const length = Math.min(inches(1.25), r16((Math.max(0, deep) * 2) / 3));
-  return { length, thickness, shoulder };
+  const spec: TenonSpec = { length: Math.min(inches(1.25), r16((Math.max(0, deep) * 2) / 3)), thickness, shoulder };
+  if (!bySolid(a, b)) return spec;
+  // At an angle, or into a turned or oval part, a full-size tenon can poke out of B's
+  // side (a raked leg leans away from a long tenon): narrow it, then shorten it, until it fits.
+  const probe: Joint = { id: "", type: "mortise-tenon", a: a.id, b: b.id, screwId: "", count: 0, modifiesParts: true };
+  for (let i = 0; i < 12; i++) {
+    const t = tenonGeometry(a, b, { ...probe, tenon: spec });
+    const share = t ? shareInside(a, b, t.box) : undefined;
+    if (!t || share === undefined || share >= 0.98) break;
+    if (W - 2 * spec.shoulder > inches(1.5)) spec.shoulder += inches(1 / 8);
+    else if (spec.length > inches(1 / 2)) spec.length = Math.max(inches(1 / 2), spec.length - inches(1 / 16));
+    else break;
+  }
+  return spec;
 }
 
 /**
@@ -554,9 +586,10 @@ export function defaultTenon(a: Part, b: Part): TenonSpec | null {
  */
 export function tenonGeometry(a: Part, b: Part, j: Joint): TenonGeometry | null {
   if (isMade(a)) return null;
-  const g = jointGeometry(a, b);
-  if (!g) return null;
+  // Where B meets A's end (a coped end can also show B beside A's faces).
   const ax = frameAxisOf(a, 0);
+  const g = jointGeometry(a, b, ax.axis);
+  if (!g) return null;
   if (ax.axis !== g.contact.axis) return null;
   const spec = j.tenon ?? defaultTenon(a, b);
   if (!spec) return null;
@@ -656,23 +689,37 @@ export function mortiseFeature(b: Part, t: TenonGeometry, jointId: string, a?: P
  * inside the other part). This gives the part as it's cut: its length with
  * tenons, its own features shifted to match, and the cheek and shoulder cuts.
  */
-export function cutSpec(part: Part, joints: Joint[], byId: Map<string, Part>): { dims: Dims; features: Feature[]; tenons: number } {
+/** A tenon on one end of a board, as the cut list describes it. */
+export interface TenonCut {
+  jointId: string;
+  end: "end1" | "end2";
+  spec: TenonSpec;
+  /** The part it goes into. */
+  into: string;
+  /** Its shoulder is cut at an angle to meet a part that isn't square to it. */
+  angled: boolean;
+}
+
+/** Cheek and shoulder cuts of a tenon have ids starting with this, then the joint id. */
+export const TENON_CUT = "tenon:";
+
+export function cutSpec(part: Part, joints: Joint[], byId: Map<string, Part>): { dims: Dims; features: Feature[]; tenons: TenonCut[] } {
   const base = partFeatures(part, joints, byId);
   const [L, T, W] = localSize(part);
   let add1 = 0;
   let add2 = 0;
-  const tenons: { end: "end1" | "end2"; spec: TenonSpec; jointId: string; root: Ticks }[] = [];
+  const tenons: { end: "end1" | "end2"; spec: TenonSpec; jointId: string; root: Ticks; into: string }[] = [];
   for (const j of joints) {
     if (j.type !== "mortise-tenon" || j.a !== part.id) continue;
     const b = byId.get(j.b);
     if (!b) continue;
     const t = tenonGeometry(part, b, j);
     if (!t) continue;
-    tenons.push({ end: t.end, spec: t.spec, jointId: j.id, root: t.root });
+    tenons.push({ end: t.end, spec: t.spec, jointId: j.id, root: t.root, into: b.name });
     if (t.end === "end1") add1 = Math.max(add1, t.spec.length);
     else add2 = Math.max(add2, t.spec.length);
   }
-  if (!tenons.length) return { dims: [L, T, W], features: base, tenons: 0 };
+  if (!tenons.length) return { dims: [L, T, W], features: base, tenons: [] };
   const L2 = L + add1 + add2;
   const dims: Dims = [L2, T, W];
   // An angled shoulder (cut to meet a part at an angle) stops at the tenon: its root runs back into the body.
@@ -697,11 +744,15 @@ export function cutSpec(part: Part, joints: Joint[], byId: Map<string, Part>): {
       { min: [x0, 0, W - t.spec.shoulder], max: [x1, T, W] },
     ];
     boxes.forEach((bx, i) => {
-      const f = boxAsFeature(bx, dims, `tenon:${t.jointId}:${i}`);
+      const f = boxAsFeature(bx, dims, `${TENON_CUT}${t.jointId}:${i}`);
       if (f) cuts.push(f);
     });
   }
-  return { dims, features: [...shifted, ...cuts], tenons: tenons.length };
+  return {
+    dims,
+    features: [...shifted, ...cuts],
+    tenons: tenons.map((t) => ({ jointId: t.jointId, end: t.end, spec: t.spec, into: t.into, angled: t.root > 0 })),
+  };
 }
 
 /**

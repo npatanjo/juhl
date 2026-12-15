@@ -240,6 +240,6 @@ corrected right in the app.
 
 ## What's next (later phases)
 
-Prices and cost, STL and DXF export, metal stock, box joints, hardware like
-hinges and slides, more templates, and a photo-real render. See the plan for
+Prices and cost, STL and DXF export, metal stock, box joints, drawer slides,
+more templates, and a photo-real render. See the plan for
 the full list.

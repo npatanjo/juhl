@@ -112,9 +112,33 @@ function within(m: ManifoldToplevel, solid: Manifold, box: Box): Box | null {
   }
 }
 
+/**
+ * How far from the plane `p` (in direction `dir` along `ax`, inside the
+ * pencil `box`, whose cross-section is all that's used) to the far side of
+ * the first stretch of solid: any air before it, then the solid up to its
+ * first break. At most `most` ticks; steps in 1/16" slices.
+ */
+function solidRun(m: ManifoldToplevel, solid: Manifold, box: Box, ax: Axis, p: number, dir: 1 | -1, most: number): number {
+  const STEP = 4;
+  let run = 0;
+  let inSolid = false;
+  while (run < most) {
+    const slice: Box = { min: [...box.min] as Vec3, max: [...box.max] as Vec3 };
+    const from = p + dir * run;
+    const to = p + dir * Math.min(most, run + STEP);
+    slice.min[ax] = Math.min(from, to);
+    slice.max[ax] = Math.max(from, to);
+    const hit = !!within(m, solid, slice);
+    if (inSolid && !hit) break;
+    inSolid ||= hit;
+    run = Math.min(most, run + STEP);
+  }
+  return inSolid ? run : most;
+}
+
 const others = (ax: Axis) => ([0, 1, 2] as Axis[]).filter((i) => i !== ax) as [Axis, Axis];
 
-function compute(m: ManifoldToplevel, a: Part, b: Part): SolidContact | null {
+function compute(m: ManifoldToplevel, a: Part, b: Part, only?: Axis): SolidContact | null {
   const ba = partBox(a);
   const bb = boxInFrame(a, b);
   const grown: Box = { min: ba.min.map((x) => x - REACH) as Vec3, max: ba.max.map((x) => x + REACH) as Vec3 };
@@ -123,6 +147,7 @@ function compute(m: ManifoldToplevel, a: Part, b: Part): SolidContact | null {
   const faces: { ax: Axis; side: 1 | -1; plane: number; depth: number; face: Box }[] = [];
   for (let ax = 0 as Axis; ax < 3; ax = (ax + 1) as Axis)
     for (const side of [1, -1] as const) {
+      if (only !== undefined && ax !== only) continue;
       const plane = side > 0 ? ba.max[ax] : ba.min[ax];
       const depth = Math.min(INTO, (ba.max[ax] - ba.min[ax]) / 2);
       const face: Box = { min: [...ba.min] as Vec3, max: [...ba.max] as Vec3 };
@@ -186,8 +211,16 @@ function compute(m: ManifoldToplevel, a: Part, b: Part): SolidContact | null {
     far.min[ax] = side > 0 ? p : bb.min[ax] - 1;
     far.max[ax] = side > 0 ? bb.max[ax] + 1 : p;
     const fb = within(m, sb, far);
-    const bite = fb ? Math.round(side > 0 ? fb.max[ax] - p : p - fb.min[ax]) : 0;
-    const through = side > 0 ? p - ba.min[ax] : ba.max[ax] - p;
+    let bite = fb ? Math.round(side > 0 ? fb.max[ax] - p : p - fb.min[ax]) : 0;
+    let through = side > 0 ? p - ba.min[ax] : ba.max[ax] - p;
+    // A bent shell is mostly air inside its box: count only the wood next to the joint line.
+    if (b.form?.kind === "bent") bite = solidRun(m, sb, far, ax, p, side, bite);
+    if (a.form?.kind === "bent") {
+      const back: Box = { min: [...far.min] as Vec3, max: [...far.max] as Vec3 };
+      back.min[ax] = side > 0 ? ba.min[ax] - 1 : p;
+      back.max[ax] = side > 0 ? p : ba.max[ax] + 1;
+      through = solidRun(m, sa, back, ax, p, side > 0 ? -1 : 1, through);
+    }
     return { contact: { axis: ax, side, plane: p, rect, area: best.area }, through, bite };
   } finally {
     sa?.delete();
@@ -202,17 +235,19 @@ const cache = new Map<string, SolidContact | null>();
 
 /**
  * Where B touches one of A's box faces, from their shapes. Null when they
- * don't touch; undefined until the CSG engine has loaded.
+ * don't touch; undefined until the CSG engine has loaded. `only` limits it to
+ * the two faces square to one axis of A's frame (its ends, for a tenon): a
+ * coped end can also show B alongside A's faces.
  */
-export function solidContact(a: Part, b: Part): SolidContact | null | undefined {
+export function solidContact(a: Part, b: Part, only?: Axis): SolidContact | null | undefined {
   const m = manifoldLib();
   if (!m) return undefined;
-  const key = `${placeKey(a)}#${placeKey(b)}`;
+  const key = `${placeKey(a)}#${placeKey(b)}#${only ?? ""}`;
   const hit = cache.get(key);
   if (hit !== undefined) return hit;
   let out: SolidContact | null = null;
   try {
-    out = compute(m, a, b);
+    out = compute(m, a, b, only);
   } catch (e) {
     console.error("Couldn't work out where the parts touch", e);
   }

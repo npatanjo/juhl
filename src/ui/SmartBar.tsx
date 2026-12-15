@@ -372,6 +372,24 @@ function ManyBar({ parts }: { parts: Part[] }) {
           {join.options.slice(0, 4).map((o) => (
             <Sb key={o.type} icon={o === join.options[0] ? "join" : undefined} label={o.label} title={o.title} primary={o.primary} onClick={() => s.addJoint(o.type)} />
           ))}
+          {join.options.length > 4 && (
+            <MenuButton above className="sb icon-only" title="More ways to join them" button={() => <Icon name="chevronDown" size={14} />}>
+              {(close) =>
+                join.options.slice(4).map((o) => (
+                  <button
+                    key={o.type}
+                    title={o.title}
+                    onClick={() => {
+                      s.addJoint(o.type);
+                      close();
+                    }}
+                  >
+                    {o.label}
+                  </button>
+                ))
+              }
+            </MenuButton>
+          )}
           <Sep />
         </>
       )}

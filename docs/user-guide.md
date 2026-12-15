@@ -111,8 +111,9 @@ You can start in three ways:
   [Turned, thrown, bent and soft parts](#turned-thrown-bent-and-soft-parts).
 - **Start from a template.** Click **Start from a template** at the top of
   the Add tab. Under *Cases and tables*:
-  - **Cabinet:** a plywood box with a back, shelves and doors.
-  - **Bookcase:** shelves set in dados.
+  - **Cabinet:** a plywood box with a back, shelves and doors hung on cup
+    hinges.
+  - **Bookcase:** shelves set in dados, a kick board and a screwed-on back.
   - **Table:** legs and aprons joined with mortise and tenon.
   - **Drawer box:** the bottom sits in a groove.
 
@@ -121,14 +122,21 @@ You can start in three ways:
     flare, a lamp kit and a drum shade.
   - **Table lamp, thrown:** a stoneware base thrown on the wheel, a lamp kit
     and a drum shade.
-  - **Lounge chair, wood frame:** angled hardwood sides joined with mortise
-    and tenon, with loose seat and back cushions.
-  - **Sling chair, tube frame:** bent steel tube with leather slings.
+  - **Lounge chair, wood frame:** a mid-century walnut lounge chair. Oval,
+    tapered legs and arms, side rails that slope up toward the front and
+    are joined to the legs with mortise and tenon, a slatted seat, a raked
+    slatted back, and loose seat and back cushions.
+  - **Sling chair, tube frame:** one bent steel tube per side (back post,
+    floor runner, front leg and arm in one piece) welded to three cross
+    tubes, with leather seat and back slings and arm sleeves.
   - **Shell lounge chair and ottoman:** bent plywood shells with tufted
     leather cushions on swivel bases.
   - **Wall shelving:** slotted wall standards with brackets, shelves, angled
     bookends, a drop-front cabinet and a two-drawer case that hang on the
     brackets.
+
+  Every part of every template is joined to what it touches, so the plan
+  covers every screw, dowel and glue line.
 
   Set the sizes, watch the preview, and add it. For cases and tables, every
   size you set becomes a [named size](#named-sizes-and-formulas), so you can
@@ -655,7 +663,12 @@ meet. The best one is highlighted.
 | Screws | Screws through the thinner part |
 | Pocket screws | Angled screws from hidden pockets |
 | Dowels | Glued dowels, nothing shows |
-| Glue | Glue only |
+| Glue | Glue only (epoxy when one part is metal or clay) |
+| Hinges | Hangs a door or drop front on the part beside it. Pick cup hinges (35 mm, bored into the door) or brass butt hinges |
+| Welded | Two metal parts welded together. Only offered when both parts are metal |
+
+The smart bar shows the four joints that fit best. The rest are under the
+**⌄** button next to them.
 
 Parts don't have to be square to each other. A raked rail whose end is cut to
 meet an upright leg, an arm resting on a leaning leg, or a rail coped to an
@@ -748,10 +761,12 @@ it's always current. It has these sections:
     like swivel bases and lamp kits.
   - Screws and dowels by the box.
   - Glue, finish and sandpaper.
-- **Cut list:** one line per part, with a letter (A, B, C…) that matches the
-  part letters in the view.
+- **Cut list:** one line per kind of part, with a letter (A, B, C…) that
+  matches the part letters in the view. Parts that are the same once turned
+  end for end or flipped, like a left and a right leg, share a line.
   - Each line has every cut and how to make it with your tools, including
-    workarounds when you don't own the ideal tool.
+    workarounds when you don't own the ideal tool. A tenon is one step with
+    its thickness, width and length, and how to cut it.
   - **Cut from** picks the lumber for that line. For example, rip a 1x6
     instead of buying a 1x4.
 - **How to cut your boards and sheets:** diagrams for laying parts out on each
@@ -790,7 +805,12 @@ it's always current. It has these sections:
     the form's curve to print.
   - **Cushion:** the foam to buy and cut, and each cover piece with its
     length and width, plus piping in yards.
-- **Assembly:** the steps from the bottom up, with identical joints grouped.
+- **Assembly:** the steps from the bottom up. Identical joints are one step
+  done several times, marked with how many (for example "4× Join Shelf to
+  Left side and Right side"). Each joint is a few short steps: drill, test-fit, then glue and
+  clamp or drive the screws. Hinges say how to bore the cups and hang the
+  door, and welds say how to fit and tack them, or to have a metal shop do
+  it if you don't have a welder.
 - **Finishing:** the steps for the finishes you picked.
 - **Tools you'll use** and **tools that would help.** For example: "a
   doweling jig would make 8 steps easier".
@@ -809,10 +829,10 @@ tools. You can add a tool of your own at the bottom.
 
 Common shop tools start out checked, including the machines under **Lathe,
 wheel, kiln and other machines**: a wood lathe and turning tools, a pottery
-wheel and kiln, a tube bender, a vacuum bag press, a sewing machine, an
-upholstery staple gun and a 3D printer (a Bambu Lab A1 mini). Uncheck the
+wheel and kiln, a tube bender, a MIG welder, a vacuum bag press, a sewing
+machine, an upholstery staple gun and a 3D printer (a Bambu Lab A1 mini). Uncheck the
 ones you don't have. The plan then switches those steps to buying the part or
-sending it out (to a machine shop, a potter or an upholsterer), and lists the
+sending it out (to a machine or metal shop, a potter or an upholsterer), and lists the
 tool under **tools that would help**. Tools you've already changed keep your
 settings.
 

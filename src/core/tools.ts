@@ -356,6 +356,7 @@ function shopMachines(): Tool[] {
     t("kiln", 'Kiln (cone 6, 17" wide × 18" deep)', "machine", [{ op: "fire", maxDepth: inches(17), maxLength: inches(18), accuracy: 2, speed: 1 }]),
     t("tube-bender", 'Tube bender (up to 1" tube, 2" to 4" dies)', "machine", [{ op: "bend-tube", maxDepth: inches(1), accuracy: 2, speed: 2 }], "Bends round steel and aluminum tube without kinking it."),
     t("tube-cutter", "Tube cutter and deburring tool", "hand", [{ op: "metal-cut", maxDepth: inches(1.25), accuracy: 3, speed: 2 }]),
+    t("welder", "MIG welder", "machine", [], "Welds steel tube frames. Without one, the plan has a metal shop do the welds."),
     t("vacuum-press", "Vacuum bag press", "machine", [{ op: "bend-wood", accuracy: 3, speed: 2 }], "Presses veneer layers onto a one-piece form. Clamps and a two-piece form work too."),
     t("sewing-machine", "Sewing machine (walking foot)", "machine", [{ op: "sew", accuracy: 2, speed: 3 }], "A walking foot feeds thick fabric and leather evenly."),
     t("staple-gun", "Upholstery staple gun", "hand", [{ op: "upholster", accuracy: 2, speed: 3 }]),

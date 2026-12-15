@@ -12,7 +12,7 @@ import type { Feature } from "./features";
 import { intersects, type Vec3 } from "./geometry";
 import { overlappingParts } from "./fitCut";
 import { jointIssues, partFeatures } from "./joints";
-import { isMade, partIssues, partWorldBox, type Part, type Project } from "./model";
+import { isMade, madeOf, partIssues, partWorldBox, type Part, type Project } from "./model";
 import { buildPlan, type OpPlan } from "./plan";
 import { findTool, type Tool } from "./tools";
 
@@ -79,6 +79,10 @@ export function floatingParts(project: Project): Part[] {
   return parts.filter((p) => !grounded.has(p.id));
 }
 
+/** Bought hardware, cushions, and leather or fabric slings: they sit into or wrap round other parts. */
+export const softGoods = (p: Part) =>
+  isMade(p) && (p.form.kind === "hardware" || p.form.kind === "cushion" || (p.form.kind === "bent" && (madeOf(p) === "leather" || madeOf(p) === "fabric")));
+
 /** Run the whole check. Takes a moment on big designs (it builds the plan and tests overlaps). */
 export function checkBuildability(project: Project, tools: Tool[]): BuildIssue[] {
   const out: BuildIssue[] = [];
@@ -135,8 +139,8 @@ export function checkBuildability(project: Project, tools: Tool[]): BuildIssue[]
     for (const b of overlappingParts(project, a.id, feats)) {
       const key = a.id < b.id ? `${a.id}|${b.id}` : `${b.id}|${a.id}`;
       if (pairs.has(key) || joined.has(key)) continue;
-      // Bought parts and cushions sit into things on purpose.
-      if ((isMade(a) && (a.form.kind === "hardware" || a.form.kind === "cushion")) || (isMade(b) && (b.form.kind === "hardware" || b.form.kind === "cushion"))) continue;
+      // Bought parts, cushions and slings sit into (or wrap round) things on purpose.
+      if (softGoods(a) || softGoods(b)) continue;
       pairs.add(key);
       out.push({
         level: "impossible",

@@ -5,15 +5,17 @@
  * The plan is always derived from the design and never edited by hand.
  */
 import { getStock, type Stock } from "./catalog";
-import { featuresKey, type Feature } from "./features";
+import { featuresKey, type Dims, type Feature } from "./features";
+import type { Axis } from "./geometry";
+import { mirrorFeatures } from "./mirror";
 import { findFinish, type Finish } from "./finishes";
 import { findScrew, type Screw } from "./hardware";
-import { cutSpec, jointIssues, jointPresent, partFeatures } from "./joints";
+import { cutSpec, jointIssues, jointPresent, partFeatures, TENON_CUT } from "./joints";
 import { packBoards, layoutSheets, type BoardCut, type SheetLayout } from "./layout";
 import { isMade, localSize, partIssues, type BoardPart, type Joint, type Part, type Project } from "./model";
 import { buildMadeList, kindOf, madeShopping, type MadeGroup, type MaterialBuy } from "./made";
 import { getSpecies, type Species } from "./species";
-import { featureOps, jointOps, needsStraightedge, planSawCut, toolSuggestions, type OpPlan } from "./steps";
+import { featureOps, jointOps, needsStraightedge, planSawCut, tenonOps, toolSuggestions, type OpPlan } from "./steps";
 import type { Tool } from "./tools";
 import { boardFeet, formatLength, type Ticks } from "./units";
 
@@ -141,6 +143,26 @@ export function labelFor(i: number): string {
   return s;
 }
 
+/** Half turns about each of a board's own axes, as pairs of mirrors. */
+const HALF_TURNS: Axis[][] = [[], [1, 2], [0, 2], [0, 1]];
+
+/**
+ * A key for a part's cuts that's the same for a part turned end for end or
+ * over: the legs of a table, mortised on their two inside faces, are four of
+ * one part, not four different ones. (Mirror images stay apart.)
+ */
+function turnedKey(features: Feature[], d: Dims): string {
+  if (!features.length) return "";
+  return HALF_TURNS.map((axes) => shapeKey(mirrorFeatures(features, axes, d) ?? [])).sort()[0];
+}
+
+/** Cuts by shape alone: which part a cut was fitted to doesn't matter, so left and right rails match. */
+const shapeKey = (features: Feature[]) =>
+  features
+    .map((f) => featuresKey([f.type === "part-cut" ? { ...f, to: "" } : f]))
+    .sort()
+    .join(",");
+
 export function buildCutList(parts: BoardPart[], tools: Tool[], joints: Joint[] = []): CutGroup[] {
   const byId = new Map(parts.map((p) => [p.id, p]));
   const groups = new Map<string, CutGroup>();
@@ -150,7 +172,7 @@ export function buildCutList(parts: BoardPart[], tools: Tool[], joints: Joint[] 
     const spec = cutSpec(p, joints, byId);
     const features = spec.features;
     const d = spec.dims;
-    const key = `${stock.id}|${species.id}|${d[0]}|${p.width}|${featuresKey(features)}`;
+    const key = `${stock.id}|${species.id}|${d[0]}|${p.width}|${turnedKey(features, d)}`;
     let g = groups.get(key);
     if (!g) {
       g = {
@@ -165,7 +187,11 @@ export function buildCutList(parts: BoardPart[], tools: Tool[], joints: Joint[] 
         parts: [],
         features,
         boardFeet: 0,
-        ops: [...sizeOps(p, stock, tools, d[0]), ...features.flatMap((f) => featureOps(f, d, stock, tools))],
+        ops: [
+          ...sizeOps(p, stock, tools, d[0]),
+          ...features.filter((f) => !f.id.startsWith(TENON_CUT)).flatMap((f) => featureOps(f, d, stock, tools)),
+          ...tenonOps(spec.tenons, d, tools),
+        ],
       };
       groups.set(key, g);
     }
@@ -196,7 +222,7 @@ const WOOD_MADE = new Set(["turned-wood", "shaped-wood", "bent-wood"]);
 
 /** Made wooden parts with different cuts go on different lines. */
 const madeCutKey = (joints: Joint[], byId: Map<string, Part>) => (p: Part) =>
-  WOOD_MADE.has(kindOf(p as Part & { form: NonNullable<Part["form"]> })) ? featuresKey(partFeatures(p, joints, byId)) : "";
+  WOOD_MADE.has(kindOf(p as Part & { form: NonNullable<Part["form"]> })) ? shapeKey(partFeatures(p, joints, byId)) : "";
 
 /** The letter each part has in the plan: cut list first, then made parts (as the plan lists them). */
 export function partLabels(parts: Part[], tools: Tool[], joints: Joint[]): Map<string, string> {
@@ -328,8 +354,9 @@ export function buildPlan(project: Project, tools: Tool[]): Plan {
   assembly.sort((x, y) => low(x) - low(y));
   const screws: ScrewBuy[] = [...screwCounts.entries()].map(([id, count]) => {
     const screw = findScrew(id)!;
-    // buy ~10% extra for strip-outs and drops
-    return { screw, count, boxes: Math.ceil(Math.ceil(count * 1.1) / screw.boxOf) };
+    // buy ~10% extra for strip-outs and drops (hinges: just what's needed)
+    const want = screw.kind === "hinge" ? count : Math.ceil(count * 1.1);
+    return { screw, count, boxes: Math.ceil(want / screw.boxOf) };
   });
 
   // Finishing
@@ -352,12 +379,14 @@ export function buildPlan(project: Project, tools: Tool[]): Plan {
   if (parts.length) usedIds.add("tape");
   if (finishing.length) usedIds.add("sandpaper");
   const toolsUsed = tools.filter((t) => usedIds.has(t.id) && t.owned);
-  const missing = allOps.filter((o) => o.status === "missing");
-  if (missing.length)
+  // Count kinds of step, not repeats: six identical welds are one thing to sort out.
+  const kinds = (status: string) => new Set(allOps.filter((o) => o.status === status).map((o) => o.label)).size;
+  const missing = kinds("missing");
+  if (missing)
     warnings.push(
-      `${missing.length} step${missing.length > 1 ? "s" : ""} need${missing.length > 1 ? "" : "s"} a tool you don't own. See the cut list and assembly sections.`,
+      `${missing} step${missing > 1 ? "s" : ""} need${missing > 1 ? "" : "s"} a tool you don't own. See the cut list and assembly sections.`,
     );
-  const rough = allOps.filter((o) => o.status === "rough").length;
+  const rough = kinds("rough");
   if (rough) warnings.push(`${rough} step${rough > 1 ? "s" : ""} can only be done roughly with your tools.`);
 
   return {

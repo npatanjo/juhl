@@ -9,6 +9,7 @@ import {
   jointCuts,
   jointGeometry,
   jointIssues,
+  isMetal,
   recommendCount,
   recommendScrew,
   tenonGeometry,
@@ -36,6 +37,8 @@ export const JOINT_LABEL: Record<Joint["type"], string> = {
   "half-lap": "Half-lap",
   "mortise-tenon": "Mortise and tenon",
   miter: "Miter",
+  hinge: "Hinges",
+  weld: "Welded",
 };
 
 /** A small (i) that explains a section on hover. */
@@ -67,6 +70,7 @@ export function Inspector() {
 
 function jointText(j: Joint): string {
   if (j.type === "glue") return "glue";
+  if (j.type === "weld") return "welded";
   if (cutsParts(j.type))
     return `${{ housing: "housed", "half-lap": "half-lap", miter: "miter", "mortise-tenon": "mortise and tenon" }[j.type as string] ?? j.type}${j.glue ? ", glued" : ""}${j.count ? `, ${j.count} screws` : ""}`;
   return `${j.count} × ${getScrew(j.screwId).name}`;
@@ -323,7 +327,7 @@ export function FinishSelect({ value, onChange, mixed }: { value: string | undef
   );
 }
 
-const CONTACT_JOINTS: Joint["type"][] = ["screw", "pocket-screw", "glue", "dowel"];
+const CONTACT_JOINTS: Joint["type"][] = ["screw", "pocket-screw", "glue", "dowel", "hinge"];
 
 function MultiEditor({ parts }: { parts: Part[] }) {
   const updateParts = useStore((s) => s.updateParts);
@@ -417,10 +421,16 @@ function JointEditor({ joint, parts }: { joint: Joint; parts: Part[] }) {
   // The tenon may go on the other part (the one whose end touches).
   const tenonSwapped = !tenonHere && !!a && !!b && !!tenonGeometry(b, a, { ...joint, a: joint.b, b: joint.a, type: "mortise-tenon" });
   const tenonPossible = tenonHere || tenonSwapped;
-  const fastenerKind = joint.type === "screw" ? "wood" : joint.type === "pocket-screw" ? "pocket" : joint.type === "dowel" ? "dowel" : null;
+  const fastenerKind =
+    joint.type === "screw" ? "wood" : joint.type === "pocket-screw" ? "pocket" : joint.type === "dowel" ? "dowel" : joint.type === "hinge" ? "hinge" : null;
+  const metal = !!a && !!b && isMetal(a) && isMetal(b);
   const fasteners = SCREWS.filter((s) => s.kind === fastenerKind);
   const types: Joint["type"][] =
-    joint.type === "mortise-tenon" ? ["mortise-tenon", ...CONTACT_JOINTS] : cutting ? ["housing", "half-lap", "miter"] : [...CONTACT_JOINTS, ...(tenonPossible ? ["mortise-tenon" as const] : [])];
+    joint.type === "mortise-tenon"
+      ? ["mortise-tenon", ...CONTACT_JOINTS]
+      : cutting
+        ? ["housing", "half-lap", "miter"]
+        : [...(metal || joint.type === "weld" ? ["weld" as const] : []), ...CONTACT_JOINTS, ...(tenonPossible ? ["mortise-tenon" as const] : [])];
   return (
     <>
       <h2>Joint</h2>
@@ -438,9 +448,11 @@ function JointEditor({ joint, parts }: { joint: Joint; parts: Part[] }) {
               return updateJoint(joint.id, { type, a: x.id, b: y.id, modifiesParts: true, count: 0, screwId: "", glue: true, tenon: joint.tenon ?? defaultTenon(x, y) ?? undefined });
             }
             if (cutsParts(type)) return updateJoint(joint.id, { type, modifiesParts: true });
-            const screwId = g && type !== "glue" ? recommendScrew(g, type).id : "";
-            const count = g && type !== "glue" ? recommendCount(g, type) : 0;
-            updateJoint(joint.id, { type, screwId, count, modifiesParts: false, glue: type === "glue" || type === "dowel" ? true : joint.glue });
+            const none = type === "glue" || type === "weld";
+            const screwId = g && !none ? recommendScrew(g, type).id : "";
+            const count = g && !none ? recommendCount(g, type) : 0;
+            const glue = type === "glue" || type === "dowel" ? true : type === "hinge" || type === "weld" ? false : joint.glue;
+            updateJoint(joint.id, { type, screwId, count, modifiesParts: false, glue });
           }}
         >
           {types.map((t) => (
@@ -453,7 +465,7 @@ function JointEditor({ joint, parts }: { joint: Joint; parts: Part[] }) {
       {fastenerKind && (
         <>
           <label className="field">
-            {joint.type === "dowel" ? "Dowel" : "Screw"}
+            {joint.type === "dowel" ? "Dowel" : joint.type === "hinge" ? "Hinge" : "Screw"}
             <select value={joint.screwId} onChange={(e) => updateJoint(joint.id, { screwId: e.target.value })}>
               {fasteners.map((s) => (
                 <option key={s.id} value={s.id}>
@@ -478,13 +490,18 @@ function JointEditor({ joint, parts }: { joint: Joint; parts: Part[] }) {
           </label>
         </>
       )}
-      {joint.type !== "glue" && (
+      {joint.type !== "glue" && joint.type !== "hinge" && joint.type !== "weld" && (
         <label className="check">
           <input type="checkbox" checked={!!joint.glue} onChange={(e) => updateJoint(joint.id, { glue: e.target.checked })} />
           Glue it too
         </label>
       )}
-      {g && fastenerKind && (
+      {joint.type === "hinge" && (
+        <p className="muted small">
+          {`"${a?.name}" swings on the hinges; the cups are bored in it and the plates screw to "${b?.name}". Swap direction if it's the other way round.`}
+        </p>
+      )}
+      {g && fastenerKind && fastenerKind !== "hinge" && (
         <p className="muted small">
           Goes through {formatLength(g.throughDepth)} of {a?.name}, into {formatLength(g.biteDepth)} of {b?.name}.
           {joint.type === "screw" && ` Suggested: ${recommendScrew(g, "screw").name}.`}

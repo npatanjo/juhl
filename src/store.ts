@@ -922,13 +922,14 @@ export const useStore = create<State>((set, get) => ({
         [a, b] = [b, a];
         g = flipped!;
       }
+      const none = type === "glue" || type === "weld";
       joint = {
         id: newId("joint"),
         type,
         a: a.id,
         b: b.id,
-        screwId: type === "glue" ? "" : recommendScrew(g, type).id,
-        count: type === "glue" ? 0 : recommendCount(g, type),
+        screwId: none ? "" : recommendScrew(g, type).id,
+        count: none ? 0 : recommendCount(g, type),
         modifiesParts: false,
         glue: type === "glue" || type === "dowel" ? true : undefined,
       };

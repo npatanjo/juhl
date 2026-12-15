@@ -51,7 +51,16 @@ file, or changes a key type or flow below, updates this map in the same commit.
   of A's box with the joint line midway along an angled or coped shoulder).
   `fastenGeometry` tries both ways round. A tenon at an angle gets a mortise
   as a `part-cut` notch with `tenon` set (an oriented box); `cutSpec` keeps
-  shaping cuts on the body (`span`) and spares the tenon's root (`spare`).
+  shaping cuts on the body (`span`) and spares the tenon's root (`spare`),
+  and lists each tenon as a `TenonCut` so the plan writes one tenon step
+  (`steps.ts` `tenonOps`) instead of its cheek and shoulder cuts.
+  `tenonGeometry` measures only the end-face contact (`solidContact(a, b,
+  only)`); `defaultTenon` narrows and shortens a tenon until it sits inside
+  the other part. Through/bite into a bent or tube part follow its material
+  (`solidRun`), and bought hardware only bites 1/4".
+  Joint types include `hinge` (screw kind `hinge`: cup or butt hinges in
+  `core/hardware.ts`) and `weld` (metal to metal, no screw); their steps are
+  in `steps.ts` `jointOps`.
   Made wooden parts list their cuts in the plan (`buildPlan`, `WOOD_MADE`).
 - **Form** (`core/forms/types.ts`): `FORMS` table of `FormDef`s; shapes are
   stored at the part's size, starting at 0. `fitMadePart` (`core/madeEdit.ts`,
@@ -66,7 +75,9 @@ file, or changes a key type or flow below, updates this map in the same commit.
 - **Plan** (`core/plan.ts` `buildPlan`): cut list, made groups (route
   make/buy/send), shopping, layouts, assembly, finishing, warnings. Each step
   is an `OpPlan` with status ok / workaround / rough / missing, chosen in
-  `core/steps.ts`.
+  `core/steps.ts`. Cut-list groups match parts that are the same turned end
+  for end or flipped (`turnedKey`, `shapeKey` ignores which part a fit cut
+  came from); the assembly screen groups identical joints (`PlanView`).
 
 ## Flows
 
@@ -121,7 +132,7 @@ file, or changes a key type or flow below, updates this map in the same commit.
 | How a step is done with your tools | `core/steps.ts` (`pickMethod`, `planSawCut`, `edgeMethods`) |
 | Tools screen | `ui/ToolsView.tsx`, `core/tools.ts` |
 | Lumber and sheets | `core/catalog.ts`, wood looks in `core/species.ts`, `scene/woodTextures.ts` |
-| Templates | `core/templates.ts` (casework), `core/madeTemplates.ts` (lamps, chairs, shelving) |
+| Templates | `core/templates.ts` (casework, `builder`), `core/madeTemplates.ts` (lamps, chairs, shelving: `kit()` with `fit` for cut-to-fit and `join`, which picks the direction with no joint issues; `member` places a raked part between two points). `tests/templates.test.ts` checks every template, at default, smallest and largest sizes, is fully joined with no joint, buildability or plan problems (`softGoods` in `core/buildability.ts` are the parts allowed to sit loose) |
 | Curves, smoothing, print templates | `core/forms/curves.ts`, `core/madeEdit.ts` (`fairCurve`, `fairPath`, `fairSketch`), `core/profileTemplates.ts` |
 | File format, open/save | `io/files.ts`, `core/model.ts` (`serializeProject`, `parseProject`, `FILE_VERSION`) |
 | Formulas and named sizes | `core/params.ts` |

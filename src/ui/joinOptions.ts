@@ -1,5 +1,5 @@
-import { jointGeometry, miterCut, overlapBox, shapedPart, tenonGeometry } from "../core/joints";
-import type { JointType, Part } from "../core/model";
+import { isMetal, jointGeometry, miterCut, overlapBox, shapedPart, tenonGeometry } from "../core/joints";
+import { isMade, type JointType, type Part } from "../core/model";
 import { formatLength, inches } from "../core/units";
 
 export interface JoinOption {
@@ -35,6 +35,9 @@ export function joinChoices(a: Part, b: Part): JoinChoices {
   if (!g) return { kind: "apart", options: [] };
   const probe = (x: Part, y: Part) =>
     !!tenonGeometry(x, y, { id: "", type: "mortise-tenon", a: x.id, b: y.id, screwId: "", count: 0, modifiesParts: true });
+  // Metal to metal: welded.
+  if (isMetal(a) && isMetal(b))
+    return { kind: "touch", options: [{ type: "weld", label: "Weld", title: "Weld the two metal parts together", primary: true }] };
   const options: JoinOption[] = [];
   if (probe(a, b) || probe(b, a))
     options.push({ type: "mortise-tenon", label: "Mortise & tenon", title: "A tenon on the end of one part fits a mortise in the other" });
@@ -45,6 +48,7 @@ export function joinChoices(a: Part, b: Part): JoinChoices {
     { type: "dowel", label: "Dowels", title: "Glued dowels, nothing shows" },
     { type: "glue", label: "Glue", title: "Glue only" },
   );
+  if (!isMade(a) && !isMade(b)) options.push({ type: "hinge", label: "Hinges", title: "Hang the first part on the second, like a door on a cabinet side" });
   return {
     kind: "touch",
     options,

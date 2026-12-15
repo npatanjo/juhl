@@ -12,7 +12,8 @@ import type { Axis } from "./geometry";
 import { describeFeature, facetBody, rowHoles, EDGE_BY_ID, faceFrame, type Dims, type Facets, type Feature, type PartCut } from "./features";
 import { hullOf, onBoxSide, pointAt, tiltFrom } from "./facets";
 import type { Screw } from "./hardware";
-import type { Joint, Part } from "./model";
+import type { TenonCut } from "./joints";
+import { madeOf, type Joint, type Part } from "./model";
 import { getSpecies } from "./species";
 import { bitFor, boringBitFor, findTool, hasRouterBit, routerBitSizes, type Accuracy, type Operation, type RouterProfile, type Tool } from "./tools";
 import { formatLength, inches, toInches, type Ticks } from "./units";
@@ -221,6 +222,36 @@ function pickMethod(label: string, methods: Method[], tools: Tool[], depth?: Tic
 
 // ---------------------------------------------------------------------------
 // Feature steps
+
+/**
+ * One step per tenon (or one for a matching pair on both ends), in place of
+ * the four cheek and shoulder cuts it's made of.
+ */
+export function tenonOps(tenons: TenonCut[], d: Dims, tools: Tool[]): OpPlan[] {
+  const [, T, W] = d;
+  const out: OpPlan[] = [];
+  const same = (x: TenonCut, y: TenonCut) => x.spec.length === y.spec.length && x.spec.thickness === y.spec.thickness && x.spec.shoulder === y.spec.shoulder && x.angled === y.angled;
+  const done = new Set<TenonCut>();
+  for (const t of tenons) {
+    if (done.has(t)) continue;
+    done.add(t);
+    const pair = tenons.find((u) => !done.has(u) && u.end !== t.end && same(t, u));
+    if (pair) done.add(pair);
+    const { length, thickness, shoulder } = t.spec;
+    const cheek = Math.round((T - thickness) / 2);
+    const where = pair ? "on both ends" : `on ${t.end === "end1" ? "End 1" : "End 2"}`;
+    const label = `Cut ${pair ? "tenons" : "a tenon"} ${where}: ${fl(thickness)} thick, ${fl(W - 2 * shoulder)} wide, ${fl(length)} long`;
+    const layout = `Cheeks ${fl(cheek)} off each face${shoulder ? `, shoulders ${fl(shoulder)} off each edge` : ""}.`;
+    const op = pickMethod(label, [
+      { need: ["table-saw"], status: "ok", how: "Cut the cheeks with the part on end in a tenon jig, then the shoulders with the miter gauge and a stop block." },
+      { need: ["rout"], status: "ok", how: `Lay it flat, end against a fence clamped square, and rout each cheek down to the shoulder line in 1/4" passes. Turn it on edge for the shoulders.` },
+      { need: ["pull-saw"], status: "ok", how: "Knife the shoulder line all round. Saw the cheeks down to it with the rip teeth, saw the shoulders with the crosscut teeth, and pare to the lines." },
+      { need: ["crosscut"], status: "workaround", how: `Set the saw ${fl(cheek)} deep and kerf every 1/8" from the shoulder to the end, knock the waste out and pare flat.` },
+    ], tools);
+    out.push({ ...op, how: join(layout, op.how, t.angled ? `The shoulder follows the angled cut that meets ${t.into}.` : undefined) });
+  }
+  return out;
+}
 
 /** Steps to make one feature in a part. */
 export function featureOps(f: Feature, d: Dims, stock: Stock, tools: Tool[]): OpPlan[] {
@@ -585,103 +616,149 @@ function routMethod(profile: RouterProfile, s: Ticks, tools: Tool[]): Method {
 // ---------------------------------------------------------------------------
 // Joint steps
 
+/** Metal, clay and glass don't take wood glue: they're bonded with epoxy. */
+const bonded = (p: Part) => !!p.form && p.form.kind !== "bent" && madeOf(p) !== "wood";
+
 export function jointOps(j: Joint, a: Part, b: Part, screw: Screw | null, tools: Tool[]): OpPlan[] {
+  // The step's heading names both parts, so these lines don't: identical joints
+  // (left and right sides, say) then read the same and the plan lists them once.
   const ops: OpPlan[] = [];
   const has = (id: string) => !!findTool(tools, id)?.owned;
   const ownedDrill = has("drill");
   const ownedDriver = has("driver") || ownedDrill;
   const driveTool = has("driver") ? "driver" : "drill";
-  const glue = j.type === "glue" || j.glue;
-  if (j.type === "mortise-tenon")
-    ops.push({
-      label: `Test-fit the tenon on "${a.name}" into the mortise in "${b.name}"`,
-      status: "ok",
-      tools: [],
-      how: "Snug, pushed in by hand. Pare or sand the tenon's cheeks if it's tight; a loose tenon can be shimmed with a glued veneer.",
-    });
-  if (j.type === "miter")
-    ops.push({
-      label: `Dry-fit the miter between "${a.name}" and "${b.name}"`,
-      status: has("clamps") ? "ok" : "workaround",
-      tools: has("clamps") ? ["clamps"] : [],
-      how: has("clamps")
-        ? "Check the corner with a square. Glue both faces (end grain soaks it up: size it with a thin coat first) and clamp."
-        : "Check the corner with a square. Glue both faces (size the end grain with a thin coat first), then hold it with painter's tape stretched across the joint, or a ratchet strap around the whole frame.",
-      better: has("clamps") ? undefined : [{ add: ["clamps"], status: "ok" }],
-    });
-  if (j.type === "housing" || j.type === "half-lap")
-    ops.push({
-      label: j.type === "housing" ? `Test-fit "${a.name}" into the cut in "${b.name}"` : `Test-fit the half-lap between "${a.name}" and "${b.name}"`,
-      status: "ok",
-      tools: [],
-      how: "It should slide in with hand pressure. If it's tight, sand or pare the cut, not the part going in.",
-    });
-  if (j.type === "dowel" && screw) {
-    const bit = bitFor(tools, screw.diameter ?? screw.pilotSoft);
-    const depthA = Math.round(screw.length / 2 + inches(1 / 16));
-    const label = `Drill ${j.count} dowel holes (${fl(screw.diameter ?? 0)}), ${fl(depthA)} deep in each part`;
-    if (!ownedDrill || !bit)
-      ops.push({ label, status: "missing", tools: ownedDrill ? ["drill"] : [], how: ownedDrill ? `Needs a ${fl(screw.diameter ?? 0)} drill bit.` : "Needs a drill." });
-    else if (has("dowel-jig")) ops.push({ label, status: "ok", tools: ["dowel-jig", "drill", bit.id], how: "Clamp the jig on the same reference face for both parts." });
-    else
-      ops.push({
-        label,
-        status: "workaround",
-        tools: ["drill", bit.id],
-        how: "Mark the holes on both parts from the same edge with a square, drill the first part, then use dowel centers (or careful measuring) to mark the second. Wrap tape on the bit as a depth stop.",
-        better: [{ add: ["dowel-jig"], status: "ok" }],
-      });
-  }
-  if (j.type === "pocket-screw" && screw) {
-    if (has("pocket-jig") && ownedDrill)
-      ops.push({ label: `Drill ${j.count} pocket holes in "${a.name}"`, status: "ok", tools: ["pocket-jig", "drill"] });
-    else
-      ops.push({
-        label: `Drill ${j.count} pocket holes in "${a.name}"`,
-        status: "missing",
-        tools: [],
-        how: "Needs a pocket hole jig. Or switch this joint to face screws, which your tools can do.",
-        better: [{ add: ["pocket-jig"], status: "ok" }],
-      });
-  }
-  if (j.type === "screw" && screw) {
-    const hard = getSpecies(b.speciesId).type === "hardwood" || getSpecies(a.speciesId).type === "hardwood";
-    const pilot = hard ? screw.pilotHard : screw.pilotSoft;
-    const bit = bitFor(tools, pilot);
-    const label = `Drill ${j.count} pilot holes (${formatLength(pilot)}) through "${a.name}" into "${b.name}"`;
-    if (ownedDrill && bit) ops.push({ label, status: "ok", tools: ["drill", bit.id] });
-    else
-      ops.push({
-        label,
-        status: "missing",
-        tools: ownedDrill ? ["drill"] : [],
-        how: ownedDrill ? `Needs a ${formatLength(pilot)} drill bit.` : "Needs a drill.",
-      });
-    if (has("bit-countersink"))
-      ops.push({ label: "Countersink each hole so the heads sit flush", status: "ok", tools: ["drill", "bit-countersink"] });
-  }
-  if (glue) {
-    const label = j.type === "dowel" ? "Glue the dowels and the faces, then press together" : `Spread glue on the joining faces of "${a.name}" and "${b.name}"`;
-    if (has("clamps")) ops.push({ label, status: "ok", tools: ["clamps"], how: "Clamp until glue squeezes out in small beads. Wipe it off and leave clamped 30 minutes." });
-    else
-      ops.push({
-        label,
-        status: (j.type === "screw" || j.type === "pocket-screw") && j.count > 0 ? "ok" : "workaround",
-        tools: [],
-        how:
-          (j.type === "screw" || j.type === "pocket-screw") && j.count > 0
-            ? "The screws clamp it while the glue dries."
-            : "No clamps: press it together with weights, a ratchet strap, or a couple of temporary screws, and leave it an hour.",
-        better: (j.type === "screw" || j.type === "pocket-screw") && j.count > 0 ? undefined : [{ add: ["clamps"], status: "ok" }],
-      });
-  } else if (has("clamps") && j.type !== "dowel")
-    ops.push({ label: `Clamp "${a.name}" to "${b.name}"`, status: "ok", tools: ["clamps"] });
-  if ((j.type === "screw" || j.type === "pocket-screw" || (j.type === "housing" && j.count > 0)) && screw && j.count > 0)
+  const clamps = has("clamps");
+  const glue = j.type === "glue" || !!j.glue;
+  const plural = (n: number, s: string) => `${n} ${s}${n === 1 ? "" : "s"}`;
+  /** Glue and clamp, for joints with nothing else holding them while it sets. */
+  const glueUp = (label: string, how: string) =>
     ops.push(
-      ownedDriver
-        ? { label: `Drive ${j.count} x ${screw.name}`, status: "ok", tools: [driveTool] }
-        : { label: `Drive ${j.count} x ${screw.name}`, status: "missing", tools: [], how: "Needs a driver or drill." },
+      clamps
+        ? { label, status: "ok", tools: ["clamps"], how }
+        : {
+            label,
+            status: "workaround",
+            tools: [],
+            how: `${how} No clamps: use weights, a ratchet strap or tape stretched across the joint, and leave it an hour.`,
+            better: [{ add: ["clamps"], status: "ok" }],
+          },
     );
+  switch (j.type) {
+    case "mortise-tenon":
+      ops.push({ label: "Test-fit the tenon in its mortise", status: "ok", tools: [], how: "Snug, pushed in by hand. Pare the cheeks if it's tight; glue a veneer shim on if it's loose." });
+      glueUp("Glue the mortise walls and tenon cheeks, and clamp", "Clamp across the joint until glue beads out, check it's square, and leave it 30 minutes.");
+      return ops;
+    case "miter":
+      glueUp("Dry-fit the miter, then glue and clamp", "Check the corner with a square. Size the end grain with a thin coat of glue first, then glue both faces.");
+      return ops;
+    case "housing":
+    case "half-lap":
+      ops.push({ label: j.type === "housing" ? "Test-fit it in the cut" : "Test-fit the half-lap", status: "ok", tools: [], how: "It should slide in with hand pressure. If it's tight, sand or pare the cut, not the part going in." });
+      if (glue) glueUp("Glue and clamp", "Glue the cut's walls, slide it home and clamp until glue beads out.");
+      if (j.type === "housing" && screw && j.count > 0)
+        ops.push(ownedDriver ? { label: `Drive ${j.count} × ${screw.name}`, status: "ok", tools: [driveTool] } : { label: `Drive ${j.count} × ${screw.name}`, status: "missing", tools: [], how: "Needs a driver or drill." });
+      return ops;
+    case "glue":
+      if (bonded(a) || bonded(b)) glueUp("Bond with epoxy", "Scuff both faces with 120 grit, spread 5-minute epoxy thinly and hold them together until it sets.");
+      else glueUp("Glue and clamp", "Spread glue on both faces, clamp until it beads out, wipe it off and leave it 30 minutes.");
+      return ops;
+    case "weld":
+      ops.push(
+        has("welder")
+          ? { label: "Weld", status: "ok", tools: ["welder"], how: "Clean to bright metal and fit it tight (cope a tube end to the tube it meets). Tack opposite sides, check it's square, weld out and grind smooth." }
+          : { label: "Weld", status: "missing", tools: [], how: "Have a metal shop weld it. The shop that bends the tubes can weld the frame too.", better: [{ add: ["welder"], status: "ok" }] },
+      );
+      return ops;
+    case "hinge": {
+      if (!screw) return ops;
+      const n = j.count;
+      if (screw.diameter) {
+        // Cup hinges: a 35 mm hole in the door, the mounting plate screwed to the case.
+        const label = `Bore ${plural(n, "hinge cup")} in the door, 35 mm (1-3/8") wide and 1/2" deep, 7/8" in from its hinged edge`;
+        if (ownedDrill && has("bit-forstner-set"))
+          ops.push({ label, status: "ok", tools: ["drill", "bit-forstner-set"], how: "Tape the bit at 1/2\" so it can't go through. A hinge-boring jig keeps each cup square and the right distance in." });
+        else
+          ops.push({
+            label,
+            status: "missing",
+            tools: ownedDrill ? ["drill"] : [],
+            how: "Needs a 35 mm (1-3/8\") Forstner bit.",
+            better: [{ add: ownedDrill ? ["bit-forstner-set"] : ["drill", "bit-forstner-set"], status: "ok" }],
+          });
+        ops.push({
+          label: "Screw the hinges in, hang it and adjust",
+          status: ownedDriver ? "ok" : "missing",
+          tools: ownedDriver ? [driveTool] : [],
+          how:
+            screw.id === "hinge-cup-flap"
+              ? "Screw the plates to the case and check it closes flush. Fit a lid stay on each side so it stops level when open."
+              : "Screw the plates to the case, then turn the hinges' adjusting screws until the gaps are even all round.",
+        });
+      } else {
+        const tool = has("chisels") ? "chisels" : has("router") ? "router" : null;
+        ops.push({
+          label: `Cut ${plural(n, "hinge mortise")} in each part, as deep as a leaf is thick`,
+          status: tool ? "ok" : "missing",
+          tools: tool ? [tool] : [],
+          how: "Trace each leaf with a knife, chop the outline and pare out the waste. The pins sit just past the front edge.",
+          better: tool ? undefined : [{ add: ["chisels"], status: "ok" }],
+        });
+        ops.push({ label: "Drill pilot holes and screw the hinges on", status: ownedDriver ? "ok" : "missing", tools: ownedDriver ? [driveTool] : [], how: "One screw per leaf first; check the swing, then add the rest." });
+      }
+      return ops;
+    }
+    case "dowel": {
+      if (!screw) return ops;
+      const bit = bitFor(tools, screw.diameter ?? screw.pilotSoft);
+      const depthA = Math.round(screw.length / 2 + inches(1 / 16));
+      const label = `Drill ${plural(j.count, "dowel hole")} (${fl(screw.diameter ?? 0)}), ${fl(depthA)} deep in each part`;
+      if (!ownedDrill || !bit) ops.push({ label, status: "missing", tools: ownedDrill ? ["drill"] : [], how: ownedDrill ? `Needs a ${fl(screw.diameter ?? 0)} drill bit.` : "Needs a drill." });
+      else if (has("dowel-jig")) ops.push({ label, status: "ok", tools: ["dowel-jig", "drill", bit.id], how: "Clamp the jig on the same reference face for both parts." });
+      else
+        ops.push({
+          label,
+          status: "workaround",
+          tools: ["drill", bit.id],
+          how: "Mark both parts from the same edge with a square, drill one, then mark the other with dowel centers. Tape on the bit makes a depth stop.",
+          better: [{ add: ["dowel-jig"], status: "ok" }],
+        });
+      glueUp("Glue the dowels and faces, press together and clamp", "Clamp until glue beads out and leave it 30 minutes.");
+      return ops;
+    }
+    case "pocket-screw":
+    case "screw": {
+      if (!screw || j.count <= 0) {
+        if (glue) glueUp("Glue and clamp", "Spread glue on both faces and clamp until it beads out.");
+        return ops;
+      }
+      if (j.type === "pocket-screw") {
+        if (has("pocket-jig") && ownedDrill) ops.push({ label: `Drill ${plural(j.count, "pocket hole")} in ${a.name}`, status: "ok", tools: ["pocket-jig", "drill"] });
+        else
+          ops.push({
+            label: `Drill ${plural(j.count, "pocket hole")} in ${a.name}`,
+            status: "missing",
+            tools: [],
+            how: "Needs a pocket hole jig. Or switch this joint to face screws, which your tools can do.",
+            better: [{ add: ["pocket-jig"], status: "ok" }],
+          });
+      } else {
+        const hard = getSpecies(b.speciesId).type === "hardwood" || getSpecies(a.speciesId).type === "hardwood";
+        const pilot = hard ? screw.pilotHard : screw.pilotSoft;
+        const bit = bitFor(tools, pilot);
+        const sink = has("bit-countersink");
+        const label = `Drill ${sink ? "and countersink " : ""}${plural(j.count, "pilot hole")} (${formatLength(pilot)})`;
+        if (ownedDrill && bit) ops.push({ label, status: "ok", tools: ["drill", bit.id, ...(sink ? ["bit-countersink"] : [])] });
+        else ops.push({ label, status: "missing", tools: ownedDrill ? ["drill"] : [], how: ownedDrill ? `Needs a ${formatLength(pilot)} drill bit.` : "Needs a drill." });
+      }
+      const drive = `${glue ? "Glue and drive" : "Drive"} ${j.count} × ${screw.name}`;
+      ops.push(
+        ownedDriver
+          ? { label: drive, status: "ok", tools: [driveTool], how: glue ? "The screws clamp it while the glue sets. Wipe off the squeeze-out." : undefined }
+          : { label: drive, status: "missing", tools: [], how: "Needs a driver or drill." },
+      );
+      return ops;
+    }
+  }
   return ops;
 }
 
