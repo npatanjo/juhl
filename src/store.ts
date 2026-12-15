@@ -896,12 +896,13 @@ export const useStore = create<State>((set, get) => ({
       joint = { id: newId("joint"), type, a: a.id, b: b.id, screwId: "", count: 0, modifiesParts: true, glue: true };
     } else {
       let g = jointGeometry(a, b);
-      if (!g) return null;
-      // Screw through the thinner part (the board's face, not its length).
+      // Screw through the thinner part (the board's face, not its length). At an angle,
+      // the contact may only show from one side (on the face of one part's box).
       const flipped = jointGeometry(b, a);
-      if (flipped && flipped.throughDepth < g.throughDepth && type !== "glue") {
+      if (!g && !flipped) return null;
+      if (!g || (flipped && flipped.throughDepth < g.throughDepth && type !== "glue")) {
         [a, b] = [b, a];
-        g = flipped;
+        g = flipped!;
       }
       joint = {
         id: newId("joint"),

@@ -66,18 +66,29 @@ function axisMatrix(axis: Axis, p: Axis, q: Axis, t: Vec3 = [0, 0, 0]): number[]
   return [...col(p), 0, ...col(q), 0, ...col(axis), 0, t[0], t[1], t[2], 1];
 }
 
-function cutterSolid(m: ManifoldToplevel, c: Cutter, d: Dims): Manifold | null {
+function cutterSolid(m: ManifoldToplevel, c: Cutter, d: Dims, opts: SolidOpts = FULL_DETAIL): Manifold | null {
   const { Manifold } = m;
   switch (c.kind) {
     case "box":
       return cube(m, openBox(c.box, d));
-    case "obox": {
-      const sz = c.size.map((x) => x * IN) as Vec3;
-      if (sz.some((x) => !(x > 1e-6))) return null;
-      const b = Manifold.cube(sz);
+    case "obox":
+    case "form": {
+      let b: Manifold | null;
+      if (c.kind === "form") b = formSolid(m, c.form, c.size, opts);
+      else {
+        const sz = c.size.map((x) => x * IN) as Vec3;
+        b = sz.some((x) => !(x > 1e-6)) ? null : Manifold.cube(sz);
+      }
+      if (!b) return null;
       const out = b.transform(c.matrix as any);
       b.delete();
-      return out;
+      if (!c.clip?.length) return out;
+      // Only inside the clip boxes (the body of a part with tenons added).
+      const boxes = c.clip.map((x) => cube(m, openBox(x, d))).filter((x): x is Manifold => !!x);
+      const keep = Manifold.union(boxes);
+      const clipped = out.intersect(keep);
+      for (const x of [out, keep, ...boxes]) x.delete();
+      return clipped;
     }
     case "plane": {
       const box = c.within ? openBox(c.within, d) : { min: [-1, -1, -1].map((x) => x * 64) as Vec3, max: d.map((x) => x + 64) as Vec3 };
@@ -174,7 +185,7 @@ export function buildSolid(d: Dims, features: Feature[] = [], others: OtherCut[]
   const cutters: Manifold[] = [];
   for (const f of features)
     for (const c of cuttersFor(f, d)) {
-      const s = cutterSolid(m, c, d);
+      const s = cutterSolid(m, c, d, opts);
       if (s) cutters.push(s);
     }
   for (const o of others) {

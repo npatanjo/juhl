@@ -5,11 +5,17 @@
  * snapshot diff to look at. If the change is right, update the snapshots
  * with `npx vitest run -u` and review the diff before committing.
  */
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import { emptyProject } from "../src/core/model";
 import { buildPlan, type Plan } from "../src/core/plan";
 import { TEMPLATES, templateDefaults } from "../src/core/templates";
+import { initShapes } from "../src/core/shape";
 import { defaultTools } from "../src/core/tools";
+
+// Plans are worked out with the CSG engine loaded, as in the app (parts at an angle are joined from their shapes).
+beforeAll(async () => {
+  await initShapes();
+});
 
 const full = defaultTools();
 /** The tools Nate started with: circular saw, reciprocating saw, pull saw, drill, driver and bits. */

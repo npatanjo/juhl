@@ -45,6 +45,14 @@ file, or changes a key type or flow below, updates this map in the same commit.
   `moveFace` do the snapped drags.
 - **Joint** (`core/model.ts`, logic in `core/joints.ts`): joint cuts are derived
   from joints (`partFeatures(part, joints, byId)`), never stored on parts.
+  Contact: plain boards at the same angle use box math (`findContact`); parts
+  at different angles, made parts and parts with fit cuts or facets use their
+  real solids (`core/contact.ts` `solidContact`, cached, measured on a face
+  of A's box with the joint line midway along an angled or coped shoulder).
+  `fastenGeometry` tries both ways round. A tenon at an angle gets a mortise
+  as a `part-cut` notch with `tenon` set (an oriented box); `cutSpec` keeps
+  shaping cuts on the body (`span`) and spares the tenon's root (`spare`).
+  Made wooden parts list their cuts in the plan (`buildPlan`, `WOOD_MADE`).
 - **Form** (`core/forms/types.ts`): `FORMS` table of `FormDef`s; shapes are
   stored at the part's size, starting at 0. `fitMadePart` (`core/madeEdit.ts`,
   called from the store's `reconcile`) keeps shape and size in step; during a
@@ -100,7 +108,8 @@ file, or changes a key type or flow below, updates this map in the same commit.
 | Attach face to face | `pickAttachFace` / `withFace` in `scene/Scene.tsx`, `core/snapping.ts` (`faceAt`, `alignedMate`), `mateParts` in `store.ts` |
 | View cube (bottom right) | `ViewCube` in `scene/Scene.tsx`, colors in `ui/theme.ts` |
 | Shape dots in 3D (turned, bent, tube) | `scene/ShapeDots.tsx`; 2D editor in `ui/MadeEditor.tsx` |
-| Cut to fit (trim / notch) | `core/fitCut.ts`, part-cut in `core/features.ts`, ops in `core/steps.ts` |
+| Cut to fit (trim / notch) | `core/fitCut.ts`, part-cut in `core/features.ts` (a notch around a made part carries its `form`: cutter kind `form`), ops in `core/steps.ts` `fitCutOps` |
+| Joints between parts at an angle, or with turned/oval parts | `core/contact.ts` (`solidContact`, `frameMatrix`), `core/joints.ts` (`bySolid`, `fastenGeometry`, `tenonGeometry`, `mortiseFeature`, `cutSpec`), tests in `tests/angledJoints.test.ts` |
 | Right-click menu | `ui/ContextMenu.tsx` (opened from `scene/Scene.tsx`) |
 | Smart bar (bottom) | `ui/SmartBar.tsx`, `ui/Popover.tsx` |
 | Left panel (Add, Parts, Sizes, Library) | `ui/LeftPanel.tsx`, starting shapes in `core/shapes.ts` |

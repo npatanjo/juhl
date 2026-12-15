@@ -64,15 +64,18 @@ export function kindOf(p: Part & { form: Form }): MadeKind {
   }
 }
 
-/** Group identical made parts and plan each group. Labels continue after the cut list's. */
-export function buildMadeList(parts: Part[], tools: Tool[], label: (i: number) => string, start: number): MadeGroup[] {
+/**
+ * Group identical made parts and plan each group. Labels continue after the
+ * cut list's. `cutKey` tells apart parts with different cuts (mortises, trims).
+ */
+export function buildMadeList(parts: Part[], tools: Tool[], label: (i: number) => string, start: number, cutKey: (p: Part) => string = () => ""): MadeGroup[] {
   const groups = new Map<string, MadeGroup>();
   for (const p of parts) {
     if (!p.form) continue;
     const dims = formDims(p.form, p.length, p.width) as [Ticks, Ticks, Ticks];
     const form = fitForm(p.form, p.length, p.width);
     const kind = kindOf(p as Part & { form: Form });
-    const key = `${kind}|${p.materialId ?? p.speciesId}|${dims.join(",")}|${formKey(form)}`;
+    const key = `${kind}|${p.materialId ?? p.speciesId}|${dims.join(",")}|${formKey(form)}|${cutKey(p)}`;
     let g = groups.get(key);
     if (!g) {
       const def = MADE[kind];

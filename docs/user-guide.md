@@ -358,7 +358,8 @@ or the right-click menu:
   against the other one. If the other part is at an angle, the end is cut at
   that angle.
 - **Notch around (the other part):** cuts the overlapping block out, so the
-  part wraps around the other one.
+  part wraps around the other one. Around a turned or oval part the notch
+  follows its curve, so a rail's end is coped to fit a round or oval leg.
 
 Only parts that actually overlap are listed. The cut gets a **Cut to fit**
 card in the inspector where you can switch between trim and notch, or click
@@ -655,6 +656,14 @@ meet. The best one is highlighted.
 | Pocket screws | Angled screws from hidden pockets |
 | Dowels | Glued dowels, nothing shows |
 | Glue | Glue only |
+
+Parts don't have to be square to each other. A raked rail whose end is cut to
+meet an upright leg, an arm resting on a leaning leg, or a rail coped to an
+oval leg all count as touching, and take dowels, screws, glue or a mortise and
+tenon. At an angle the tenon runs straight on along its part, and the mortise
+is cut at whatever angle that makes; the plan says how far it leans and how to
+keep the drill on that line. A tenon can't be cut on a turned or oval part, so
+put it on the board going into it, or use dowels.
 
 Joint cuts are made for you and follow the parts when they move. Click a joint
 in the **Parts** tab, or select it in the smart bar, to change its screws,

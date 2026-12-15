@@ -413,7 +413,10 @@ function JointEditor({ joint, parts }: { joint: Joint; parts: Part[] }) {
   const issues = jointIssues(joint, byId);
   const g = a && b ? jointGeometry(a, b) : null;
   const cutting = cutsParts(joint.type);
-  const tenonPossible = !!a && !!b && !!tenonGeometry(a, b, { ...joint, type: "mortise-tenon" });
+  const tenonHere = !!a && !!b && !!tenonGeometry(a, b, { ...joint, type: "mortise-tenon" });
+  // The tenon may go on the other part (the one whose end touches).
+  const tenonSwapped = !tenonHere && !!a && !!b && !!tenonGeometry(b, a, { ...joint, a: joint.b, b: joint.a, type: "mortise-tenon" });
+  const tenonPossible = tenonHere || tenonSwapped;
   const fastenerKind = joint.type === "screw" ? "wood" : joint.type === "pocket-screw" ? "pocket" : joint.type === "dowel" ? "dowel" : null;
   const fasteners = SCREWS.filter((s) => s.kind === fastenerKind);
   const types: Joint["type"][] =
@@ -430,8 +433,10 @@ function JointEditor({ joint, parts }: { joint: Joint; parts: Part[] }) {
           value={joint.type}
           onChange={(e) => {
             const type = e.target.value as Joint["type"];
-            if (type === "mortise-tenon" && a && b)
-              return updateJoint(joint.id, { type, modifiesParts: true, count: 0, screwId: "", glue: true, tenon: joint.tenon ?? defaultTenon(a, b) ?? undefined });
+            if (type === "mortise-tenon" && a && b) {
+              const [x, y] = tenonSwapped ? [b, a] : [a, b];
+              return updateJoint(joint.id, { type, a: x.id, b: y.id, modifiesParts: true, count: 0, screwId: "", glue: true, tenon: joint.tenon ?? defaultTenon(x, y) ?? undefined });
+            }
             if (cutsParts(type)) return updateJoint(joint.id, { type, modifiesParts: true });
             const screwId = g && type !== "glue" ? recommendScrew(g, type).id : "";
             const count = g && type !== "glue" ? recommendCount(g, type) : 0;

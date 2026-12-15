@@ -13,6 +13,7 @@
  *
  * This module only describes features. shape.ts turns them into solids.
  */
+import type { Form } from "./forms";
 import type { Axis, Vec3 } from "./geometry";
 import { boxCorners, facetPlanes, facetPoint, hullOf, pointAt } from "./facets";
 import { formatLength, inches, snap, type Ticks } from "./units";
@@ -197,6 +198,14 @@ export interface PartCut extends FeatureBase {
   /** notch: the other part's size (ticks) and its placement in this part's coordinates (column-major 4x4, inches). */
   box?: Vec3;
   matrix?: number[];
+  /** notch: the other part's shape when it's turned, oval or otherwise made, so the notch follows its curves. */
+  form?: Form;
+  /** Set when the notch is a mortise for another part's tenon coming in at an angle (joints.ts). */
+  tenon?: { depth: Ticks; thickness: Ticks; width: Ticks; angle: number };
+  /** Only cut within this stretch of the length (ticks), so a tenon added past it is left alone. */
+  span?: [Ticks, Ticks];
+  /** Boxes the cut leaves alone (the root of a tenon on an angled shoulder), ticks. */
+  spare?: Box3[];
 }
 
 /** A point that shapes a board (see facets.ts): measured in from the nearer side on each axis. */
@@ -216,7 +225,18 @@ export interface FacetPoint {
 export interface Facets extends FeatureBase {
   type: "facets";
   points: FacetPoint[];
+  /**
+   * The stretch of the length the points are measured in (ticks), when it isn't
+   * the whole part: set on a part with tenons added (joints.ts cutSpec), so
+   * the shaping stays on the body and leaves the tenons alone.
+   */
+  span?: [Ticks, Ticks];
+  /** Boxes the shaping leaves alone (the root of a tenon on an angled shoulder), ticks. */
+  spare?: Box3[];
 }
+
+/** The box moved corners are measured in: the part, or the stretch of it in `span`. */
+export const facetBody = (f: Facets, d: Dims): Dims => (f.span ? [f.span[1] - f.span[0], d[1], d[2]] : d);
 
 export type Feature = EndCut | Taper | Notch | Dado | Groove | Rabbet | Mortise | Hole | HoleRow | EdgeProfile | Arc | Profile | PartCut | Facets;
 export type FeatureType = Feature["type"];
@@ -404,8 +424,10 @@ export type Cutter =
   | { kind: "cylinder"; axis: Axis; center: [number, number]; radius: number; from: number; to: number }
   /** Remove a prism: an outline (on axes u, v) swept along axis n from `from` to `to`. */
   | { kind: "prism"; u: Axis; v: Axis; n: Axis; outline: [number, number][]; from: number; to: number }
-  /** Remove a box placed anywhere (another part's shape): its size in ticks and a column-major 4x4 matrix in inches. */
-  | { kind: "obox"; size: Vec3; matrix: number[] }
+  /** Remove a box placed anywhere (another part's shape): its size in ticks and a column-major 4x4 matrix in inches. Only inside `clip`, if given. */
+  | { kind: "obox"; size: Vec3; matrix: number[]; clip?: Box3[] }
+  /** Remove a made part's shape (turned, oval...) at its size, placed like "obox". */
+  | { kind: "form"; form: Form; size: Vec3; matrix: number[]; clip?: Box3[] }
   /** Remove a chamfer, round-over or cove along an edge. */
   | {
       kind: "edge";
@@ -545,14 +567,30 @@ export function cuttersFor(f: Feature, d: Dims): Cutter[] {
       }
       return out;
     }
-    case "facets":
-      return facetPlanes(
-        f.points.map((p) => pointAt(p, d)),
-        d,
-      ).map((pl) => ({ kind: "plane", normal: pl.n, offset: pl.c }));
+    case "facets": {
+      const [x0, x1] = f.span ?? [0, d[0]];
+      const body = facetBody(f, d);
+      const planes = facetPlanes(
+        f.points.map((p) => pointAt(p, body)),
+        body,
+      );
+      if (!f.span) return planes.map((pl) => ({ kind: "plane", normal: pl.n, offset: pl.c }));
+      return clipPlanes(
+        planes.map((pl) => ({ normal: pl.n, offset: pl.c + pl.n[0] * x0 })),
+        { min: [x0, 0, 0], max: [x1, d[1], d[2]] },
+        f.spare,
+      );
+    }
     case "part-cut":
-      if (f.mode === "butt" && f.normal && f.offset !== undefined && Math.hypot(...f.normal) > 0) return [{ kind: "plane", normal: f.normal, offset: f.offset }];
-      if (f.mode === "notch" && f.box && f.matrix?.length === 16) return [{ kind: "obox", size: f.box, matrix: f.matrix }];
+      if (f.mode === "butt" && f.normal && f.offset !== undefined && Math.hypot(...f.normal) > 0) {
+        if (!f.span) return [{ kind: "plane", normal: f.normal, offset: f.offset }];
+        return clipPlanes([{ normal: f.normal, offset: f.offset }], { min: [f.span[0], 0, 0], max: [f.span[1], d[1], d[2]] }, f.spare);
+      }
+      if (f.mode === "notch" && f.box && f.matrix?.length === 16) {
+        const clip = f.span ? keepBoxes({ min: [f.span[0], 0, 0], max: [f.span[1], d[1], d[2]] }, f.spare) : undefined;
+        if (f.form) return [{ kind: "form", form: f.form, size: f.box, matrix: f.matrix, ...(clip ? { clip } : {}) }];
+        return [{ kind: "obox", size: f.box, matrix: f.matrix, ...(clip ? { clip } : {}) }];
+      }
       return [];
     case "arc": {
       const fr = faceFrame(f.side, d);
@@ -569,6 +607,41 @@ export function cuttersFor(f: Feature, d: Dims): Cutter[] {
       return [{ kind: "cylinder", axis, center, radius: r, from: -1, to: d[axis] + 1 }];
     }
   }
+}
+
+/** A box with another taken out of it, as up to six boxes. */
+export function minusBox(b: Box3, s: Box3): Box3[] {
+  for (let i = 0; i < 3; i++) if (s.max[i] <= b.min[i] || s.min[i] >= b.max[i]) return [b];
+  const out: Box3[] = [];
+  const rest: Box3 = { min: [...b.min] as Vec3, max: [...b.max] as Vec3 };
+  for (let i = 0; i < 3; i++) {
+    if (s.min[i] > rest.min[i]) {
+      const lo: Box3 = { min: [...rest.min] as Vec3, max: [...rest.max] as Vec3 };
+      lo.max[i] = s.min[i];
+      out.push(lo);
+      rest.min[i] = s.min[i];
+    }
+    if (s.max[i] < rest.max[i]) {
+      const hi: Box3 = { min: [...rest.min] as Vec3, max: [...rest.max] as Vec3 };
+      hi.min[i] = s.max[i];
+      out.push(hi);
+      rest.max[i] = s.max[i];
+    }
+  }
+  return out;
+}
+
+/** A box less the spared boxes, as boxes. */
+function keepBoxes(within: Box3, spare: Box3[] = []): Box3[] {
+  let boxes = [within];
+  for (const s of spare) boxes = boxes.flatMap((b) => minusBox(b, s));
+  return boxes;
+}
+
+/** Plane cuts kept inside a box, leaving the spared boxes alone. */
+function clipPlanes(planes: { normal: Vec3; offset: number }[], within: Box3, spare: Box3[] = []): Cutter[] {
+  const boxes = keepBoxes(within, spare);
+  return planes.flatMap((pl) => boxes.map((b): Cutter => ({ kind: "plane", normal: pl.normal, offset: pl.offset, within: b })));
 }
 
 /** A fit cut slid by `delta` (ticks) in the part's own coordinates. */
@@ -799,9 +872,13 @@ export function describeFeature(f: Feature, d: Dims): string {
       return `${what} on ${preset ? preset.label.toLowerCase() : `${f.edges.length} edge${f.edges.length === 1 ? "" : "s"}`}`;
     }
     case "part-cut":
+      if (f.tenon)
+        return `Mortise for the tenon on ${f.toName}, ${formatLength(f.tenon.thickness)} x ${formatLength(f.tenon.width)}, ${formatLength(f.tenon.depth)} deep${f.tenon.angle ? `, ${f.tenon.angle}° off square` : ""}`;
+      if (f.mode === "notch" && f.form) return `Shaped to fit the curve of ${f.toName}`;
       return f.mode === "butt" ? `Trimmed to meet ${f.toName}` : `Notched to fit around ${f.toName}`;
     case "facets": {
-      const n = cuttersFor(f, d).length;
+      const body = facetBody(f, d);
+      const n = facetPlanes(f.points.map((p) => pointAt(p, body)), body).length;
       const added = f.points.filter((p) => p.corner === undefined).length;
       return `${n} angled face${n === 1 ? "" : "s"} from moved corners${added ? ` (${added} added point${added === 1 ? "" : "s"})` : ""}`;
     }
@@ -894,7 +971,7 @@ export function featureIssues(f: Feature, d: Dims): string[] {
       if (!cuttersFor(f, d).length) out.push("This fit cut is damaged. Delete it and cut to the part again.");
       break;
     case "facets":
-      if (!hullOf(f.points.map((p) => pointAt(p, d)))) out.push("The points don't leave any wood. Put some corners back.");
+      if (!hullOf(f.points.map((p) => pointAt(p, facetBody(f, d))))) out.push("The points don't leave any wood. Put some corners back.");
       break;
     case "arc":
       pos(f.rise, "Depth");

@@ -8,10 +8,10 @@ import { getStock, type Stock } from "./catalog";
 import { featuresKey, type Feature } from "./features";
 import { findFinish, type Finish } from "./finishes";
 import { findScrew, type Screw } from "./hardware";
-import { cutSpec, jointIssues, jointPresent } from "./joints";
+import { cutSpec, jointIssues, jointPresent, partFeatures } from "./joints";
 import { packBoards, layoutSheets, type BoardCut, type SheetLayout } from "./layout";
 import { isMade, localSize, partIssues, type BoardPart, type Joint, type Part, type Project } from "./model";
-import { buildMadeList, madeShopping, type MadeGroup, type MaterialBuy } from "./made";
+import { buildMadeList, kindOf, madeShopping, type MadeGroup, type MaterialBuy } from "./made";
 import { getSpecies, type Species } from "./species";
 import { featureOps, jointOps, needsStraightedge, planSawCut, toolSuggestions, type OpPlan } from "./steps";
 import type { Tool } from "./tools";
@@ -191,12 +191,19 @@ export function buildCutList(parts: BoardPart[], tools: Tool[], joints: Joint[] 
 
 const isBoard = (p: Part): p is BoardPart => !isMade(p);
 
+/** Made kinds that are wood, so they can take joint cuts. */
+const WOOD_MADE = new Set(["turned-wood", "shaped-wood", "bent-wood"]);
+
+/** Made wooden parts with different cuts go on different lines. */
+const madeCutKey = (joints: Joint[], byId: Map<string, Part>) => (p: Part) =>
+  WOOD_MADE.has(kindOf(p as Part & { form: NonNullable<Part["form"]> })) ? featuresKey(partFeatures(p, joints, byId)) : "";
+
 /** The letter each part has in the plan: cut list first, then made parts (as the plan lists them). */
 export function partLabels(parts: Part[], tools: Tool[], joints: Joint[]): Map<string, string> {
   const m = new Map<string, string>();
   const cutList = buildCutList(parts.filter(isBoard), tools, joints);
   for (const g of cutList) for (const p of g.parts) m.set(p.id, g.label);
-  for (const g of buildMadeList(parts, tools, labelFor, cutList.length)) for (const p of g.parts) m.set(p.id, g.label);
+  for (const g of buildMadeList(parts, tools, labelFor, cutList.length, madeCutKey(joints, new Map(parts.map((p) => [p.id, p]))))) for (const p of g.parts) m.set(p.id, g.label);
   return m;
 }
 
@@ -214,7 +221,14 @@ export function buildPlan(project: Project, tools: Tool[]): Plan {
 
   const cutParts = parts.filter(isBoard);
   const cutList = buildCutList(cutParts, tools, joints);
-  const made = buildMadeList(parts, tools, labelFor, cutList.length);
+  const made = buildMadeList(parts, tools, labelFor, cutList.length, madeCutKey(joints, byId));
+  // Wooden made parts take joint cuts and trims like boards do (a mortise in a turned leg).
+  for (const g of made) {
+    if (g.route !== "make" || !WOOD_MADE.has(g.kind)) continue;
+    const p = g.parts[0];
+    const cuts = partFeatures(p, joints, byId);
+    if (cuts.length) g.ops.push(...cuts.flatMap((f) => featureOps(f, g.dims, getStock(p.stockId), tools)));
+  }
   const labels = new Map<string, string>();
   const cutLength = new Map<string, Ticks>();
   for (const g of cutList)

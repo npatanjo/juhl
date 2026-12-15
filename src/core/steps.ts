@@ -9,7 +9,7 @@
  */
 import type { Stock } from "./catalog";
 import type { Axis } from "./geometry";
-import { describeFeature, rowHoles, EDGE_BY_ID, faceFrame, type Dims, type Facets, type Feature, type PartCut } from "./features";
+import { describeFeature, facetBody, rowHoles, EDGE_BY_ID, faceFrame, type Dims, type Facets, type Feature, type PartCut } from "./features";
 import { hullOf, onBoxSide, pointAt, tiltFrom } from "./facets";
 import type { Screw } from "./hardware";
 import type { Joint, Part } from "./model";
@@ -430,7 +430,9 @@ export function featureOps(f: Feature, d: Dims, stock: Stock, tools: Tool[]): Op
  * marked on the faces it crosses; a face tilted every way (a corner taken
  * down) is marked at its corners and planed or rasped down to the lines.
  */
-function facetOps(f: Facets, d: Dims, sheet: boolean, tools: Tool[]): OpPlan[] {
+function facetOps(f: Facets, whole: Dims, sheet: boolean, tools: Tool[]): OpPlan[] {
+  // With tenons added, the corners shape the body between them.
+  const d = facetBody(f, whole);
   const [L, T, W] = d;
   const pts = f.points.map((p) => pointAt(p, d));
   const h = hullOf(pts);
@@ -506,6 +508,24 @@ function edgeMethods(profile: "chamfer" | "round", s: Ticks, tools: Tool[]): Met
 /** Steps for a cut made to fit another part: an angled saw cut for a butt, a notch for a fit-around. */
 function fitCutOps(f: PartCut, d: Dims, sheet: boolean, tools: Tool[], what: string): OpPlan[] {
   const [L, T, W] = d;
+  if (f.tenon) {
+    // A mortise for a tenon coming in at an angle: drilled and chopped like any mortise, leaning to match.
+    const { thickness, depth, angle } = f.tenon;
+    const forstner = boringBitFor(tools, thickness);
+    const twist = bitFor(tools, thickness);
+    const bitId = forstner?.id ?? twist?.id ?? "bit-forstner-set";
+    const bitName = forstner ? "a Forstner bit" : twist ? `the ${twist.name.toLowerCase()}` : "a bit";
+    const lean = angle
+      ? ` It leans ${angle}° to follow ${f.toName}: set a bevel gauge to ${angle}° beside the bit and keep the bit along it, and pare the walls to the same angle.`
+      : "";
+    return [
+      pickMethod(what, [
+        { need: ["drill", bitId, "chisel"], status: "ok", how: `Mark it from the tenon. Drill out most of the waste with ${bitName} (tape on the bit marks ${fl(depth)}), then square the walls with a chisel.${lean}` },
+        { need: ["rout", "chisel"], status: angle ? "workaround" : "ok", how: `Rout it in shallow passes${angle ? " with the router tilted on a wedge-shaped base" : ""} and square the ends with a chisel.${lean}` },
+        { need: ["drill", bitId], status: "workaround", how: `Drill a row of overlapping holes with ${bitName}, ${fl(depth)} deep. The ends stay round, so round the tenon's edges to fit.${lean}` },
+      ], tools, undefined, "Needs a drill and bits."),
+    ];
+  }
   if (f.mode === "butt" && f.normal) {
     const [nx, ny, nz] = f.normal;
     const len = Math.hypot(nx, ny, nz) || 1;
@@ -527,6 +547,16 @@ function fitCutOps(f: PartCut, d: Dims, sheet: boolean, tools: Tool[], what: str
       },
     ];
   }
+  if (f.form)
+    // Coped to a turned or oval part: scribe its curve and shape to the line.
+    return [
+      pickMethod(what, [
+        { need: ["curve-cut", "shape"], status: "ok", how: `Hold the part against ${f.toName} and scribe its curve onto the end (a pencil on a block, or a compass). Cut just outside the line, then rasp to it, checking the fit as you go.` },
+        { need: ["crosscut", "chisel"], status: "ok", how: `Scribe the curve of ${f.toName} onto the end. Saw the waste off in short straight cuts, then pare to the line with a chisel (bevel down on the hollow).` },
+        { need: ["crosscut", "shape"], status: "workaround", how: `Scribe the curve, saw the waste off in short straight cuts, then rasp and file to the line.` },
+        { need: ["sand"], status: "rough", how: `Scribe the curve and sand to it over a can or dowel the size of ${f.toName} wrapped in sandpaper. Slow.` },
+      ], tools, T),
+    ];
   return [
     pickMethod(what, [
       { need: ["crosscut", "chisel"], status: "ok", how: `Hold the part against ${f.toName} and mark around it. Saw the sides of the notch to the lines, then chop out the waste with a chisel.` },

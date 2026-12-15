@@ -152,7 +152,8 @@ export function cutToPart(a: Part, b: Part, mode: FitMode, replace?: string): Pa
   const base: Part = replace ? { ...a, features: (a.features ?? []).filter((f) => f.id !== replace) } : a;
   const id = replace ?? newId("feat");
   if (mode === "notch") {
-    const f: PartCut = { id, type: "part-cut", mode: "notch", to: b.id, toName: b.name, box: localSize(b), matrix: boxInPart(base, b) };
+    // Around a turned or oval part, the notch follows its shape (a coped end), not its box.
+    const f: PartCut = { id, type: "part-cut", mode: "notch", to: b.id, toName: b.name, box: localSize(b), matrix: boxInPart(base, b), ...(isMade(b) ? { form: b.form } : {}) };
     return { ...base, features: [...(base.features ?? []), f] };
   }
   const plane = buttPlane(base, b);
