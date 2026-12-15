@@ -333,6 +333,14 @@ const P: Record<string, ReactNode> = {
   rabbet: <path d="M3.5 6.5H13v3h3.5v4h-13z" />,
   arc: <path d="M3 6.5h14v7h-2.5c-.6-2.6-2.4-4-4.5-4s-3.9 1.4-4.5 4H3z" />,
   chamfer: <path d="M4 16V8l4-4h8" />,
+  /** A box with one corner brought down: moving points. */
+  vertex: (
+    <>
+      <path d="M3.5 7.5 10 4.5l6.5 3v6.5L10 17l-6.5-3z" />
+      <path d="M3.5 7.5 10 10.5l6.5-3M10 10.5V17" opacity=".55" />
+      <circle cx="16.5" cy="7.5" r="1.9" fill="currentColor" />
+    </>
+  ),
   fillet: <path d="M4 16V9.5A5.5 5.5 0 0 1 9.5 4H16" />,
   editPart: (
     <>

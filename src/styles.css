@@ -920,8 +920,8 @@ button { border-radius: 8px; padding: 6px 11px; font-weight: 500; }
 .zoom-btns { display: flex; gap: 4px; }
 .zoom-btns button { min-width: 30px; }
 /* Add panel: Box and Cylinder first, the rest in groups that open. */
-.basic-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-.shape-tile.basic { min-height: 122px; box-shadow: inset 0 0 0 1px var(--line); }
+.basic-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.shape-tile.basic { min-height: 112px; padding: 8px 8px 9px; box-shadow: inset 0 0 0 1px var(--line); }
 .add-group { border-radius: 10px; margin-bottom: 4px; }
 .add-group-head {
   width: 100%; display: flex; align-items: center; gap: 8px; background: transparent; padding: 8px 6px; font-weight: 550; font-size: 12.5px;
@@ -1034,3 +1034,11 @@ button { border-radius: 8px; padding: 6px 11px; font-weight: 500; }
 [data-theme="dark"] .float.tool-palette { background: rgba(36, 39, 46, 0.97); }
 [data-theme="dark"] .tool-palette .tp-btn { color: #d5d9e0; }
 [data-theme="dark"] .tool-palette .tp-btn.active { color: #1a1205; }
+
+/* Part editor: picked corners and points */
+.point-chip {
+  display: flex; align-items: center; gap: 10px; background: rgba(28, 32, 38, 0.88); color: #fff; padding: 4px 10px;
+  border-radius: 8px; font-size: 12px; white-space: nowrap; box-shadow: 0 2px 8px rgba(0,0,0,0.18); backdrop-filter: blur(8px);
+}
+.point-chip .link { color: #9cc3ff; font-size: 12px; padding: 0; }
+.point-chip .link:hover { color: #fff; }

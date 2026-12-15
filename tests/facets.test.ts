@@ -1,7 +1,7 @@
 /** Moving a board's corners and points (core/facets.ts): flat-faced shapes, cuts, plans, resizing and mirroring. */
 import { beforeAll, describe, expect, it } from "vitest";
 import { getStock } from "../src/core/catalog";
-import { boxCorners, facetPlanes, facetPoint, hullOf, isPlainBox, moveAngle, movePoints, placePoints, pointAt, putBack, shapePoints, withShapePoints, type ShapePoint } from "../src/core/facets";
+import { boxCorners, facetPlanes, facetPoint, hullOf, isPlainBox, moveAngle, moveFace, movePoints, onBoxSide, placePoints, pointAt, putBack, rayEnters, shapePoints, snapOnEdge, snapOnShapeFace, tiltFrom, withShapePoints, type ShapePoint } from "../src/core/facets";
 import { cuttersFor, describeFeature, featureIssues, type Facets } from "../src/core/features";
 import type { Vec3 } from "../src/core/geometry";
 import { mirrorFeatures } from "../src/core/mirror";
@@ -206,5 +206,97 @@ describe("shaping a part", () => {
     expect(after.features?.[0].type).toBe("facets");
     useStore.getState().undo();
     expect(useStore.getState().project.parts.find((p) => p.id === id)!.features).toBeUndefined();
+  });
+});
+
+describe("dragging in the part editor", () => {
+  const d: Vec3 = [1536, 48, 352];
+  const [L, T, W] = d;
+
+  it("a corner pulled down stops at the bottom of the board, and says how far it really went", () => {
+    const m = movePoints(boxCorners(d), [7], 1, -200, d, { grid: 4, reach: 6 });
+    expect(m.delta).toBe(-T);
+    expect(m.pts[7]).toEqual([L, 0, W]);
+    // Up is out of the board: it doesn't move at all.
+    expect(movePoints(boxCorners(d), [7], 1, 30, d, { grid: 4, reach: 6 }).delta).toBe(0);
+    // Free (Alt) is held to the board too.
+    expect(movePoints(boxCorners(d), [7], 1, -200, d, { grid: 4, reach: 6, free: true }).delta).toBe(-T);
+  });
+
+  it("half way through the thickness snaps and says Middle", () => {
+    const m = movePoints(boxCorners(d), [7], 1, -T / 2 + 2, d, { grid: 4, reach: 4, angles: false });
+    expect(m.snap).toBe("middle");
+    expect(m.pts[7][1]).toBe(T / 2);
+  });
+
+  it("an angled face pushed in slides square to itself and keeps its slope", () => {
+    // The 45° end from moving the top end edge in by the thickness.
+    const pts = boxCorners(d);
+    pts[3] = [L - T, T, 0];
+    pts[7] = [L - T, T, W];
+    const h = hullOf(pts)!;
+    const face = h.faces.findIndex((f) => !onBoxSide(f, d));
+    expect(face).toBeGreaterThanOrEqual(0);
+    // 16 in along the edges, snapped to the 1/16" grid (4 ticks).
+    const r = moveFace(pts, h, face, -16 / Math.SQRT2 + 0.7, d, { step: 4 });
+    expect(r.slide).toBeCloseTo(-16);
+    // Typed: 16 along the edges exactly.
+    expect(moveFace(pts, h, face, -16, d, { slide: true }).pts).toEqual(r.pts);
+    // Every point of the face moved along the length the same amount: still 45°.
+    const slid = [1, 3, 5, 7].map((i) => L - r.pts[i][0]);
+    expect(slid[0]).toBe(16);
+    expect(slid[1]).toBe(T + 16);
+    expect(slid[2]).toBe(16);
+    expect(slid[3]).toBe(T + 16);
+    expect([1, 3, 5, 7].map((i) => r.pts[i][1])).toEqual([0, T, 0, T]);
+    const planes = facetPlanes(r.pts, d);
+    expect(planes).toHaveLength(1);
+    expect(tiltFrom(planes[0].n, 0)).toBeCloseTo(45, 1);
+    // Pulled out it stops where the bevel would leave the board (the end can't get longer than the box holds here: it grows).
+    const out = moveFace(pts, h, face, 1000, d);
+    expect(out.pts[3][1]).toBe(T);
+    expect(out.pts.every((p) => p[1] >= 0 && p[1] <= T)).toBe(true);
+  });
+
+  it("an angled face can't be pushed in past the corners behind it", () => {
+    const pts = boxCorners(d);
+    pts[3] = [L - T, T, 0];
+    pts[7] = [L - T, T, W];
+    const h = hullOf(pts)!;
+    const face = h.faces.findIndex((f) => !onBoxSide(f, d));
+    const r = moveFace(pts, h, face, -100000, d);
+    expect(r.delta).toBeGreaterThan(-100000);
+    expect(hullOf(r.pts)).not.toBeNull();
+    expect(r.pts.every((p) => p[0] >= 0)).toBe(true);
+  });
+
+  it("a point added on an edge snaps to its middle, or to the grid from the nearer corner", () => {
+    const pts = boxCorners([100, 48, 352]);
+    // Edge from corner 2 (0,T,0) to corner 3 (100,T,0).
+    expect(snapOnEdge(pts, 2, 3, 52, 8, 4)).toEqual({ v: [50, 48, 0], label: "Middle" });
+    expect(snapOnEdge(pts, 2, 3, 17, 8, 2).v).toEqual([16, 48, 0]);
+    // Near the far corner the grid counts from it: 100 - 16.
+    expect(snapOnEdge(pts, 2, 3, 85, 8, 2).v).toEqual([84, 48, 0]);
+  });
+
+  it("a point on a face lands on the face, lined up with the board's middle", () => {
+    const pts = boxCorners(d);
+    const h = hullOf(pts)!;
+    const top = h.faces.findIndex((f) => f.n[1] > 0);
+    const r = snapOnShapeFace([L / 2 + 3, T, 101], h.faces[top], pts, d, 16, 6);
+    expect(r.v).toEqual([L / 2, T, 96]);
+    expect(r.label).toBe("Middle");
+  });
+
+  it("a ray from the eye finds the face it enters through", () => {
+    const pts = boxCorners(d);
+    const h = hullOf(pts)!;
+    const hit = rayEnters(h, [L / 2, 1000, W / 2], [0, -1, 0])!;
+    expect(h.faces[hit.face].n[1]).toBeGreaterThan(0);
+    expect(hit.t).toBeCloseTo(1000 - T);
+    // Pointing away misses.
+    expect(rayEnters(h, [L / 2, 1000, W / 2], [0, 1, 0])).toBeNull();
+    // Passing beside misses.
+    expect(rayEnters(h, [L + 50, 1000, W / 2], [0, -1, 0])).toBeNull();
   });
 });

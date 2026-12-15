@@ -18,8 +18,8 @@ export type SketchKind = "line" | "rect" | "circle" | "curve";
 /** Cuts you place by clicking where they go on a face. */
 export type PlaceTool = "hole" | "hole-row" | "taper" | "end-cut" | "notch" | "dado" | "groove" | "rabbet" | "arc";
 
-/** Every tool in the part editor. Fillet and chamfer drag edges; the rest draw or place cuts. */
-export type EditTool = "select" | SketchKind | PlaceTool | "fillet" | "chamfer";
+/** Every tool in the part editor. Fillet and chamfer drag edges, Point adds a point to move; the rest draw or place cuts. */
+export type EditTool = "select" | SketchKind | PlaceTool | "fillet" | "chamfer" | "point";
 
 export const SKETCH_TOOLS: readonly SketchKind[] = ["line", "rect", "circle", "curve"];
 export const PLACE_TOOLS: readonly PlaceTool[] = ["hole", "hole-row", "taper", "end-cut", "notch", "dado", "groove", "rabbet", "arc"];

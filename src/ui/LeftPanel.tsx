@@ -3,8 +3,8 @@ import { makePart, partWorldBox, type Part } from "../core/model";
 import { ALL_WOODS, COMMON_WOODS, SHAPES, shapePart } from "../core/shapes";
 import { swatch } from "../scene/woodTextures";
 import { IsoPreview } from "./Dialogs";
-import { CYLINDER, MADE_SHAPES, MADE_STOCK, madePart, type MadeShape } from "../core/madeEdit";
-import { bentOutline, profileSamples, type BentForm, type TubeForm, type TurnedForm } from "../core/forms";
+import { CYLINDER, MADE_SHAPES, MADE_STOCK, madePart, OVAL, type MadeShape } from "../core/madeEdit";
+import { bentOutline, ovalRatio, profileSamples, type BentForm, type TubeForm, type TurnedForm } from "../core/forms";
 import { findMaterial } from "../core/materials";
 import { unionBoxes } from "../core/geometry";
 import { solveParams } from "../core/params";
@@ -132,15 +132,22 @@ function AddTab() {
           >
             <span className="shape-pic">{box.part && <IsoPreview parts={[box.part]} height={46} />}</span>
             <b>Box</b>
-            <span className="small muted">Any flat or square part. Thickness snaps to real lumber.</span>
+            <span className="small muted">Flat or square parts.</span>
           </button>
         )}
-        <button className="shape-tile basic" title="Add a cylinder. Drag the dots on it to reshape it." onClick={() => addPart(MADE_STOCK, madePart("cylinder", sp.type === "sheet" ? "walnut" : wood))}>
+        <button className="shape-tile basic" title="Add a cylinder: dowels, legs and posts. Drag the dots on it to reshape it into anything round." onClick={() => addPart(MADE_STOCK, madePart("cylinder", sp.type === "sheet" ? "walnut" : wood))}>
           <span className="shape-pic">
             <MadePreview shape="cylinder" wood={sp.color} />
           </span>
           <b>{CYLINDER.name}</b>
-          <span className="small muted">Dowels, legs and posts. Reshape it into anything round.</span>
+          <span className="small muted">Dowels, legs, posts.</span>
+        </button>
+        <button className="shape-tile basic" title="Add an oval: a flattened round, like mid-century chair arms and legs. Drag the dots to taper or flare it; set how flat in the panel." onClick={() => addPart(MADE_STOCK, madePart("oval", sp.type === "sheet" ? "walnut" : wood))}>
+          <span className="shape-pic">
+            <MadePreview shape="oval" wood={sp.color} />
+          </span>
+          <b>{OVAL.name}</b>
+          <span className="small muted">Flattened arms and legs.</span>
         </button>
       </div>
 
@@ -229,12 +236,19 @@ function AddGroup({ id, title, count, children }: { id: string; title: string; c
 
 /** A small side-view drawing of a made part for its Add tile. */
 function MadePreview({ shape, wood }: { shape: MadeShape; wood: string }) {
-  const opts = useMemo(() => madePart(shape, "walnut"), [shape]);
+  const opts = useMemo(() => {
+    const o = madePart(shape, "walnut");
+    // The plain shapes drawn stubbier than they come, so their sections read.
+    if ((shape === "cylinder" || shape === "oval") && o.form?.kind === "turned")
+      return { ...o, form: { ...o.form, profile: o.form.profile.map((p) => ({ ...p, x: Math.round(p.x / 3) })) } };
+    return o;
+  }, [shape]);
   const f = opts.form!;
   const color = findMaterial(opts.materialId)?.color ?? wood;
   let d = "";
   let box = [0, 0, 1, 1];
   let stroke = false;
+  let cap: { rx: number; ry: number; y: number } | null = null;
   if (f.kind === "turned") {
     const s = profileSamples(f as TurnedForm, 8);
     const right = s.map(([x, r]) => `${r.toFixed(1)},${(-x).toFixed(1)}`);
@@ -243,6 +257,14 @@ function MadePreview({ shape, wood }: { shape: MadeShape; wood: string }) {
     const R = Math.max(...s.map((p) => p[1]));
     const H = Math.max(...s.map((p) => p[0]));
     box = [-R, -H, 2 * R, H];
+    // The plain shapes are seen from a little above, so the top shows the section: round, or oval.
+    if (shape === "cylinder" || shape === "oval") {
+      const top = s[s.length - 1][1];
+      const ry = top * 0.75 * ovalRatio(f as TurnedForm);
+      cap = { rx: top, ry, y: -H };
+      d = `M${-R},${-H} L${-R},0 A${R},${ry} 0 0 0 ${R},0 L${R},${-H}Z`;
+      box = [-R, -H - ry, 2 * R, H + 2 * ry];
+    }
   } else if (f.kind === "bent") {
     const o = bentOutline(f as BentForm, 8);
     d = `M${o.map(([x, y]) => `${x.toFixed(1)},${(-y).toFixed(1)}`).join(" L")}Z`;
@@ -276,6 +298,7 @@ function MadePreview({ shape, wood }: { shape: MadeShape; wood: string }) {
   return (
     <svg className="iso" viewBox={`${box[0] - pad} ${box[1] - pad} ${box[2] + 2 * pad} ${box[3] + 2 * pad}`} style={{ height: 46 }} aria-hidden>
       <path d={d} fill={stroke ? "none" : color} stroke={stroke ? color : "rgba(0,0,0,.25)"} strokeWidth={stroke ? sw : sw / 4} strokeLinejoin="round" strokeLinecap="round" />
+      {cap && <ellipse cx={0} cy={cap.y} rx={cap.rx} ry={cap.ry} fill={color} stroke="rgba(0,0,0,.35)" strokeWidth={sw / 4} style={{ filter: "brightness(1.12)" }} />}
     </svg>
   );
 }

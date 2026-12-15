@@ -30,6 +30,7 @@ import { CornerHandles, MoveHandles, ResizeHandles, RotateHandles, SnapWarmup } 
 import { PartMesh, useShapesReady } from "./PartMesh";
 import { DirectDrag, grabHandler, pressSelected } from "./DirectDrag";
 import { FaceTools } from "./FaceTools";
+import { pointHover, PointTools } from "./PointTools";
 import { isPlaceTool, isSketchTool } from "../core/partEdit";
 import { EdgeRoundHandles } from "./EdgeHandles";
 import { hasShapeDots, ShapeDots } from "./ShapeDots";
@@ -543,6 +544,7 @@ function Parts() {
   // The part editor's drawing and placing tools take the pointer; the handles step aside.
   const faceTool = !!editTool && (isSketchTool(editTool) || isPlaceTool(editTool)) && !!primary && !isMade(primary);
   const handles = showHandles && !faceTool;
+  const pointTools = showHandles && (editTool === "select" || editTool === "point") && !!primary && !isMade(primary) && !attach;
   return (
     <>
       {visible.map((p) => {
@@ -572,10 +574,12 @@ function Parts() {
       {handles && primary && !attach && edgeRound && <EdgeRoundHandles parts={visible.filter((p) => selection.includes(p.id) && !p.form)} />}
       {handles && primary && !attach && !edgeRound && !editTool && gizmo === "move" && <MoveHandles primary={primary} />}
       {handles && primary && !attach && !editTool && gizmo === "rotate" && <RotateHandles />}
-      {handles && primary && !attach && !edgeRound && selection.length === 1 && gizmo === "move" && <ResizeHandles part={primary} />}
-      {handles && primary && !attach && !edgeRound && selection.length === 1 && gizmo === "move" && !primary.form && <CornerHandles part={primary} />}
+      {handles && primary && !attach && !edgeRound && selection.length === 1 && gizmo === "move" && editTool !== "point" && <ResizeHandles part={primary} />}
+      {/* In the part editor the corners are points you drag (PointTools), so the corner squares step aside. */}
+      {handles && primary && !attach && !edgeRound && selection.length === 1 && gizmo === "move" && !primary.form && !pointTools && <CornerHandles part={primary} />}
       {handles && primary && !attach && selection.length === 1 && gizmo === "move" && hasShapeDots(primary) && <ShapeDots part={primary} />}
       {showHandles && faceTool && primary && !isMade(primary) && <FaceTools part={primary as BoardPart} tool={editTool!} />}
+      {pointTools && <PointTools part={primary as BoardPart} tool={editTool as "select" | "point"} />}
       {!renderMode && <BuildMarkers />}
       {showHandles && primary && !attach && <DimensionLabel part={primary} />}
       {attach?.step === "to" && <AttachMarker point={attach.from.point} normal={attach.from.normal} />}
@@ -670,6 +674,8 @@ function EditorHover() {
       const st = useStore.getState();
       const id = st.editing?.partId;
       if (!last || !id || st.dragging) return;
+      // A corner, an edge or an angled face is under the pointer: it lights up instead.
+      if (pointHover.on) return set(null);
       const r = gl.domElement.getBoundingClientRect();
       ndc.set(((last.x - r.left) / r.width) * 2 - 1, -((last.y - r.top) / r.height) * 2 + 1);
       ray.setFromCamera(ndc, camera);
@@ -813,7 +819,7 @@ function PartLabels() {
 /** "10" tall × 7" round" for a made part. */
 function madeSize(p: Part): string {
   const d = localSize(p).map((x) => formatLength(Math.round(x)));
-  if (p.form?.kind === "turned") return `${d[0]} tall × ${d[2]} round`;
+  if (p.form?.kind === "turned") return d[1] !== d[2] ? `${d[0]} long × ${d[2]} × ${d[1]} oval` : `${d[0]} tall × ${d[2]} round`;
   return `${d[0]} × ${d[2]} × ${d[1]}`;
 }
 

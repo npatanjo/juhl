@@ -306,6 +306,8 @@ export function DirectDrag() {
       if (e.button !== 0 || e.shiftKey || (e.ctrlKey && e.altKey)) return;
       const st = useStore.getState();
       if (st.measuring || st.attach || st.renderMode || st.dragging || st.edgeRound || press.current) return;
+      // In the part editor only the Select tool pushes and pulls faces.
+      if (st.editing && st.editing.tool !== "select") return;
       // In the part editor the part stays put: a drag on any face pushes or pulls that face.
       const editing = !!st.editing;
       const copy = !editing && (e.metaKey || e.ctrlKey);

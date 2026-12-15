@@ -29,7 +29,11 @@ interface ToolDef {
 export const EDIT_TOOLS: { group: string; tools: ToolDef[] }[] = [
   {
     group: "",
-    tools: [{ tool: "select", icon: "pointer", label: "Select", key: "V", hint: "Drag a face to push or pull it; drag a corner square to angle it. Click a cut to edit it." }],
+    tools: [{ tool: "select", icon: "pointer", label: "Select", key: "V", hint: "Drag a face to push or pull it. Drag a corner, an edge or an angled face to move it (Shift-click picks more). Click a cut to edit it." }],
+  },
+  {
+    group: "Shape",
+    tools: [{ tool: "point", icon: "vertex", label: "Point", key: "P", hint: "Click an edge or a face to add a point there, then drag it like a corner. A slope starts at the points you add." }],
   },
   {
     group: "Sketch",

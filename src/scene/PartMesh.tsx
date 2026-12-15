@@ -15,6 +15,7 @@ import { getSpecies } from "../core/species";
 import { toInches } from "../core/units";
 import { useStore } from "../store";
 import { requestFineMesh } from "./fineMesh";
+import { pointHover } from "./PointTools";
 import { BUMP, materialTexture, metalEnvironment } from "./materialTextures";
 import { END_TEX_INCHES, FACE_TEX_INCHES, hashString, woodTexture } from "./woodTextures";
 
@@ -317,7 +318,7 @@ export const PartMesh = memo(function PartMesh({ part, features, selected, snapp
             e.stopPropagation();
             setHovered(true);
             // A selected part can be dragged to move it.
-            if (selected && !render) document.body.style.cursor = "move";
+            if (selected && !render && !pointHover.on) document.body.style.cursor = "move";
           }}
           onPointerOut={() => {
             setHovered(false);

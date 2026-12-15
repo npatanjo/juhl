@@ -82,14 +82,18 @@ fabric, with studio lighting and soft shadows.
 
 You can start in three ways:
 
-- **Add a box or a cylinder.** In the **Add** tab, pick a wood, then click
-  **Box** or **Cylinder** under *Start with a shape*.
+- **Add a box, a cylinder or an oval.** In the **Add** tab, pick a wood, then
+  click **Box**, **Cylinder** or **Oval** under *Start with a shape*.
   - A **box** is any flat or square part: a shelf, a side, a rail, a leg.
     Drag its faces to size it. As you change its thickness it snaps to
     thicknesses you can buy in that wood (3/4", 1-1/2", 8/4 and so on), and a
     label says which lumber that is.
   - A **cylinder** is a straight round part. Drag the dots on it to reshape
     it into a leg, a stem or a vase, or change it to clay or metal.
+  - An **oval** is a flattened round, 2" wide and 1" thick to start: the
+    arms and legs of a mid-century chair. Drag its dots to taper or flare it
+    and set how flat it is in the panel. See
+    [Oval pieces](#oval-pieces).
 
   The new part appears in the view, selected and ready to size. You don't
   choose lumber sizes here. Furnature works out which boards and sheets to buy
@@ -411,9 +415,47 @@ design, just as you left it.
 
 **Select** (V) is the normal tool. The face under the pointer lights up: drag
 it to push or pull that face. An end changes the length, an edge the width,
-and a wide face the thickness, stepping through the lumber sold. The corner
-squares and size dots work as usual. Click a cut in the panel to see it on
-the part; **Delete** removes the picked cut.
+and a wide face the thickness, stepping through the lumber sold. The size
+dots work as usual. Click a cut in the panel to see it on the part;
+**Delete** removes the picked cut.
+
+### Move corners, edges and points
+
+In the part editor every corner of a board shows as a white dot. Point at a
+corner, an edge or a sloped face and it lights up orange; press to pick it
+(it turns blue) and drag to move it. **Shift-click** picks more, so you can
+move several corners at once. Moving corners makes flat, sloped faces: drop
+one top corner to take that corner down, or drag the top edge at an end in
+by the thickness for a 45° end.
+
+- **Which way it moves:** a corner or an edge moves along the length,
+  across the width or through the thickness, whichever is closest to the way
+  you drag. Press **Tab** while dragging to switch. A sloped face moves
+  square to itself and keeps its angle: the faces beside it grow or shrink,
+  and the label says how far it slid along the edges.
+- **Snapping:** a drag stops in line with other corners, flush with a side,
+  at the middle, on the grid, and at clean angles (15°, 22.5°, 30°, 45°, 60°
+  and 75°). The label shows the distance and the angle of the slope. Hold
+  **Alt** to move freely.
+- **Exact moves:** type a number while dragging. Or, with points picked,
+  use the arrows on them: drag one, or click it and type how far.
+- A corner can't go above or below the board (it can't get thicker than the
+  lumber). Pull one past an end or an edge and the part gets longer or wider
+  to hold it.
+- **Put back** (on the label under the picked points) or **Delete** puts
+  picked corners back where they were and removes added points. **Esc**
+  lets go of them.
+
+**Point** (P) adds your own points. Point at an edge or a face: a dot shows
+where the point would go, snapping to the middle, the grid, and in line with
+other points. Click to add it. The editor goes back to Select with the new
+point picked, ready to drag. A slope starts at the points you add: to bevel
+just the last 3/4" of an end, add a point on each top edge 3/4" from the end,
+then pick the two end corners and drag them down.
+
+The panel lists all of this as one **Moved corners** cut. In the plan, a
+slope that runs straight across the board is a saw cut (a bevel or an angled
+rip); any other slope is planed or sanded down to the lines.
 
 ### Sketch on a face
 
@@ -560,6 +602,20 @@ What else each kind has:
   (socket, harp and cord), and a **Wall standard** with **Shelf brackets**.
   Standards have a slot every inch. With the snap step at 1", brackets
   move from slot to slot.
+
+### Oval pieces
+
+A turning can be oval instead of round: the flattened arms and legs of a
+mid-century chair. Under **Section**, pick **Oval**. The **Size** then shows
+**Length**, **Width** (the wide way) and **Thickness** (the flat way). The
+shape editor draws the wide side, so a leg that tapers or an arm that flares
+toward its end keeps its oval all the way along.
+
+Oval pieces aren't turned on a lathe. The plan shapes them by hand: rip a
+blank a little over the width and thickness (glued up if it's too thick for
+one board), cut the side curve on the bandsaw or with a jigsaw, then shape
+the oval with a spokeshave, rasp and block plane, checking it against a
+section gauge you print from the plan.
 
 ### Make a board round
 
@@ -810,10 +866,13 @@ Alt means Option.
 | Ctrl+arrow keys | Turn the view 15° (Shift: 45°) |
 | Double-click | Open an assembly to edit the parts inside it |
 | Enter | Edit the selected part on its own (the part editor); Enter or Esc again when done |
-| In the part editor: V, L, R, C, S | Select, Line, Rectangle, Circle, Curve |
+| In the part editor: V, P, L, R, C, S | Select, Point, Line, Rectangle, Circle, Curve |
 | In the part editor: H, T, A, N, D, G, B, U | Hole, Taper, Angled end, Notch, Dado, Groove, Rabbet, Curved cut |
 | In the part editor: F, K, M | Fillet, Chamfer, Measure |
 | Enter / Backspace while sketching | Close the shape / take back the last point |
+| In the part editor: Shift+click a corner or edge | Pick more corners and points |
+| In the part editor: Tab while dragging a corner | Move it the next way (length, thickness, width) |
+| In the part editor: Delete with points picked | Put the corners back, remove added points |
 | W or G | Move arrows and push/pull dots |
 | Q | Rotate rings (toggle) |
 | Hold E | Rotate rings while held |

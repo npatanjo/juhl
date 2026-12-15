@@ -256,8 +256,10 @@ export function solidMesh(solid: Manifold): MeshData {
     corner[t * 3] = angle((abx * acx + aby * acy + abz * acz) / (lab * lac));
     corner[t * 3 + 1] = angle((-abx * bcx - aby * bcy - abz * bcz) / (lab * lbc));
     corner[t * 3 + 2] = Math.PI - corner[t * 3] - corner[t * 3 + 1];
-    const x = Math.abs(nx), y = Math.abs(ny), z = Math.abs(nz);
-    kinds[t] = x >= y && x >= z ? 0 : y >= z ? 1 : 2;
+    // Which grain it shows. A hair of slack so the two triangles of a face cut at
+    // exactly 45° agree instead of splitting on rounding (it shows as a two-tone face).
+    const x = Math.abs(faceN[t * 3]) + 1e-4, y = Math.abs(faceN[t * 3 + 1]), z = Math.abs(faceN[t * 3 + 2]);
+    kinds[t] = x >= y && x >= z ? 0 : y >= z - 1e-4 ? 1 : 2;
   }
   // Corners around each vertex (triangle * 3 + corner), packed.
   const start = new Uint32Array(nv + 1);

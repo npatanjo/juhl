@@ -65,7 +65,7 @@ export function worldPerPixel(camera: THREE.Camera, at: THREE.Vector3, heightPx:
 }
 
 /** A group whose children are measured in screen pixels (it rescales every frame). */
-function OnScreen({
+export function OnScreen({
   children,
   scale = 1,
   follow,

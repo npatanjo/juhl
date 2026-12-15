@@ -281,7 +281,7 @@ export interface PointMove {
   /** Angle of the cut it makes (see moveAngle). */
   angle: number | null;
   /** What it snapped to. */
-  snap: "grid" | "angle" | "inline" | "side" | null;
+  snap: "grid" | "angle" | "inline" | "side" | "middle" | null;
 }
 
 export interface PointMoveOptions {
@@ -312,26 +312,34 @@ export function movePoints(start: Vec3[], sel: number[], axis: Axis, raw: number
     const pts = at(delta);
     return { delta, pts, angle: moveAngle(pts, sel, axis, d), snap };
   };
+  // Through the thickness the points stay inside the board (it can't get thicker than its stock).
+  let lo = -Infinity;
+  let hi = Infinity;
+  if (axis === 1)
+    for (const i of sel) {
+      lo = Math.max(lo, -start[i][1]);
+      hi = Math.min(hi, d[1] - start[i][1]);
+    }
+  const inRange = (delta: number) => delta >= lo && delta <= hi;
+  raw = Math.max(lo, Math.min(hi, raw));
   if (o.free || !sel.length) return result(Math.round(raw), null);
   const lead = start[sel[0]][axis];
   // Lining up with another point or a side of the box.
-  const targets: { v: number; kind: "inline" | "side" }[] = [];
+  const targets: { v: number; kind: "inline" | "side" | "middle" }[] = [];
   start.forEach((p, i) => {
     if (!sel.includes(i)) targets.push({ v: p[axis], kind: "inline" });
   });
-  targets.push({ v: 0, kind: "side" }, { v: d[axis], kind: "side" }, { v: Math.round(d[axis] / 2), kind: "side" });
-  let best: { delta: number; kind: "inline" | "side" } | null = null;
+  targets.push({ v: 0, kind: "side" }, { v: d[axis], kind: "side" }, { v: Math.round(d[axis] / 2), kind: "middle" });
+  let best: { delta: number; kind: "inline" | "side" | "middle" } | null = null;
   for (const t of targets) {
     const delta = t.v - lead;
-    if (delta === 0) continue;
+    if (delta === 0 || !inRange(delta)) continue;
     if (Math.abs(delta - raw) <= o.reach && (!best || Math.abs(delta - raw) < Math.abs(best.delta - raw))) best = { delta, kind: t.kind };
   }
   // Common angles: try each whole tick within reach and keep the one closest to a round angle.
   if (o.angles !== false) {
     let ang: { delta: number; err: number } | null = null;
-    const lo = Math.round(raw - o.reach);
-    const hi = Math.round(raw + o.reach);
-    for (let delta = lo; delta <= hi; delta++) {
+    for (let delta = Math.max(lo, Math.round(raw - o.reach)); delta <= Math.min(hi, Math.round(raw + o.reach)); delta++) {
       if (delta === 0) continue;
       const a = moveAngle(at(delta), sel, axis, d);
       if (a === null) continue;
@@ -345,7 +353,73 @@ export function movePoints(start: Vec3[], sel: number[], axis: Axis, raw: number
   }
   if (best) return result(best.delta, best.kind);
   const g = Math.max(1, o.grid);
-  return result(Math.round(raw / g) * g, "grid");
+  const snapped = Math.round(raw / g) * g;
+  return result(inRange(snapped) ? snapped : Math.round(raw), "grid");
+}
+
+/**
+ * Push or pull an angled face square to itself by about `delta` ticks (out is
+ * positive), keeping its slope, the way a face moves in a modeler: each of
+ * its points slides along the edge that leads away from the face, so the
+ * faces next to it stretch or shrink. The move stops short of folding an edge
+ * over and of leaving the board's thickness. With a `step`, how far the
+ * points slide along their edges snaps to it; with `slide`, `delta` is that
+ * slide rather than the distance square to the face. Returns the points (rounded to
+ * whole ticks), how far the face really moved square to itself, and how far
+ * its first point slid.
+ */
+export function moveFace(pts: Vec3[], h: Hull, face: number, delta: number, d: Dims, o: { step?: number; slide?: boolean } = {}): { pts: Vec3[]; delta: number; slide: number } {
+  const step = o.step ?? 0;
+  const f = h.faces[face];
+  const nLen = Math.hypot(...f.n);
+  const on = new Set(f.on);
+  // For each point on the face: the edge it slides along (from its far end through it).
+  const slides: { i: number; u: Vec3; nu: number }[] = [];
+  for (const i of f.on) {
+    let best: { u: Vec3; nu: number; score: number } | null = null;
+    for (const e of h.edges) {
+      const j = e.a === i ? e.b : e.b === i ? e.a : -1;
+      if (j < 0 || on.has(j)) continue;
+      const u = sub(pts[i], pts[j]);
+      const nu = dot(f.n, u);
+      if (nu <= 0) continue;
+      const score = nu / Math.hypot(...u);
+      if (!best || score > best.score) best = { u, nu, score };
+    }
+    // A point with no edge leading off the face moves square to it.
+    slides.push(best ? { i, u: best.u, nu: best.nu } : { i, u: f.n, nu: dot(f.n, f.n) });
+  }
+  // How far it can go: not past the far end of any edge, and not out of the thickness.
+  let lo = -Infinity;
+  let hi = Infinity;
+  for (const s of slides) {
+    // t = delta * nLen / nu; keep t > -1 (a tick short).
+    lo = Math.max(lo, (-s.nu / nLen) * (1 - 1 / Math.max(2, Math.hypot(...s.u))));
+    const uy = s.u[1];
+    if (uy !== 0) {
+      const tA = (0 - pts[s.i][1]) / uy;
+      const tB = (d[1] - pts[s.i][1]) / uy;
+      const [tLo, tHi] = tA < tB ? [tA, tB] : [tB, tA];
+      lo = Math.max(lo, (tLo * s.nu) / nLen);
+      hi = Math.min(hi, (tHi * s.nu) / nLen);
+    }
+  }
+  // How far the first point slides along its edge for a move of `x`, and back.
+  const ref = slides[0];
+  const perSlide = ref ? (ref.nu / nLen) / Math.hypot(...ref.u) : 1;
+  // `slide`: the move is given as how far the points slide (a typed distance).
+  let dd = Math.max(lo, Math.min(hi, o.slide ? delta * perSlide : delta));
+  if (step > 0 && ref) {
+    // Snap how far it slides along the edges (what you'd measure on the wood), not the square distance.
+    const snapped = (Math.round(dd / perSlide / step) * step) * perSlide;
+    if (snapped >= lo && snapped <= hi) dd = snapped;
+  }
+  const out = pts.map((p) => [...p] as Vec3);
+  for (const s of slides) {
+    const t = (dd * nLen) / s.nu;
+    out[s.i] = [0, 1, 2].map((k) => Math.round(pts[s.i][k] + t * s.u[k])) as Vec3;
+  }
+  return { pts: out, delta: dd, slide: dd / perSlide };
 }
 
 /**
@@ -374,4 +448,83 @@ export function placePoints(pts: Vec3[], d: Dims): { pts: Vec3[]; grow: { end1: 
  */
 export function pointOnEdge(pts: Vec3[], a: number, b: number, t: number): Vec3 {
   return [0, 1, 2].map((i) => Math.round(pts[a][i] + (pts[b][i] - pts[a][i]) * t)) as Vec3;
+}
+
+/* ---------- Picking on the shape ---------- */
+
+/** Where a ray (local ticks, from outside) enters the shape: the face it goes in through and how far along. */
+export function rayEnters(h: Hull, o: Vec3, dir: Vec3): { face: number; t: number } | null {
+  let tIn = -Infinity;
+  let tOut = Infinity;
+  let face = -1;
+  for (let i = 0; i < h.faces.length; i++) {
+    const f = h.faces[i];
+    const nd = dot(f.n, dir);
+    const no = dot(f.n, o) - f.c;
+    if (Math.abs(nd) < 1e-12) {
+      if (no > 0) return null;
+      continue;
+    }
+    const t = -no / nd;
+    if (nd < 0) {
+      if (t > tIn) {
+        tIn = t;
+        face = i;
+      }
+    } else if (t < tOut) tOut = t;
+  }
+  if (face < 0 || tIn > tOut || tIn <= 0) return null;
+  return { face, t: tIn };
+}
+
+export interface SnappedPoint {
+  v: Vec3;
+  label?: string;
+}
+
+/** A point on the edge from a to b, `s` ticks from a: the middle when close, else on the grid. */
+export function snapOnEdge(pts: Vec3[], a: number, b: number, s: number, grid: number, reach: number): SnappedPoint {
+  const len = Math.hypot(...sub(pts[b], pts[a]));
+  if (len < 1) return { v: pts[a] };
+  let at = Math.max(0, Math.min(len, s));
+  let label: string | undefined;
+  const g = Math.max(1, grid);
+  if (Math.abs(at - len / 2) <= reach) {
+    at = len / 2;
+    label = "Middle";
+  } else if (at <= len / 2) at = Math.round(at / g) * g;
+  // On the grid from whichever corner is nearer.
+  else at = len - Math.round((len - at) / g) * g;
+  at = Math.max(0, Math.min(len, at));
+  return { v: pointOnEdge(pts, a, b, at / len), label };
+}
+
+/**
+ * A point on a face of the shape near `p` (local ticks): the two coordinates
+ * most along the face snap to the box's sides and middle, to other points (in
+ * line), or to the grid; the third keeps it on the face.
+ */
+export function snapOnShapeFace(p: Vec3, face: HullFace, pts: Vec3[], d: Dims, grid: number, reach: number): SnappedPoint {
+  const n = face.n;
+  const drop = [0, 1, 2].reduce((b, i) => (Math.abs(n[i]) > Math.abs(n[b]) ? i : b), 0);
+  const v = [...p] as Vec3;
+  const labels: string[] = [];
+  for (const ax of [0, 1, 2].filter((i) => i !== drop)) {
+    const marks: [number, string][] = [
+      [0, "On an edge"],
+      [d[ax], "On an edge"],
+      [d[ax] / 2, "Middle"],
+      ...pts.map((q): [number, string] => [q[ax], "In line"]),
+    ];
+    let best: [number, string] | null = null;
+    for (const m of marks) if (Math.abs(p[ax] - m[0]) <= reach && (!best || Math.abs(p[ax] - m[0]) < Math.abs(p[ax] - best[0]))) best = m;
+    if (best) {
+      v[ax] = Math.round(best[0]);
+      labels.push(best[1]);
+    } else v[ax] = Math.round(p[ax] / Math.max(1, grid)) * Math.max(1, grid);
+  }
+  const others = [0, 1, 2].filter((i) => i !== drop);
+  v[drop] = Math.round((face.c - n[others[0]] * v[others[0]] - n[others[1]] * v[others[1]]) / n[drop]);
+  const label = labels.includes("Middle") ? "Middle" : labels.includes("In line") ? "In line" : labels[0];
+  return label ? { v, label } : { v };
 }

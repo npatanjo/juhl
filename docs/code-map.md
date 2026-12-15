@@ -32,15 +32,26 @@ file, or changes a key type or flow below, updates this map in the same commit.
   `localToWorld` / `worldToLocal` / `partMatrix` / `partWorldBox` convert.
 - **Feature** (`core/features.ts`): cuts in part-local ticks (end-cut, taper,
   notch, dado, groove, rabbet, mortise, hole, edge-profile, arc, profile
-  sketch, part-cut). `cuttersFor()` turns them into cutter shapes;
+  sketch, part-cut, facets). `cuttersFor()` turns them into cutter shapes;
   `describeFeature`, `featureIssues`, `defaultFeature`, `setEdgeRound`.
   A new feature type is a compile error until `shape.ts`, `steps.ts`,
   `drawing.ts`, `mirror.ts`, `reshape.ts` and `joints.ts` handle it.
+- **Facets** (moved corners, `core/facets.ts`): a board shaped by the convex
+  hull of its box corners plus added points, so every face is flat (one cut
+  per sloped face, `plane` cutters). Points are stored per axis from the
+  nearer side (`FacetPoint.far`) so they follow resizes; `shapePoints` reads
+  them, `withShapePoints` writes them, `shapeWithPoints` (`core/partEdit.ts`)
+  grows the part when a point goes past an end or edge. `movePoints` /
+  `moveFace` do the snapped drags.
 - **Joint** (`core/model.ts`, logic in `core/joints.ts`): joint cuts are derived
   from joints (`partFeatures(part, joints, byId)`), never stored on parts.
 - **Form** (`core/forms/types.ts`): `FORMS` table of `FormDef`s; shapes are
   stored at the part's size, starting at 0. `fitMadePart` (`core/madeEdit.ts`,
-  called from the store's `reconcile`) keeps shape and size in step.
+  called from the store's `reconcile`) keeps shape and size in step; during a
+  drag `reconcile` fits against the drag's start (`dragBase`), and live dot
+  drags build from the start part (`dragShapeDot`). A turned form with
+  `flat` (permille) is oval: `ovalRatio`, planned as `shaped-wood`
+  (`core/made/shaped.ts`).
 - **Tool** (`core/tools.ts`): the tool library, saved in localStorage;
   `DEFAULTS_VERSION` + `upgradeDefaults` turn new defaults on once;
   `routerBitSizes`, `hasRouterBit`.
@@ -82,7 +93,9 @@ file, or changes a key type or flow below, updates this map in the same commit.
 | Orbit, pan, zoom, trackpad gestures, view keys | `scene/Navigation.tsx` (buttons, wheel, `orbitView`), `ui/App.tsx` (Space, Ctrl/⌘+1–8, Ctrl/⌘+arrows), `ViewController` in `scene/Scene.tsx` (`aimView`) |
 | Box select | `ui/Marquee.tsx` (left-drag on empty space; `viewRef.pressHits()` tells a press on a part from one on empty space) |
 | Round edges / chamfer in 3D | `scene/EdgeHandles.tsx` (store `edgeShape`), `core/features.ts` `setEdgeProfile`, `core/edgeChain.ts` (edges that carry on across a joint) |
-| Part editor (one part full screen, modeling tools) | `ui/PartEditor.tsx` (palette `EDIT_TOOLS`, bottom bar, Copy cuts to…), `scene/FaceTools.tsx` (sketch on a face in 3D, depth push, click-to-place cuts), `core/partEdit.ts` (`sketchCut`, `snapOnFace`, `placeCut`, `matchingParts`, `copyCuts`, `mirrorAxesFor`), store `editing` / `editPart` / `leaveEditor` / `setEditTool`, editor keys in `editorKey` (`ui/App.tsx`), face hover in `EditorHover` (`scene/Scene.tsx`) |
+| Part editor (one part full screen, modeling tools) | `ui/PartEditor.tsx` (palette `EDIT_TOOLS`, bottom bar, Copy cuts to…), `scene/FaceTools.tsx` (sketch on a face in 3D, depth push, click-to-place cuts), `core/partEdit.ts` (`sketchCut`, `snapOnFace`, `placeCut`, `matchingParts`, `copyCuts`, `mirrorAxesFor`, `shapeWithPoints`), store `editing` / `editPart` / `leaveEditor` / `setEditTool`, editor keys in `editorKey` (`ui/App.tsx`), face hover in `EditorHover` (`scene/Scene.tsx`) |
+| Corners, edges and points in the part editor (pick, drag, Point tool, arrows) | `scene/PointTools.tsx` (hover/pick on screen, drags, hints), `core/facets.ts` (hull, snapping, `moveFace`, `rayEnters`, `snapOnEdge`, `snapOnShapeFace`), store `editPoints` / `pickPoints` / `setShapePoints`; plan steps in `core/steps.ts` `facetOps` |
+| Oval (flattened) turnings | `core/forms/turned.ts` (`flat`, `ovalRatio`, `flatFor`), `core/made/shaped.ts` (plan), Section/Thickness in `ui/MadeEditor.tsx`, Add tile in `ui/LeftPanel.tsx` (`madePart("oval")`) |
 | Camera framing (fit, Space, view keys) | `ViewController` in `scene/Scene.tsx`: `fitView` fits the box corners into the space `viewInsets` leaves between the panels |
 | Attach face to face | `pickAttachFace` / `withFace` in `scene/Scene.tsx`, `core/snapping.ts` (`faceAt`, `alignedMate`), `mateParts` in `store.ts` |
 | View cube (bottom right) | `ViewCube` in `scene/Scene.tsx`, colors in `ui/theme.ts` |

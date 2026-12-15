@@ -10,7 +10,8 @@ import {
   writeAutosave,
 } from "../io/files";
 import * as THREE from "three";
-import { isMade } from "../core/model";
+import { putBack, shapePoints } from "../core/facets";
+import { isMade, localSize } from "../core/model";
 import { orbitView } from "../scene/Navigation";
 import { partAtScreen, Scene, viewRef } from "../scene/Scene";
 import { useStore, type ViewName } from "../store";
@@ -74,6 +75,7 @@ function editorKey(e: KeyboardEvent, k: string): boolean {
   if (k === "escape") {
     if (st.measuring) st.setViewOption({ measuring: false });
     else if (ed.tool !== "select") st.setEditTool("select");
+    else if (st.editPoints.length) st.pickPoints([]);
     else if (st.selectedFeature) st.selectFeature(null);
     else st.leaveEditor();
     return true;
@@ -86,6 +88,15 @@ function editorKey(e: KeyboardEvent, k: string): boolean {
   }
   if (k === "delete" || k === "backspace") {
     e.preventDefault();
+    const part = st.project.parts.find((p) => p.id === ed.partId);
+    if (st.editPoints.length && part && !isMade(part)) {
+      // Picked corners go back where they were; added points go away.
+      const d = localSize(part);
+      const pts = shapePoints(part.features, d);
+      st.setShapePoints(part.id, putBack(pts, st.editPoints.filter((i) => i < pts.length), d));
+      st.pickPoints([]);
+      return true;
+    }
     const f = st.selectedFeature;
     if (f) st.removeFeature(f.partId, f.featureId);
     return true;

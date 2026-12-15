@@ -54,7 +54,7 @@ export function MadeCard({ g, tools, ops }: { g: MadeGroup; tools: Tool[]; ops: 
           <b>{name}</b>
           {g.qty > 1 && <span className="muted"> × {g.qty}</span>}
           <div className="muted small">
-            {g.title} · {ROUND[g.kind] ? `${fl(g.dims[0])} tall, ${fl(g.dims[2])} round` : `${fl(g.dims[0])} × ${fl(g.dims[2])}`}
+            {g.title} · {ROUND[g.kind] ? `${fl(g.dims[0])} tall, ${fl(g.dims[2])} round` : g.kind === "shaped-wood" ? `${fl(g.dims[0])} long, ${fl(g.dims[2])} × ${fl(g.dims[1])} oval` : `${fl(g.dims[0])} × ${fl(g.dims[2])}`}
           </div>
         </div>
         {g.route !== "make" && <span className="badge route">{ROUTE[g.route]}</span>}
