@@ -44,7 +44,7 @@ every change, so:
   `tests/`. UI is in `src/ui/`, the 3D view in `src/scene/`.
 - Open the app with `?debug` to get `window.__furnature` (store, camera, scene,
   gl, three (R3F state getter), toScreen, templates, templateDefaults,
-  examples) for browser testing. Insert a template with
+  examples, partToScreen) for browser testing. Insert a template with
   `store.getState().insertTemplate(t.build(templateDefaults(t)))`.
 
 ## Keeping drags smooth

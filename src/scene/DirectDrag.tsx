@@ -13,6 +13,8 @@
  *   selected as it goes), as in Shapr3D. The view turns with the right
  *   button, so a left drag is always an edit.
  * - Hold Ctrl (⌘ on a Mac) as you start dragging to drag a copy instead.
+ * - In the part editor the part stays put and a drag on any face pushes or
+ *   pulls that face, no picking first.
  * - While moving, type a number for an exact distance in the direction
  *   you're dragging; Enter applies it, Esc cancels.
  */
@@ -126,6 +128,8 @@ export function DirectDrag() {
       const part = st.project.parts.find((x) => x.id === p.id);
       if (!part) return false;
       p.part = part;
+      // The part editor never moves the part, only its faces.
+      if (st.editing && (!p.face || isMade(part))) return false;
       if (p.face && st.selection.length === 1 && !isMade(part)) {
         const f = p.face;
         if (f === "face1" || f === "face2") {
@@ -302,14 +306,16 @@ export function DirectDrag() {
       if (e.button !== 0 || e.shiftKey || (e.ctrlKey && e.altKey)) return;
       const st = useStore.getState();
       if (st.measuring || st.attach || st.renderMode || st.dragging || st.edgeRound || press.current) return;
-      const copy = e.metaKey || e.ctrlKey;
+      // In the part editor the part stays put: a drag on any face pushes or pulls that face.
+      const editing = !!st.editing;
+      const copy = !editing && (e.metaKey || e.ctrlKey);
       // A touch selects, right away, without waiting for the button to come up.
       if (!copy && !st.selection.includes(id)) {
         st.select(id);
         pressSelected.id = id;
       } else pressSelected.id = null;
       const face = e.face ? faceFromNormal([e.face.normal.x, e.face.normal.y, e.face.normal.z]) : null;
-      const picked = !copy && st.selection.includes(id) && st.pickedFace?.partId === id && st.pickedFace.face === face ? face : null;
+      const picked = editing ? face : !copy && st.selection.includes(id) && st.pickedFace?.partId === id && st.pickedFace.face === face ? face : null;
       // Hold the view still: this press belongs to the part.
       if (controls) controls.enabled = false;
       press.current = { id, x: e.nativeEvent.clientX, y: e.nativeEvent.clientY, pointerId: e.pointerId, origin: e.point.clone(), face: picked, started: false, copy };

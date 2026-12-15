@@ -283,6 +283,71 @@ const P: Record<string, ReactNode> = {
       <path d="m13 6 2 2-2 2" />
     </>
   ),
+  pointer: <path d="M5 3.5v12l3.4-3.2 2.4 5 2.1-1-2.4-4.9H15z" />,
+  line: (
+    <>
+      <path d="M4.5 15.5 15.5 4.5" />
+      <circle cx="4.5" cy="15.5" r="1.3" />
+      <circle cx="15.5" cy="4.5" r="1.3" />
+    </>
+  ),
+  rect: <rect x="3.5" y="5" width="13" height="10" rx="0.6" />,
+  circle: (
+    <>
+      <circle cx="10" cy="10" r="6.2" />
+      <path d="M10 10h6.2" />
+    </>
+  ),
+  curve: (
+    <>
+      <path d="M3.5 15c2-7 4.5-8.5 6.5-5s4.5 2 6.5-5" />
+      <circle cx="3.5" cy="15" r="1.1" />
+      <circle cx="16.5" cy="5" r="1.1" />
+    </>
+  ),
+  hole: (
+    <>
+      <path d="M3 7.5 10 4.5l7 3v5l-7 3-7-3z" />
+      <ellipse cx="10" cy="7.6" rx="2.4" ry="1.1" />
+      <path d="M7.6 7.6v3.2M12.4 7.6v3.2" strokeDasharray="1.2 1.4" />
+    </>
+  ),
+  holeRow: (
+    <>
+      <rect x="3" y="7" width="14" height="6" rx="0.8" />
+      <circle cx="6.5" cy="10" r="1" />
+      <circle cx="10" cy="10" r="1" />
+      <circle cx="13.5" cy="10" r="1" />
+    </>
+  ),
+  taper: <path d="M6 3.5h8l-2.5 13h-3z" />,
+  miter: <path d="M3.5 6.5h13l-5 7h-8z" />,
+  notch: <path d="M3.5 6h4v3.5h5V6h4v8h-13z" />,
+  dado: <path d="M3 7h5.5v3h3V7H17v6.5H3z" />,
+  groove: (
+    <>
+      <path d="M3 6.5h14v7H3z" />
+      <path d="M3 9.2h14M3 10.8h14" />
+    </>
+  ),
+  rabbet: <path d="M3.5 6.5H13v3h3.5v4h-13z" />,
+  arc: <path d="M3 6.5h14v7h-2.5c-.6-2.6-2.4-4-4.5-4s-3.9 1.4-4.5 4H3z" />,
+  chamfer: <path d="M4 16V8l4-4h8" />,
+  fillet: <path d="M4 16V9.5A5.5 5.5 0 0 1 9.5 4H16" />,
+  editPart: (
+    <>
+      <path d="M3 8.5 10 5.5l5 2" />
+      <path d="M3 8.5v5l7 3V11.5zM10 11.5l1.8-.8" />
+      <path d="m12.5 14.5 5-5-1.6-1.6-5 5-.5 2.1z" />
+    </>
+  ),
+  copyTo: (
+    <>
+      <rect x="3" y="3" width="9" height="9" rx="1.2" />
+      <path d="M8 15.5h8.5V7" />
+      <path d="m14 13.5 2.5 2-2.5 2" />
+    </>
+  ),
   warn: (
     <>
       <path d="M10 3.2 17.5 16.3H2.5z" />

@@ -16,11 +16,11 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode
 import * as THREE from "three";
 import { logLine } from "../io/log";
 import { getStock } from "../core/catalog";
-import { faceFromNormal, featuresKey, type Feature } from "../core/features";
+import { faceFromNormal, featuresKey, type FaceId, type Feature } from "../core/features";
 import { center, size, unionBoxes, type Box, type Vec3 } from "../core/geometry";
 import { partFeatures, screwPlacements } from "../core/joints";
 import { partLabels } from "../core/plan";
-import { localSize, localToWorld, partWorldBox, worldToLocal, type Joint, type Part } from "../core/model";
+import { isMade, localSize, localToWorld, partWorldBox, worldToLocal, type BoardPart, type Joint, type Part } from "../core/model";
 import { faceAt, worldSolid, type FacePick } from "../core/snapping";
 import { formatLength, inches, toInches } from "../core/units";
 import { useStore } from "../store";
@@ -29,6 +29,8 @@ import { EXAMPLES } from "../examples";
 import { CornerHandles, MoveHandles, ResizeHandles, RotateHandles, SnapWarmup } from "./Handles";
 import { PartMesh, useShapesReady } from "./PartMesh";
 import { DirectDrag, grabHandler, pressSelected } from "./DirectDrag";
+import { FaceTools } from "./FaceTools";
+import { isPlaceTool, isSketchTool } from "../core/partEdit";
 import { EdgeRoundHandles } from "./EdgeHandles";
 import { hasShapeDots, ShapeDots } from "./ShapeDots";
 import { BuildMarkers } from "./BuildMarkers";
@@ -85,7 +87,11 @@ export function Scene() {
       shadows
       dpr={[1, 2]}
       onPointerMissed={(e) => {
-        if (e.type === "click" && !e.shiftKey && !useStore.getState().measuring) select(null);
+        const st = useStore.getState();
+        if (e.type !== "click" || e.shiftKey || st.measuring) return;
+        // In the part editor the part stays selected; a click off it just drops the picked cut or face.
+        if (st.editing) return st.setViewOption({ pickedFace: null }), st.selectFeature(null);
+        select(null);
       }}
       gl={{ preserveDrawingBuffer: true, antialias: true }}
       onCreated={({ gl }) => {
@@ -106,6 +112,7 @@ export function Scene() {
       <ShadowUpdates />
       {!renderMode && <SnapWarmup />}
       {!renderMode && <DirectDrag />}
+      {!renderMode && <EditorHover />}
       <Screws />
       <PartLabels />
       <MeasureTool />
@@ -280,8 +287,10 @@ function ViewController() {
     let pos: THREE.Vector3;
     let zoom = (camera as THREE.OrthographicCamera).zoom ?? 1;
     if (camera instanceof THREE.PerspectiveCamera) {
-      const dist = (radius / Math.sin(THREE.MathUtils.degToRad(camera.fov / 2))) * 1.3;
-      pos = target.clone().add(dir.multiplyScalar(dist));
+      // Frame the parts in the part of the view the panels leave open, not behind them.
+      const fit = fitView(camera, box, target, dir, radius, viewInsets());
+      target.copy(fit.target);
+      pos = fit.target.clone().add(dir.multiplyScalar(fit.distance));
     } else {
       pos = target.clone().add(dir.multiplyScalar(1000));
       const [w, h] =
@@ -463,6 +472,7 @@ function Parts() {
   const gizmo = useStore((s) => s.gizmo);
   const attach = useStore((s) => s.attach);
   const edgeRound = useStore((s) => s.edgeRound);
+  const editTool = useStore((s) => s.editing?.tool ?? null);
   const primaryId = selection[selection.length - 1];
   const byId = useMemo(() => new Map(parts.map((p) => [p.id, p])), [parts]);
   // Each part's joints, so working out a part's cuts doesn't scan every joint in the design.
@@ -530,6 +540,9 @@ function Parts() {
   const visible = parts.filter((p) => !p.hidden && (!isolated || isolated.includes(p.id)));
   const primary = visible.find((p) => p.id === primaryId);
   const showHandles = !renderMode;
+  // The part editor's drawing and placing tools take the pointer; the handles step aside.
+  const faceTool = !!editTool && (isSketchTool(editTool) || isPlaceTool(editTool)) && !!primary && !isMade(primary);
+  const handles = showHandles && !faceTool;
   return (
     <>
       {visible.map((p) => {
@@ -556,12 +569,13 @@ function Parts() {
           />
         );
       })}
-      {showHandles && primary && !attach && edgeRound && <EdgeRoundHandles parts={visible.filter((p) => selection.includes(p.id) && !p.form)} />}
-      {showHandles && primary && !attach && !edgeRound && gizmo === "move" && <MoveHandles primary={primary} />}
-      {showHandles && primary && !attach && gizmo === "rotate" && <RotateHandles />}
-      {showHandles && primary && !attach && !edgeRound && selection.length === 1 && gizmo === "move" && <ResizeHandles part={primary} />}
-      {showHandles && primary && !attach && !edgeRound && selection.length === 1 && gizmo === "move" && !primary.form && <CornerHandles part={primary} />}
-      {showHandles && primary && !attach && selection.length === 1 && gizmo === "move" && hasShapeDots(primary) && <ShapeDots part={primary} />}
+      {handles && primary && !attach && edgeRound && <EdgeRoundHandles parts={visible.filter((p) => selection.includes(p.id) && !p.form)} />}
+      {handles && primary && !attach && !edgeRound && !editTool && gizmo === "move" && <MoveHandles primary={primary} />}
+      {handles && primary && !attach && !editTool && gizmo === "rotate" && <RotateHandles />}
+      {handles && primary && !attach && !edgeRound && selection.length === 1 && gizmo === "move" && <ResizeHandles part={primary} />}
+      {handles && primary && !attach && !edgeRound && selection.length === 1 && gizmo === "move" && !primary.form && <CornerHandles part={primary} />}
+      {handles && primary && !attach && selection.length === 1 && gizmo === "move" && hasShapeDots(primary) && <ShapeDots part={primary} />}
+      {showHandles && faceTool && primary && !isMade(primary) && <FaceTools part={primary as BoardPart} tool={editTool!} />}
       {!renderMode && <BuildMarkers />}
       {showHandles && primary && !attach && <DimensionLabel part={primary} />}
       {attach?.step === "to" && <AttachMarker point={attach.from.point} normal={attach.from.normal} />}
@@ -627,6 +641,141 @@ function AttachMarker({ point, normal }: { point: Vec3; normal: Vec3 }) {
       </mesh>
     </group>
   );
+}
+
+/**
+ * In the part editor with the Select tool, the face under the pointer lights
+ * up, so you can see what a drag will push or pull (as in Shapr3D). Checked
+ * once a frame at most, and the store only hears about it when the face
+ * changes.
+ */
+function EditorHover() {
+  const on = useStore((s) => !!s.editing && s.editing.tool === "select" && !s.measuring && !s.dragging);
+  const camera = useThree((s) => s.camera);
+  const gl = useThree((s) => s.gl);
+  const scene = useThree((s) => s.scene);
+  useEffect(() => {
+    if (!on) return;
+    const ray = new THREE.Raycaster();
+    const ndc = new THREE.Vector2();
+    let frame = 0;
+    let last: { x: number; y: number } | null = null;
+    const set = (h: { partId: string; face: FaceId } | null) => {
+      const cur = useStore.getState().hoverFace;
+      if (cur?.partId === h?.partId && cur?.face === h?.face) return;
+      useStore.getState().setViewOption({ hoverFace: h });
+    };
+    const check = () => {
+      frame = 0;
+      const st = useStore.getState();
+      const id = st.editing?.partId;
+      if (!last || !id || st.dragging) return;
+      const r = gl.domElement.getBoundingClientRect();
+      ndc.set(((last.x - r.left) / r.width) * 2 - 1, -((last.y - r.top) / r.height) * 2 + 1);
+      ray.setFromCamera(ndc, camera);
+      const meshes: THREE.Object3D[] = [];
+      scene.traverse((o) => {
+        if ((o as THREE.Mesh).isMesh && o.userData.partId === id) meshes.push(o);
+      });
+      const hit = ray.intersectObjects(meshes, false)[0];
+      if (!hit?.face) return set(null);
+      const n = hit.face.normal.clone().transformDirection(hit.object.matrixWorld);
+      const part = st.project.parts.find((p) => p.id === id);
+      if (!part) return set(null);
+      // The normal in the part's own axes picks the face of its box.
+      const o = localToWorld(part, [0, 0, 0]);
+      const local: Vec3 = [0, 0, 0];
+      for (let i = 0; i < 3; i++) {
+        const e: Vec3 = [0, 0, 0];
+        e[i] = 64;
+        const w = localToWorld(part, e);
+        local[i] = ((w[0] - o[0]) * n.x + (w[1] - o[1]) * n.y + (w[2] - o[2]) * n.z) / 64;
+      }
+      set({ partId: id, face: faceFromNormal(local) });
+    };
+    const move = (e: PointerEvent) => {
+      if (e.target !== gl.domElement) {
+        last = null;
+        return set(null);
+      }
+      last = { x: e.clientX, y: e.clientY };
+      if (!frame) frame = requestAnimationFrame(check);
+    };
+    window.addEventListener("pointermove", move, { passive: true });
+    return () => {
+      window.removeEventListener("pointermove", move);
+      if (frame) cancelAnimationFrame(frame);
+      set(null);
+    };
+  }, [on, camera, gl, scene]);
+  return null;
+}
+
+/** How much of the 3D view the floating panels cover at its left and right (pixels). */
+function viewInsets(): { left: number; right: number; width: number } {
+  const vp = viewRef.canvas?.getBoundingClientRect();
+  if (!vp || typeof document === "undefined") return { left: 0, right: 0, width: 1 };
+  let left = 0;
+  let right = 0;
+  for (const el of document.querySelectorAll(".float.left-panel, .float.tool-palette")) {
+    const r = el.getBoundingClientRect();
+    if (r.width > 0 && r.height > 0) left = Math.max(left, r.right - vp.left);
+  }
+  for (const el of document.querySelectorAll(".right-dock > *")) {
+    const r = el.getBoundingClientRect();
+    if (r.width > 0 && r.height > 0) right = Math.max(right, vp.right - r.left);
+  }
+  // Never let the panels squeeze the open part below half the view.
+  const room = vp.width * 0.5;
+  if (left + right > room) {
+    const k = room / (left + right);
+    left *= k;
+    right *= k;
+  }
+  return { left, right, width: vp.width };
+}
+
+/**
+ * Where the camera looks and how far back it goes, looking along -`dir`, so
+ * every corner of `box` (ticks) fits in about 80% of the view left open
+ * between the panels. Fitting the corners rather than a ball around them
+ * frames long, thin parts (a rail, a leg) close up instead of lost in the
+ * middle; the aim shifts sideways so they sit in the middle of the open space.
+ */
+function fitView(
+  camera: THREE.PerspectiveCamera,
+  box: Box,
+  center: THREE.Vector3,
+  dir: THREE.Vector3,
+  radius: number,
+  insets: { left: number; right: number; width: number },
+): { target: THREE.Vector3; distance: number } {
+  const fill = 0.8;
+  const tanV = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+  const tanHFull = tanV * camera.aspect;
+  const open = Math.max(0.3, 1 - (insets.left + insets.right) / insets.width);
+  const tanH = tanHFull * open * fill;
+  const back = dir.clone().normalize();
+  const right = new THREE.Vector3(0, 1, 0).cross(back);
+  if (right.lengthSq() < 1e-8) right.set(1, 0, 0);
+  right.normalize();
+  const up = back.clone().cross(right).normalize();
+  let d = 0;
+  for (let i = 0; i < 8; i++) {
+    const p = new THREE.Vector3(
+      toInches(i & 1 ? box.max[0] : box.min[0]),
+      toInches(i & 2 ? box.max[1] : box.min[1]),
+      toInches(i & 4 ? box.max[2] : box.min[2]),
+    ).sub(center);
+    const near = p.dot(back);
+    d = Math.max(d, near + Math.abs(p.dot(right)) / tanH, near + Math.abs(p.dot(up)) / (tanV * fill));
+  }
+  // Never so close that a small part fills the screen edge to edge, nor inside the box.
+  const distance = Math.max(d, radius * 0.6 + 6, 18);
+  // The middle of the open space, as a fraction of the view from its middle (-1 left, 1 right).
+  const mid = (insets.left + (insets.width - insets.right)) / insets.width - 1;
+  const target = center.clone().addScaledVector(right, -mid * distance * tanHFull);
+  return { target, distance };
 }
 
 /** Cut list letters floating on each part (the same letters as the plan). */
@@ -874,6 +1023,14 @@ function ViewBridge() {
       scene,
       toScreen: (x: number, y: number, z: number) => {
         const v = new THREE.Vector3(x, y, z).project(camera);
+        const r = gl.domElement.getBoundingClientRect();
+        return { x: r.left + ((v.x + 1) / 2) * r.width, y: r.top + ((1 - v.y) / 2) * r.height };
+      },
+      /** A point in a part's own coordinates (ticks) to client pixels. */
+      partToScreen: (id: string, x: number, y: number, z: number) => {
+        const part = useStore.getState().project.parts.find((p) => p.id === id);
+        if (!part) return null;
+        const v = new THREE.Vector3(...localToWorld(part, [x, y, z]).map(toInches)).project(camera);
         const r = gl.domElement.getBoundingClientRect();
         return { x: r.left + ((v.x + 1) / 2) * r.width, y: r.top + ((1 - v.y) / 2) * r.height };
       },

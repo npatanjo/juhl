@@ -879,15 +879,19 @@ export function featuresKey(features: Feature[] | undefined): string {
   );
 }
 
+/** The edge shapes you can drag onto an edge in the 3D view. */
+export type EdgeShape = "round" | "chamfer";
+
 /**
- * Set the round-over on one edge to `size` (0 takes it off). The edge leaves
- * any round-over it was in; it joins one of that size if there is one, else
- * gets a new one. Chamfers and coves are left alone.
+ * Set one edge's round-over or chamfer to `size` (0 takes it off). An edge
+ * has one shape at a time: it leaves any round-over, chamfer or cove it was
+ * in, then joins one of that shape and size if there is one, else gets a new
+ * one.
  */
-export function setEdgeRound(features: Feature[], edge: EdgeId, size: Ticks, newId: () => string): Feature[] {
+export function setEdgeProfile(features: Feature[], edge: EdgeId, size: Ticks, shape: EdgeShape, newId: () => string): Feature[] {
   const out: Feature[] = [];
   for (const f of features) {
-    if (f.type === "edge-profile" && f.profile === "round" && f.edges.includes(edge)) {
+    if (f.type === "edge-profile" && f.edges.includes(edge)) {
       const edges = f.edges.filter((e) => e !== edge);
       if (edges.length) out.push({ ...f, edges });
       continue;
@@ -895,19 +899,30 @@ export function setEdgeRound(features: Feature[], edge: EdgeId, size: Ticks, new
     out.push(f);
   }
   if (size <= 0) return out;
-  const same = out.findIndex((f) => f.type === "edge-profile" && f.profile === "round" && f.size === size);
+  const same = out.findIndex((f) => f.type === "edge-profile" && f.profile === shape && f.size === size);
   if (same >= 0) {
     const f = out[same] as EdgeProfile;
     out[same] = { ...f, edges: [...f.edges, edge] };
     return out;
   }
-  return [...out, { id: newId(), type: "edge-profile", profile: "round", size, edges: [edge] }];
+  return [...out, { id: newId(), type: "edge-profile", profile: shape, size, edges: [edge] }];
+}
+
+/** Set the round-over on one edge (see setEdgeProfile). */
+export function setEdgeRound(features: Feature[], edge: EdgeId, size: Ticks, newId: () => string): Feature[] {
+  return setEdgeProfile(features, edge, size, "round", newId);
+}
+
+/** The shape on an edge, if any. */
+export function edgeProfileOf(features: Feature[] | undefined, edge: EdgeId): { profile: EdgeProfile["profile"]; size: Ticks } | null {
+  for (const f of features ?? []) if (f.type === "edge-profile" && f.edges.includes(edge)) return { profile: f.profile, size: f.size };
+  return null;
 }
 
 /** The round-over on an edge (0 when it has none). */
 export function edgeRoundOf(features: Feature[] | undefined, edge: EdgeId): Ticks {
-  for (const f of features ?? []) if (f.type === "edge-profile" && f.profile === "round" && f.edges.includes(edge)) return f.size;
-  return 0;
+  const p = edgeProfileOf(features, edge);
+  return p?.profile === "round" ? p.size : 0;
 }
 
 /** The largest round-over an edge can take: half the smaller of the two sides it joins. */

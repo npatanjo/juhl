@@ -71,6 +71,7 @@ function MenuBody({ partId, close }: { partId: string; close: () => void }) {
   const st = useStore.getState();
   const project = useStore((s) => s.project);
   const selection = useStore((s) => s.selection);
+  const editing = useStore((s) => !!s.editing);
   const part = project.parts.find((p) => p.id === partId);
   const multi = selection.length > 1;
   // Parts this one overlaps, for "cut to fit". Worked out once when the menu opens.
@@ -91,9 +92,11 @@ function MenuBody({ partId, close }: { partId: string; close: () => void }) {
   return (
     <>
       <div className="menu-label">{multi ? `${selection.length} parts` : part.name}</div>
+      {!multi && !editing && <Item icon="editPart" label="Edit part" hint="Enter" onClick={run(() => st.editPart(part.id))} />}
+      {!multi && !editing && <hr />}
       {!multi && canMakeRound(part) && <Item icon="cylinder" label="Make round (turned)" onClick={run(() => st.turnBoardRound(part.id))} />}
       {board && getStock(part.stockId) && (
-        <Item icon="roundEdge" label="Round edges" hint="drag an edge" onClick={run(() => st.setViewOption({ edgeRound: true, gizmo: "move" }))} />
+        <Item icon="roundEdge" label="Round edges" hint="drag an edge" onClick={run(() => st.setViewOption({ edgeRound: true, edgeShape: "round", gizmo: "move" }))} />
       )}
       {!multi && curved && <Item icon="smooth" label={part.form?.kind === "tube" ? "Smooth the path" : "Smooth the curve"} onClick={run(() => st.smoothShape(part.id))} />}
       {!multi && board && <Item icon="sketch" label="Sketch a cut" onClick={run(() => st.addFeature(part.id, "profile"))} />}

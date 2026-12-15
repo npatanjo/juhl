@@ -20,7 +20,8 @@ export function Marquee() {
     const onDown = (e: PointerEvent) => {
       if (e.button !== 0) return;
       const st = useStore.getState();
-      if (st.measuring || st.attach) return;
+      // Nothing to box-select in the part editor: the one part stays selected.
+      if (st.measuring || st.attach || st.editing) return;
       // Ctrl+Shift and Ctrl+Alt drags turn and slide the view (Windows trackpads).
       if (e.ctrlKey && (e.shiftKey || e.altKey)) return;
       start.current = { x: e.clientX, y: e.clientY, active: false, add: e.shiftKey || e.metaKey || e.ctrlKey };

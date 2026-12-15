@@ -23,6 +23,7 @@ import { SmartBar } from "./SmartBar";
 import { SectionBar, ViewBar } from "./ViewBar";
 import { Inspector } from "./Inspector";
 import { Marquee } from "./Marquee";
+import { EDIT_KEYS, PartEditor } from "./PartEditor";
 import { ShortcutHelp } from "./ShortcutHelp";
 import { ToolsView } from "./ToolsView";
 import { Tooltips } from "./Tooltip";
@@ -56,6 +57,52 @@ function nearestAxis(): [number, number, number] | null {
   v[i] = Math.sign(d.getComponent(i)) || 1;
   if (i === 1) v[2] = 0.0001;
   return v;
+}
+
+/**
+ * Keys in the part editor. Returns true when the key was the editor's: tool
+ * keys, Esc stepping back (sketch, then tool, then out), Enter to finish,
+ * Delete for the picked cut. Keys that would move or turn the part do nothing.
+ */
+function editorKey(e: KeyboardEvent, k: string): boolean {
+  const st = useStore.getState();
+  const ed = st.editing;
+  if (!ed) return false;
+  if (k === "escape") {
+    if (st.measuring) st.setViewOption({ measuring: false });
+    else if (ed.tool !== "select") st.setEditTool("select");
+    else if (st.selectedFeature) st.selectFeature(null);
+    else st.leaveEditor();
+    return true;
+  }
+  if (k === "enter") {
+    e.preventDefault();
+    if (ed.tool !== "select") st.setEditTool("select");
+    else st.leaveEditor();
+    return true;
+  }
+  if (k === "delete" || k === "backspace") {
+    e.preventDefault();
+    const f = st.selectedFeature;
+    if (f) st.removeFeature(f.partId, f.featureId);
+    return true;
+  }
+  if (k === "m") {
+    if (ed.tool !== "select") st.setEditTool("select");
+    st.setViewOption({ measuring: !st.measuring });
+    return true;
+  }
+  const tool = EDIT_KEYS[k];
+  if (tool) {
+    st.setEditTool(ed.tool === tool ? "select" : tool);
+    return true;
+  }
+  // The part stays put in the editor.
+  if (["q", "e", "w", "i", "r", "t", "pageup", "pagedown"].includes(k) || k.startsWith("arrow")) {
+    e.preventDefault();
+    return true;
+  }
+  return false;
 }
 
 export function confirmDiscard(): boolean {
@@ -109,6 +156,7 @@ export function App() {
   const measuring = useStore((s) => s.measuring);
   const attach = useStore((s) => s.attach);
   const edgeRound = useStore((s) => s.edgeRound);
+  const editing = useStore((s) => !!s.editing);
   const renderMode = useStore((s) => s.renderMode);
   const openGroup = useStore((s) => s.openGroup);
   const setOpt = useStore((s) => s.setViewOption);
@@ -191,11 +239,13 @@ export function App() {
       const k = e.key.toLowerCase();
       if (mod && k === "z") {
         e.preventDefault();
+        // Not in the middle of a drag (or a cut waiting for its depth): that finishes first.
+        if (st.dragging) return;
         if (e.shiftKey) st.redo();
         else st.undo();
       } else if (mod && k === "y") {
         e.preventDefault();
-        st.redo();
+        if (!st.dragging) st.redo();
       } else if (mod && k === "s") {
         e.preventDefault();
         doSave(e.shiftKey);
@@ -235,7 +285,11 @@ export function App() {
         if (k === "arrowdown") orbitView(0, a);
       } else if (mod) return;
       else if (st.screen !== "design") return;
-      else if (k === "delete" || k === "backspace") {
+      else if (st.editing && !st.dialog && editorKey(e, k)) return;
+      else if (k === "enter" && st.selection.length === 1 && !st.dialog && !st.attach) {
+        e.preventDefault();
+        st.editPart(st.selection[0]);
+      } else if (k === "delete" || k === "backspace") {
         e.preventDefault();
         st.deleteSelection();
       } else if (k === "escape") {
@@ -421,14 +475,15 @@ export function App() {
             <Scene />
             <Marquee />
           </div>
-          {!renderMode && <LeftPanel />}
+          {!renderMode && !editing && <LeftPanel />}
           {!renderMode && (
             <div className="right-dock">
               <Inspector />
               <ViewBar />
             </div>
           )}
-          {!renderMode && <SmartBar />}
+          {!renderMode && !editing && <SmartBar />}
+          {!renderMode && <PartEditor />}
           {renderMode && (
             <div className="float smartbar">
               <span className="sb-tip">Render view. Right-drag to orbit, scroll to zoom.</span>
@@ -459,7 +514,7 @@ export function App() {
           )}
           {!renderMode && <SectionBar />}
           {measuring && <div className="mode-hint">Tape measure: click two points. Esc to stop.</div>}
-          {edgeRound && !measuring && <div className="mode-hint">Round edges: drag an edge in to round it over. Sizes snap to your router bits. Esc when done.</div>}
+          {edgeRound && !measuring && !editing && <div className="mode-hint">Round edges: drag an edge in to round it over. Sizes snap to your router bits. Esc when done.</div>}
           {attach && (
             <div className="mode-hint">
               {attach.step === "from"
@@ -468,7 +523,7 @@ export function App() {
               Esc to stop.
             </div>
           )}
-          {openGroup && !measuring && !attach && (
+          {openGroup && !measuring && !attach && !editing && (
             <div className="mode-hint">
               Editing “{openGroupName}”. Click outside or press Esc to close it.
             </div>

@@ -7,7 +7,8 @@ import { getStock } from "./core/catalog";
 import { fairCurve, fairPath, fitMadePart, turnBoard } from "./core/madeEdit";
 import type { Form } from "./core/forms";
 import { cutToPart, type FitMode } from "./core/fitCut";
-import { defaultFeature, faceFrame, type FaceId, type Feature, type FeatureType } from "./core/features";
+import { defaultFeature, faceFrame, type EdgeShape, type FaceId, type Feature, type FeatureType } from "./core/features";
+import { copyCuts, placeCut, type CopyMode, type EditTool, type PlaceTool, type UV } from "./core/partEdit";
 import { qconj, qFromAxisAngle, qmul, type Quat } from "./core/frame";
 import { center, unionBoxes, type Axis, type Box, type Vec3 } from "./core/geometry";
 import {
@@ -90,10 +91,19 @@ function saveLibrary(items: LibraryItem[]) {
  * Keep formulas honest: when an edit changes a field directly (dragging,
  * typing a plain number), that field stops following its formula. Then bring
  * every formula up to date.
+ *
+ * `base` is what "changed" is measured against: the project before the edit,
+ * or, during a drag, the project when the drag began. A drag rebuilds its parts
+ * from their starting copies, formulas included, on every pointer move, so
+ * measuring against the previous move would bring a formula back and snap the
+ * size to it every other move.
  */
-export function reconcile(prev: Project, next: Project): Project {
+/** The project when the current drag began (see reconcile). */
+let dragBase: Project | null = null;
+
+export function reconcile(prev: Project, next: Project, base: Project = prev): Project {
   if (prev === next) return next;
-  const before = new Map(prev.parts.map((p) => [p.id, p]));
+  const before = new Map(base.parts.map((p) => [p.id, p]));
   let parts = next.parts;
   let changed = false;
   parts = parts.map((p) => {
@@ -211,8 +221,15 @@ interface State {
    * (ticks). The move arrows sit there when the part's middle is off screen.
    */
   grabPoint: { partId: string; local: Vec3 } | null;
-  /** Round edges in the 3D view: the selected board's edges can be dragged into round-overs. */
+  /** Round edges in the 3D view: the selected board's edges can be dragged into round-overs (or chamfers). */
   edgeRound: boolean;
+  /** What dragging an edge makes in Round edges: a round-over or a chamfer. */
+  edgeShape: EdgeShape;
+  /**
+   * The part editor: one part on its own, full screen, with the modeling
+   * tools (ui/PartEditor.tsx). `restore` is the view to go back to.
+   */
+  editing: { partId: string; tool: EditTool; restore: { isolated: string[] | null; openGroup: string | null } } | null;
   /** The right-click menu, at a screen point, for a part. */
   contextMenu: { x: number; y: number; partId: string } | null;
   /** Light, dark, or follow the computer (see ui/theme.ts). */
@@ -272,6 +289,16 @@ interface State {
   showAll: () => void;
   isolateSelection: () => void;
 
+  /** Open the part editor on one part: it alone, filling the view. */
+  editPart: (id: string) => void;
+  /** Close the part editor, putting the view back. */
+  leaveEditor: () => void;
+  setEditTool: (tool: EditTool) => void;
+  /** Put a new cut where a face was clicked (the part editor's place tools). */
+  placeCutAt: (partId: string, type: PlaceTool, face: FaceId, at: UV) => void;
+  /** Give other parts this part's cuts, mirrored to suit where each sits or as they are. Returns the parts that couldn't be mirrored. */
+  copyCutsTo: (sourceId: string, targetIds: string[], mode: CopyMode) => string[];
+
   addFeature: (partId: string, type: FeatureType) => void;
   updateFeature: (partId: string, featureId: string, patch: Partial<Feature>) => void;
   removeFeature: (partId: string, featureId: string) => void;
@@ -293,7 +320,7 @@ interface State {
   setScreen: (s: Screen) => void;
   setViewOption: (
     patch: Partial<
-      Pick<State, "gizmo" | "angleStep" | "xray" | "showLabels" | "renderMode" | "measuring" | "pickedFace" | "hoverFace" | "leftTab" | "leftOpen" | "section" | "dialog" | "openGroup" | "addWood" | "attach" | "grabPoint" | "contextMenu" | "edgeRound" | "buildOpen" | "buildCheck">
+      Pick<State, "gizmo" | "angleStep" | "xray" | "showLabels" | "renderMode" | "measuring" | "pickedFace" | "hoverFace" | "leftTab" | "leftOpen" | "section" | "dialog" | "openGroup" | "addWood" | "attach" | "grabPoint" | "contextMenu" | "edgeRound" | "edgeShape" | "buildOpen" | "buildCheck">
     >,
   ) => void;
 
@@ -420,6 +447,8 @@ export const useStore = create<State>((set, get) => ({
   grabPoint: null,
   contextMenu: null,
   edgeRound: false,
+  edgeShape: "round",
+  editing: null,
   themePref: loadThemePref(),
   theme: resolveTheme(loadThemePref()),
   buildCheck: null,
@@ -449,11 +478,12 @@ export const useStore = create<State>((set, get) => ({
   },
   beginDrag: () => {
     const { project, past } = get();
+    dragBase = project;
     set({ dragging: true, past: [...past, project].slice(-HISTORY_LIMIT), future: [] });
   },
   dragUpdate: (fn) => {
-    const prev = get().project;
-    set({ project: reconcile(prev, fn(prev)), dirty: true });
+    const { project: prev, dragging } = get();
+    set({ project: reconcile(prev, fn(prev), (dragging && dragBase) || prev), dirty: true });
   },
   endDrag: () => {
     const { past, project, dragging } = get();
@@ -583,6 +613,8 @@ export const useStore = create<State>((set, get) => ({
     if (!parts.length) return [];
     const { parts: copies, joints, assemblies } = cloneParts(parts, project.joints, [0, 0, 0], project.assemblies);
     get().dragUpdate((p) => ({ ...p, parts: [...p.parts, ...copies], joints: [...p.joints, ...joints], ...withAssemblies(p, assemblies) }));
+    // The copies' formulas are measured from here on, like the originals' from the drag's start.
+    if (get().dragging) dragBase = get().project;
     const ids = copies.map((c) => c.id);
     set({ selection: ids });
     return ids;
@@ -684,6 +716,77 @@ export const useStore = create<State>((set, get) => ({
   isolateSelection: () => {
     const { selection, isolated } = get();
     set({ isolated: isolated || !selection.length ? null : [...selection] });
+  },
+
+  editPart: (id) => {
+    const st = get();
+    const part = st.project.parts.find((p) => p.id === id);
+    if (!part) return;
+    const restore = st.editing?.restore ?? { isolated: st.isolated, openGroup: st.openGroup };
+    set({
+      editing: { partId: id, tool: "select", restore },
+      isolated: [id],
+      openGroup: part.group ?? null,
+      selection: [id],
+      selectedJoint: null,
+      selectedFeature: null,
+      pickedFace: null,
+      hoverFace: null,
+      attach: null,
+      measuring: false,
+      edgeRound: false,
+      contextMenu: null,
+      gizmo: "move",
+      renderMode: false,
+      dialog: null,
+    });
+    get().aimView({ ids: [id] });
+  },
+  leaveEditor: () => {
+    const { editing } = get();
+    if (!editing) return;
+    set({
+      editing: null,
+      isolated: editing.restore.isolated,
+      openGroup: editing.restore.openGroup,
+      edgeRound: false,
+      measuring: false,
+      pickedFace: null,
+      selectedFeature: null,
+    });
+    const shown = get().project.parts.filter((p) => !p.hidden && (!editing.restore.isolated || editing.restore.isolated.includes(p.id)));
+    get().aimView({ ids: shown.map((p) => p.id) });
+  },
+  setEditTool: (tool) => {
+    const { editing } = get();
+    if (!editing) return;
+    const edges = tool === "fillet" || tool === "chamfer";
+    set({
+      editing: { ...editing, tool },
+      edgeRound: edges,
+      ...(edges ? { edgeShape: tool === "chamfer" ? ("chamfer" as const) : ("round" as const) } : {}),
+      measuring: false,
+      pickedFace: null,
+    });
+  },
+  placeCutAt: (partId, type, face, at) => {
+    const part = get().project.parts.find((p) => p.id === partId);
+    if (!part || isMade(part)) return;
+    const f = placeCut(type, face, at, localSize(part), newId("cut"));
+    get().commit((p) => ({
+      ...p,
+      parts: p.parts.map((x) => (x.id === partId ? { ...x, features: [...(x.features ?? []), f] } : x)),
+    }));
+    set({ selectedFeature: { partId, featureId: f.id } });
+  },
+  copyCutsTo: (sourceId, targetIds, mode) => {
+    let asIs: string[] = [];
+    get().commit((p) => {
+      const r = copyCuts(p, sourceId, targetIds, mode, () => newId("cut"));
+      asIs = r.asIs;
+      return r.project;
+    });
+    return asIs;
   },
 
   addFeature: (partId, type) => {

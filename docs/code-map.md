@@ -54,7 +54,9 @@ file, or changes a key type or flow below, updates this map in the same commit.
 - **Edits:** UI calls a store action → `commit(fn)` (one undo step) or
   `beginDrag` / `dragUpdate(fn)` / `endDrag` (one undo step for a whole drag;
   `cancelDrag` on Esc) → `reconcile` re-evaluates formulas (`core/params.ts`)
-  and refits made parts.
+  and refits made parts. A field edited directly drops its formula; during a
+  drag that's judged against the project when the drag began (`dragBase`),
+  since drags rebuild parts from their starting copies.
 - **Shapes:** `core/shape.ts` builds each part's solid with manifold-3d
   (`initShapes()` first; tests call it in `beforeAll`). Curved parts get fine
   display meshes in a worker (`scene/fineMesh.ts`, `scene/meshWorker.ts`).
@@ -76,10 +78,12 @@ file, or changes a key type or flow below, updates this map in the same commit.
 | New cut type | `core/features.ts`, `core/shape.ts`, `core/steps.ts`, `core/drawing.ts`, `core/mirror.ts`, `core/reshape.ts`, `ui/FeatureEditor.tsx`, `ui/SmartBar.tsx` (Add a cut menu) |
 | New made-part kind | `core/forms/<kind>.ts` + `FORMS`, `core/made/<kind>.ts` + `MADE`, `ui/MadeEditor.tsx` `FIELDS`, `ui/MadePlan.tsx` `DETAILS` |
 | Move / resize / rotate handles | `scene/Handles.tsx` (arrows, rings, resize dots, corner squares, `OnScreen`, `useGizmoAnchor`) |
-| Drag a part (selects on press, move, copy, typed distance) or a picked face | `scene/DirectDrag.tsx` |
+| Drag a part (selects on press, move, copy, typed distance) or a picked face (in the part editor: any face) | `scene/DirectDrag.tsx` |
 | Orbit, pan, zoom, trackpad gestures, view keys | `scene/Navigation.tsx` (buttons, wheel, `orbitView`), `ui/App.tsx` (Space, Ctrl/⌘+1–8, Ctrl/⌘+arrows), `ViewController` in `scene/Scene.tsx` (`aimView`) |
 | Box select | `ui/Marquee.tsx` (left-drag on empty space; `viewRef.pressHits()` tells a press on a part from one on empty space) |
-| Round edges in 3D | `scene/EdgeHandles.tsx`, `core/features.ts` `setEdgeRound`, `core/edgeChain.ts` (edges that carry on across a joint) |
+| Round edges / chamfer in 3D | `scene/EdgeHandles.tsx` (store `edgeShape`), `core/features.ts` `setEdgeProfile`, `core/edgeChain.ts` (edges that carry on across a joint) |
+| Part editor (one part full screen, modeling tools) | `ui/PartEditor.tsx` (palette `EDIT_TOOLS`, bottom bar, Copy cuts to…), `scene/FaceTools.tsx` (sketch on a face in 3D, depth push, click-to-place cuts), `core/partEdit.ts` (`sketchCut`, `snapOnFace`, `placeCut`, `matchingParts`, `copyCuts`, `mirrorAxesFor`), store `editing` / `editPart` / `leaveEditor` / `setEditTool`, editor keys in `editorKey` (`ui/App.tsx`), face hover in `EditorHover` (`scene/Scene.tsx`) |
+| Camera framing (fit, Space, view keys) | `ViewController` in `scene/Scene.tsx`: `fitView` fits the box corners into the space `viewInsets` leaves between the panels |
 | Attach face to face | `pickAttachFace` / `withFace` in `scene/Scene.tsx`, `core/snapping.ts` (`faceAt`, `alignedMate`), `mateParts` in `store.ts` |
 | View cube (bottom right) | `ViewCube` in `scene/Scene.tsx`, colors in `ui/theme.ts` |
 | Shape dots in 3D (turned, bent, tube) | `scene/ShapeDots.tsx`; 2D editor in `ui/MadeEditor.tsx` |
@@ -105,6 +109,6 @@ file, or changes a key type or flow below, updates this map in the same commit.
 ## Testing in a browser
 
 `npx vite build && npx vite preview`, open `/?debug`, and use
-`window.__furnature` (`store`, `camera`, `scene`, `toScreen(x, y, z)`,
+`window.__furnature` (`store`, `camera`, `scene`, `toScreen(x, y, z)`, `partToScreen(id, x, y, z)` for a point in a part's own ticks,
 `templates`, `templateDefaults`, `examples`; set up in `scene/Scene.tsx`) from Playwright. Headless GPU
 timings mean nothing; profile JS instead.

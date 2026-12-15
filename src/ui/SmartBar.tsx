@@ -333,7 +333,7 @@ function RoundEdgesButton() {
     <button
       className={`sb${on ? " primary" : ""}`}
       title={on ? "Done rounding edges (Esc)" : "Round edges: drag an edge in to round it over, sized to your router bits. An edge that runs on across a joint is rounded all the way along"}
-      onClick={() => useStore.getState().setViewOption({ edgeRound: !on })}
+      onClick={() => useStore.getState().setViewOption({ edgeRound: !on, edgeShape: "round" })}
     >
       <Icon name="roundEdge" />
       <span>{on ? "Done" : "Round"}</span>
@@ -347,8 +347,8 @@ function PartBar({ part }: { part: Part }) {
       <span className="sb-title" title={part.name}>
         {part.name}
       </span>
+      <Sb icon="editPart" label="Edit part" title="Model this part on its own, full screen, with every tool (Enter)" onClick={() => useStore.getState().editPart(part.id)} />
       <AddCutMenu part={part} />
-      <Sb icon="sketch" label="Sketch" title="Draw a shape on a face and cut it out" onClick={() => useStore.getState().addFeature(part.id, "profile")} />
       {!part.form && <RoundEdgesButton />}
       {(part.form?.kind === "turned" || part.form?.kind === "bent" || part.form?.kind === "tube") && (
         <Sb icon="smooth" label="Smooth" title="Even out the curve. Points marked sharp stay put. Click again to smooth more." onClick={() => useStore.getState().smoothShape(part.id)} />

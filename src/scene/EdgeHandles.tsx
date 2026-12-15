@@ -1,7 +1,8 @@
 /**
- * Round edges right in the 3D view: with Round edges on (right-click a board,
- * or the smart bar), every edge of the selected board can be grabbed and
- * dragged inward to round it over. The radius snaps to the round-over bits
+ * Round or chamfer edges right in the 3D view: with Round edges on
+ * (right-click a board, the smart bar, or Fillet / Chamfer in the part
+ * editor), every edge of the selected board can be grabbed and dragged inward
+ * to round it over (or chamfer it, when the store's edgeShape is "chamfer"). The radius snaps to the round-over bits
  * you own (My tools), or common sizes without a router; hold Alt for any
  * size. Drag back out to take the rounding off.
  *
@@ -13,10 +14,11 @@ import { Html, Line } from "@react-three/drei";
 import { useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
 import { useMemo, useRef, useState } from "react";
 import * as THREE from "three";
-import { EDGES, edgeRoundOf, faceFrame, maxEdgeRound, setEdgeRound, type EdgeId } from "../core/features";
+import { EDGES, edgeProfileOf, faceFrame, maxEdgeRound, setEdgeProfile, type EdgeId, type EdgeShape } from "../core/features";
 import { edgeChain, edgeSpan, type EdgeRef } from "../core/edgeChain";
 import { localSize, localToWorld, newId, type Part, type Project } from "../core/model";
 import { hasRouterBit, ROUND_OVER_SIZES, routerBitSizes } from "../core/tools";
+import { inches } from "../core/units";
 import { formatLength, toInches, type Ticks } from "../core/units";
 import { useStore } from "../store";
 import { alongLine, HOT, worldPerPixel } from "./Handles";
@@ -52,7 +54,19 @@ function edgeGeometry(p: Part): EdgeGeo[] {
   });
 }
 
-/** Snap a radius to the bits you own (or common sizes), within `max`. */
+/** Chamfer sizes to snap to: every 1/16" (a chamfer bit cuts any size up to its own). */
+const CHAMFER_SIZES: Ticks[] = Array.from({ length: 16 }, (_, i) => inches((i + 1) / 16));
+
+/**
+ * How far in from the corner, along the line halfway between the two faces,
+ * the cut surface sits for a size of 1: a round-over's curve at (√2 - 1) r, a
+ * chamfer's flat at s / √2. Dividing by it makes the edge follow the pointer.
+ */
+const SURFACE_IN: Record<EdgeShape, number> = { round: Math.SQRT2 - 1, chamfer: Math.SQRT1_2 };
+
+const SHAPE_NAME: Record<EdgeShape, string> = { round: "round-over", chamfer: "chamfer" };
+
+/** Snap a size to the bits you own (or common sizes), within `max`. */
 function snapRadius(raw: Ticks, sizes: Ticks[], max: Ticks): Ticks {
   if (raw < sizes[0] / 2) return 0;
   const ok = sizes.filter((s) => s <= max);
@@ -73,6 +87,7 @@ export function EdgeRoundHandles({ parts }: { parts: Part[] }) {
 function PartEdges({ part }: { part: Part }) {
   const edges = useMemo(() => edgeGeometry(part), [part]);
   const tools = useStore((s) => s.tools);
+  const shape = useStore((s) => s.edgeShape);
   const camera = useThree((s) => s.camera);
   const height = useThree((s) => s.size.height);
   const controls = useThree((s) => s.controls) as unknown as { enabled: boolean } | null;
@@ -82,8 +97,13 @@ function PartEdges({ part }: { part: Part }) {
   const drag = useRef<{ edge: EdgeGeo; from: number; start: Project; chain: EdgeRef[] } | null>(null);
   const hits = useRef<(THREE.Mesh | null)[]>([]);
   const d = localSize(part);
-  const owned = routerBitSizes(tools, "round");
-  const sizes = owned.length ? owned : ROUND_OVER_SIZES;
+  const owned = routerBitSizes(tools, shape);
+  const sizes = shape === "chamfer" ? CHAMFER_SIZES : owned.length ? owned : ROUND_OVER_SIZES;
+  /** The size of this shape on an edge now (0 if it's square or has the other shape). */
+  const sizeOn = (features: Part["features"], edge: EdgeId) => {
+    const p = edgeProfileOf(features, edge);
+    return p?.profile === shape ? p.size : 0;
+  };
 
   // Keep the grab zones a few pixels thick however far away the part is.
   useFrame(() => {
@@ -103,7 +123,7 @@ function PartEdges({ part }: { part: Part }) {
       const p = next.get(r.partId) ?? byId.get(r.partId);
       if (!p) continue;
       const cap = maxEdgeRound(r.edge, localSize(p));
-      const features = setEdgeRound(p.features ?? [], r.edge, Math.min(size, cap), () => newId("feat"));
+      const features = setEdgeProfile(p.features ?? [], r.edge, Math.min(size, cap), shape, () => newId("feat"));
       next.set(p.id, { ...p, ...(features.length ? { features } : { features: undefined }) });
     }
     useStore.getState().dragUpdate((pr: Project) => ({ ...pr, parts: pr.parts.map((x) => next.get(x.id) ?? x) }));
@@ -118,9 +138,9 @@ function PartEdges({ part }: { part: Part }) {
     const t = alongLine(e.ray, edge.mid, edge.inward);
     if (t === null) return;
     // Start from the rounding it has now.
-    const r0 = edgeRoundOf(start.features, edge.id) / 64;
+    const r0 = sizeOn(start.features, edge.id) / 64;
     const chain = edgeChain(st.project.parts, { partId: start.id, edge: edge.id });
-    drag.current = { edge, from: t - r0 * (Math.SQRT2 - 1), start: st.project, chain };
+    drag.current = { edge, from: t - r0 * SURFACE_IN[shape], start: st.project, chain };
     (e.target as unknown as Element).setPointerCapture?.(e.pointerId);
     if (controls) controls.enabled = false;
     setActive(edge.id);
@@ -132,14 +152,13 @@ function PartEdges({ part }: { part: Part }) {
     e.stopPropagation();
     const t = alongLine(e.ray, g.edge.mid, g.edge.inward);
     if (t === null) return;
-    // The rounded surface sits (√2 - 1) r in from the corner along the middle line, so it follows the pointer.
-    const raw = (Math.max(0, t - g.from) / (Math.SQRT2 - 1)) * 64;
+    const raw = (Math.max(0, t - g.from) / SURFACE_IN[shape]) * 64;
     const max = maxEdgeRound(g.edge.id, d);
     const r = e.nativeEvent.altKey ? Math.min(max, Math.round(raw)) : snapRadius(raw, sizes, max);
     apply(g.start, g.chain, r);
-    const noBit = r > 0 && owned.length > 0 && !hasRouterBit(tools, "round", r);
-    const run = g.chain.length > 1 ? ` · ${g.chain.length} edges, round the joint` : "";
-    setLabel({ at: g.edge.mid, text: r > 0 ? `${formatLength(r)} round-over${run}${noBit ? " · no bit this size" : ""}` : "Square edge" });
+    const noBit = r > 0 && owned.length > 0 && !hasRouterBit(tools, shape, r);
+    const run = g.chain.length > 1 ? ` · ${g.chain.length} edges, across the joint` : "";
+    setLabel({ at: g.edge.mid, text: r > 0 ? `${formatLength(r)} ${SHAPE_NAME[shape]}${run}${noBit ? " · no bit this size" : ""}` : "Square edge" });
   };
   const up = (e: ThreeEvent<PointerEvent>) => {
     if (!drag.current) return;
@@ -155,7 +174,7 @@ function PartEdges({ part }: { part: Part }) {
     <>
       {edges.map((e, i) => {
         const hot = hover === e.id || active === e.id;
-        const r = edgeRoundOf(part.features, e.id);
+        const r = edgeProfileOf(part.features, e.id);
         const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), e.b.clone().sub(e.a).normalize());
         return (
           <group key={e.id}>
@@ -188,10 +207,17 @@ function PartEdges({ part }: { part: Part }) {
       {(label || hover) && (
         <Html position={label?.at ?? edges.find((e) => e.id === hover)!.mid} center zIndexRange={[30, 20]} style={{ pointerEvents: "none", transform: "translateY(-30px)" }}>
           <div className="snap-hint">
-            {label?.text ?? (edgeRoundOf(part.features, hover!) ? `${formatLength(edgeRoundOf(part.features, hover!))} round-over · drag to change` : "Drag in to round this edge")}
+            {label?.text ?? hoverText(part, hover!, shape)}
           </div>
         </Html>
       )}
     </>
   );
+}
+
+function hoverText(part: Part, edge: EdgeId, shape: EdgeShape): string {
+  const p = edgeProfileOf(part.features, edge);
+  if (p?.profile === shape) return `${formatLength(p.size)} ${SHAPE_NAME[shape]} · drag to change`;
+  if (p) return `${formatLength(p.size)} ${p.profile === "cove" ? "cove" : SHAPE_NAME[p.profile]} · drag in to make it a ${SHAPE_NAME[shape]}`;
+  return shape === "round" ? "Drag in to round this edge" : "Drag in to chamfer this edge";
 }

@@ -154,6 +154,10 @@ editing; the view moves with the right button, the wheel, or two fingers.
 
 In the flat views, right-drag and two-finger drag pan instead of orbit.
 
+Fitting the view (**F**, **Space**, the view keys) frames the parts in the
+open space between the panels, close up, so a long rail or a leg fills the
+view instead of sitting small in the middle.
+
 The tool rail has more ways to look:
 
 - **Section view** cuts the model open, left to right, top to bottom or front
@@ -243,8 +247,8 @@ the part, so you can still reach them.
 
 ### The right-click menu
 
-Right-click any part for its most used actions: **Make round**, **Round
-edges**, **Smooth** (for curves), **Sketch a cut**, **Cut to fit** choices for
+Right-click any part for its most used actions: **Edit part** (see below),
+**Make round**, **Round edges**, **Smooth** (for curves), **Sketch a cut**, **Cut to fit** choices for
 parts it overlaps, **Duplicate**, **Mirror**, **Attach face to face**, **Show
 only this**, **Hide** and **Delete**. Right-drag still orbits the view.
 
@@ -359,7 +363,8 @@ with your tools.
 
 ### Round edges
 
-Click **Round** in the smart bar (or **Round edges** in the right-click menu).
+Click **Round** in the smart bar (or **Round edges** in the right-click menu,
+or **Fillet** in the part editor).
 The edges of the selected boards light up (select several to work on all of
 them). Drag an edge inward to round it over. The size
 snaps to the round-over bits in **My tools**, and the label says when you
@@ -373,9 +378,14 @@ of a mitered corner and it turns the corner onto the other board. The label
 says how many edges the run covers. Each board's round-over still shows in
 its own plan.
 
+In the part editor, **Chamfer** works the same way but cuts a flat 45° bevel
+instead of a curve. Sizes step by 1/16". An edge has one shape at a time, so
+chamfering a rounded edge replaces the round-over.
+
 ### Sketch a shape
 
-Click **Sketch** in the smart bar, or pick *Sketch a shape* from the cut menu.
+The quickest way is to draw right on the part in the part editor (below). For
+a drawing of the face on its own, pick *Sketch a shape* from the cut menu.
 A drawing of the face opens:
 
 - Click to add points, and drag points to move them.
@@ -389,6 +399,91 @@ A drawing of the face opens:
   the **−** and **+** buttons. Right-drag, or Shift+drag, to pan. **Fit**
   shows the whole face again.
 - Choose whether the shape cuts through the part or sinks in to a depth.
+
+## Edit one part (the part editor)
+
+To work on one part in detail, like shaping a leg, right-click it and choose
+**Edit part** (or select it and click **Edit part** in the smart bar, or press
+**Enter**). The part fills the screen on its own and a set of tools appears on
+the left. The panel on the right lists its cuts, with every size ready to
+type. Click **Done** (or press **Esc** or **Enter**) to go back to the whole
+design, just as you left it.
+
+**Select** (V) is the normal tool. The face under the pointer lights up: drag
+it to push or pull that face. An end changes the length, an edge the width,
+and a wide face the thickness, stepping through the lumber sold. The corner
+squares and size dots work as usual. Click a cut in the panel to see it on
+the part; **Delete** removes the picked cut.
+
+### Sketch on a face
+
+Pick **Line** (L), **Rectangle** (R), **Circle** (C) or **Curve** (S), then
+point at a face. It lights up with a grid. Points snap to the grid, to the
+face's edges and middle, and in line with points you've already drawn. The
+label shows the size as you go.
+
+- **Rectangle:** click one corner, then the opposite corner.
+- **Circle:** click the middle, then the edge. A circle becomes a drilled hole.
+- **Line** and **Curve:** click point after point. Click the first point
+  again, double-click, or press **Enter** to close the shape. A curve runs
+  smoothly through its points. **Backspace** takes back the last point.
+
+When the shape closes, it's cut into the part right away so you can see it.
+Then set how deep it goes:
+
+- Drag anywhere to push it in deeper or pull it back out, and let go. Hold
+  **Alt** for any depth; otherwise it steps by the snap size.
+- Or type a depth in the box, or tick **Through**.
+- Press **Enter** (or the check mark) to keep it, or **Esc** to take it away.
+
+A rectangle inside the face becomes a mortise (a pocket), and one that runs
+off an edge becomes a sketch cut, so the plan can tell you how to make each.
+Shapes that run off the face start out cutting all the way through. Inside
+the face they start partway, at half the thickness up to 3/8". The tool stays
+on for the next shape; press **Esc** to go back to Select.
+
+### Place a cut
+
+The **Cut** tools put a cut where you click, ready to fine-tune in the panel:
+
+| Tool | Click |
+| --- | --- |
+| Hole (H) | Where to drill. Keep clicking for more holes |
+| Row of holes | The face, at the distance from the edge the row should run |
+| Taper (T) | The face to taper, near the end that should be thinnest (the foot of a leg) |
+| Angled end (A) | Near the end to miter or bevel |
+| Notch (N) | Near the edge or end the notch goes in, where its middle should be |
+| Dado (D) | Where the channel should cross the part |
+| Groove (G) | Where the channel should run along the part |
+| Rabbet (B) | Near the edge or end to step |
+| Curved cut (U) | Near the edge or end for the arch, where its middle should be |
+
+### Fillet and chamfer
+
+**Fillet** (F) and **Chamfer** (K) light up every edge. Drag an edge inward
+to round it over or bevel it, as in Round edges above.
+
+### Measure and section
+
+**Measure** (M) is the tape measure. **Section** cuts the view open through
+the part so you can look inside at mortises and holes.
+
+### Copy the cuts to matching parts
+
+Shape one leg, then click **Copy cuts to…** in the bar at the bottom. It lists
+the parts cut from the same lumber at the same length and width (the other
+legs, say), all ticked, each with where it stands ("front left", "back
+right") so you can tell them apart. Choose how to copy:
+
+- **Mirror to fit:** each copy is the mirror image of this part, seen from
+  the middle of the group. Taper the two inside faces of one leg and every leg
+  gets its inside faces tapered.
+- **Same as this:** every part gets the cuts in the same spots.
+
+Click **Copy to …**. The other parts' own cuts are replaced. Cuts made by
+joints and cuts fitted to touching parts stay where they are. If a part sits
+turned a different way, so a mirror can't match it, it gets the cuts as they
+are and the panel tells you.
 
 ## Turned, thrown, bent and soft parts
 
@@ -714,6 +809,11 @@ Alt means Option.
 | Ctrl+1 … Ctrl+8 | Home, front, back, top, bottom, right, left, nearest view |
 | Ctrl+arrow keys | Turn the view 15° (Shift: 45°) |
 | Double-click | Open an assembly to edit the parts inside it |
+| Enter | Edit the selected part on its own (the part editor); Enter or Esc again when done |
+| In the part editor: V, L, R, C, S | Select, Line, Rectangle, Circle, Curve |
+| In the part editor: H, T, A, N, D, G, B, U | Hole, Taper, Angled end, Notch, Dado, Groove, Rabbet, Curved cut |
+| In the part editor: F, K, M | Fillet, Chamfer, Measure |
+| Enter / Backspace while sketching | Close the shape / take back the last point |
 | W or G | Move arrows and push/pull dots |
 | Q | Rotate rings (toggle) |
 | Hold E | Rotate rings while held |
@@ -737,7 +837,7 @@ Alt means Option.
 | L | Part letters |
 | 1 2 3 4 | 3D, top, front and side views |
 | F | Fit the design in view |
-| Esc | Cancel a drag, close a tool or dialog, leave an assembly, clear the selection |
+| Esc | Cancel a drag, close a tool or dialog, leave an assembly or the part editor, clear the selection |
 | Ctrl+Z / Shift+Ctrl+Z | Undo / redo |
 | Ctrl+S / Ctrl+O / Ctrl+P | Save / open / print the plan |
 | ? | Show the shortcuts |
