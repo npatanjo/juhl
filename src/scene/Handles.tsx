@@ -37,19 +37,20 @@ import { partLimits } from "../core/shapes";
 import { movingEnd, roundSnap, SnapSession, warmShape, worldSolid, type SnapPart, type SnapResult } from "../core/snapping";
 import { formatLength, inches, parseLength, snap, toInches, type Ticks } from "../core/units";
 import { rotateParts, translateParts, useStore } from "../store";
+import { dragStep, stepNote } from "./ViewRig";
 
 /* ---------- Look ---------- */
 
 /** x, y, z: clear but not loud. */
 export const AXIS_COLORS = ["#e5484d", "#30a46c", "#3e63dd"];
 const AXIS_HOVER = ["#ff6b70", "#3cc47f", "#5b7ff5"];
-const HOT = "#ff8a2a";
+export const HOT = "#ff8a2a";
 const RENDER_ORDER = 20;
 
 /** Snap reach on screen: things this many pixels away pull in. */
-const SNAP_PX = 12;
+export const SNAP_PX = 12;
 /** Time (ms) a pointer move may spend checking touches against curved parts before it settles for what it has. */
-const SNAP_BUDGET_MS = 6;
+export const SNAP_BUDGET_MS = 6;
 
 const _v = new THREE.Vector3();
 const _fwd = new THREE.Vector3();
@@ -65,7 +66,19 @@ export function worldPerPixel(camera: THREE.Camera, at: THREE.Vector3, heightPx:
 }
 
 /** A group whose children are measured in screen pixels (it rescales every frame). */
-function OnScreen({ children, ...props }: { children: ReactNode; position?: THREE.Vector3 | Vec3; quaternion?: THREE.Quaternion }) {
+export function OnScreen({
+  children,
+  scale = 1,
+  follow,
+  ...props
+}: {
+  children: ReactNode;
+  position?: THREE.Vector3 | Vec3;
+  quaternion?: THREE.Quaternion;
+  scale?: number;
+  /** Called every frame for where the group should be (world inches), for handles that move on their own. */
+  follow?: () => THREE.Vector3;
+}) {
   const ref = useRef<THREE.Group>(null);
   const camera = useThree((s) => s.camera);
   const height = useThree((s) => s.size.height);
@@ -73,9 +86,10 @@ function OnScreen({ children, ...props }: { children: ReactNode; position?: THRE
   const update = () => {
     const g = ref.current;
     if (!g) return;
+    if (follow) g.position.copy(follow());
     g.updateWorldMatrix(true, false);
     g.getWorldPosition(at);
-    const k = worldPerPixel(camera, at, height);
+    const k = worldPerPixel(camera, at, height) * scale;
     if (Math.abs(g.scale.x - k) > 1e-9) g.scale.setScalar(k);
   };
   useLayoutEffect(update);
@@ -198,7 +212,7 @@ function useDrag(h: DragHandlers) {
 /* ---------- Drag math ---------- */
 
 /** Distance along the line (origin, unit dir) of the point closest to the ray, or null when they're parallel. */
-function alongLine(ray: THREE.Ray, origin: THREE.Vector3, dir: THREE.Vector3): number | null {
+export function alongLine(ray: THREE.Ray, origin: THREE.Vector3, dir: THREE.Vector3): number | null {
   const w0 = origin.clone().sub(ray.origin);
   const b = dir.dot(ray.direction);
   const den = 1 - b * b;
@@ -213,8 +227,8 @@ function onPlane(ray: THREE.Ray, origin: THREE.Vector3, normal: THREE.Vector3): 
   return ray.intersectPlane(plane, new THREE.Vector3());
 }
 
-const toVec = (v: THREE.Vector3): Vec3 => [v.x, v.y, v.z];
-const fromVec = (v: Vec3) => new THREE.Vector3(v[0], v[1], v[2]);
+export const toVec = (v: THREE.Vector3): Vec3 => [v.x, v.y, v.z];
+export const fromVec = (v: Vec3) => new THREE.Vector3(v[0], v[1], v[2]);
 const unit = (i: number): Vec3 => [i === 0 ? 1 : 0, i === 1 ? 1 : 0, i === 2 ? 1 : 0];
 
 /** Center of a part, in world inches. */
@@ -225,7 +239,7 @@ export function worldCenter(p: Part): THREE.Vector3 {
 }
 
 /** Every part's cuts (its own and from joints), and which parts can be snapped to. */
-function snapParts(project: Project, moving: Set<string>): { moving: SnapPart[]; targets: SnapPart[] } {
+export function snapParts(project: Project, moving: Set<string>): { moving: SnapPart[]; targets: SnapPart[] } {
   const st = useStore.getState();
   const byId = new Map(project.parts.map((p) => [p.id, p]));
   const feats = (p: Part): Feature[] => partFeatures(p, project.joints, byId);
@@ -270,7 +284,7 @@ export function SnapWarmup() {
 }
 
 /** Move the start parts by `delta` (ticks, in the primary's frame). */
-function moveBy(start: Map<string, Part>, frame: Quat, delta: Vec3) {
+export function moveBy(start: Map<string, Part>, frame: Quat, delta: Vec3) {
   const worldDelta = qrot(frame, delta);
   return (p: Project): Project => ({
     ...p,
@@ -283,11 +297,66 @@ function moveBy(start: Map<string, Part>, frame: Quat, delta: Vec3) {
   });
 }
 
-function hintText(hit: SnapResult | null, dist: Ticks): string {
+/** Light up the part a drag snapped to (targets from snapParts), or none. */
+export function showSnapTarget(hit: SnapResult | null, targets: SnapPart[] | undefined) {
+  const id = hit && targets ? (targets[hit.target]?.part.id ?? null) : null;
+  if (useStore.getState().snapTarget !== id) useStore.setState({ snapTarget: id });
+}
+
+export function hintText(hit: SnapResult | null, dist: Ticks): string {
   return hit ? `${hit.label} · ${formatLength(Math.abs(dist))}` : formatLength(Math.abs(dist));
 }
 
 /* ---------- Move ---------- */
+
+/** How far from the middle of the view (0 = middle, 1 = edge) the move arrows may sit before they're pulled back in. */
+const ANCHOR_EDGE = 0.78;
+
+/**
+ * Where the move arrows sit: the part's middle while that's on screen. Zoomed
+ * in so the middle is off screen, they go to the spot where you clicked the
+ * part, and they're always kept inside the view, so they can't be lost off
+ * the edge. While dragging they keep their place on the part.
+ *
+ * Returns a vector that's updated in place every frame.
+ */
+function useGizmoAnchor(primary: Part): { pos: THREE.Vector3; place: () => THREE.Vector3 } {
+  const camera = useThree((s) => s.camera);
+  const pos = useMemo(() => worldCenter(primary), []); // eslint-disable-line react-hooks/exhaustive-deps
+  const latest = useRef(primary);
+  latest.current = primary;
+  const offset = useRef<THREE.Vector3 | null>(null);
+  const dragging = useStore((s) => s.dragging);
+  const ndc = useMemo(() => new THREE.Vector3(), []);
+  const cand = useMemo(() => new THREE.Vector3(), []);
+  const onScreen = (v: THREE.Vector3, edge: number) => {
+    ndc.copy(v).project(camera);
+    return ndc.z < 1 && Math.abs(ndc.x) <= edge && Math.abs(ndc.y) <= edge;
+  };
+  const place = () => {
+    const p = latest.current;
+    const c = worldCenter(p);
+    if (offset.current) return pos.copy(c).add(offset.current);
+    if (onScreen(c, ANCHOR_EDGE)) return pos.copy(c);
+    const g = useStore.getState().grabPoint;
+    cand.copy(c);
+    if (g && g.partId === p.id) cand.copy(fromVec(localToWorld(p, g.local).map(toInches) as Vec3));
+    ndc.copy(cand).project(camera);
+    if (ndc.z < 1 && (Math.abs(ndc.x) > ANCHOR_EDGE || Math.abs(ndc.y) > ANCHOR_EDGE)) {
+      // Pull it back inside the view at the same depth.
+      ndc.x = THREE.MathUtils.clamp(ndc.x, -ANCHOR_EDGE, ANCHOR_EDGE);
+      ndc.y = THREE.MathUtils.clamp(ndc.y, -ANCHOR_EDGE, ANCHOR_EDGE);
+      cand.copy(ndc).unproject(camera);
+    }
+    return pos.copy(cand);
+  };
+  // Keep the arrows where they are on the part while a drag runs.
+  useEffect(() => {
+    offset.current = dragging ? pos.clone().sub(worldCenter(latest.current)) : null;
+  }, [dragging, pos]);
+  useLayoutEffect(() => void place());
+  return { pos, place };
+}
 
 type MoveKind = { axis: Axis } | { plane: [Axis, Axis] };
 
@@ -299,6 +368,7 @@ interface MoveDrag {
   start: Map<string, Part>;
   frame: Quat;
   session: SnapSession;
+  targets: SnapPart[];
   /** Last move, ticks in the frame. */
   delta: Vec3;
 }
@@ -309,7 +379,7 @@ export function MoveHandles({ primary }: { primary: Part }) {
   const height = useThree((s) => s.size.height);
   const frame = partFrame(primary);
   const quat = useMemo(() => new THREE.Quaternion(frame[0], frame[1], frame[2], frame[3]), [frame[0], frame[1], frame[2], frame[3]]);
-  const origin = worldCenter(primary);
+  const { pos: origin, place: placeGizmo } = useGizmoAnchor(primary);
   const drag = useRef<MoveDrag | null>(null);
   const [active, setActive] = useState<string | null>(null);
   const [hint, setHint] = useState<string | null>(null);
@@ -321,7 +391,7 @@ export function MoveHandles({ primary }: { primary: Part }) {
     const prim = st.project.parts.find((p) => p.id === primary.id);
     if (!prim) return false;
     const f = partFrame(prim);
-    const o = worldCenter(prim);
+    const o = origin.clone();
     const axes = "axis" in kind ? [kind.axis] : kind.plane;
     const dirs = axes.map((a) => fromVec(qrot(f, unit(a))));
     let from: number | THREE.Vector3 | null;
@@ -338,6 +408,7 @@ export function MoveHandles({ primary }: { primary: Part }) {
       start: new Map(moving.map((m) => [m.part.id, m.part])),
       frame: f,
       session: new SnapSession(moving, targets),
+      targets,
       delta: [0, 0, 0],
     };
     st.beginDrag();
@@ -349,7 +420,7 @@ export function MoveHandles({ primary }: { primary: Part }) {
     const d = drag.current;
     if (!d || typing) return;
     const st = useStore.getState();
-    const step = st.project.settings.snap;
+    const step = dragStep();
     const free = e.nativeEvent.altKey; // hold Alt (Option) to move without snapping
     const reach = Math.min(1.5, Math.max(1 / 32, SNAP_PX * worldPerPixel(camera, d.origin, height)));
     const delta: Vec3 = [0, 0, 0];
@@ -377,7 +448,8 @@ export function MoveHandles({ primary }: { primary: Part }) {
     }
     d.delta = delta;
     st.dragUpdate(moveBy(d.start, d.frame, delta));
-    setHint(hintText(hit, Math.hypot(...delta)));
+    setHint(hintText(hit, Math.hypot(...delta)) + (hit || free ? "" : stepNote()));
+    showSnapTarget(hit, d.targets);
   };
 
   const finish = () => {
@@ -435,7 +507,7 @@ export function MoveHandles({ primary }: { primary: Part }) {
   return (
     <>
       {d && "axis" in d.kind && <GuideLine origin={d.origin} dir={d.dirs[0]} color={AXIS_COLORS[d.kind.axis]} />}
-      <OnScreen position={origin} quaternion={quat}>
+      <OnScreen follow={placeGizmo} quaternion={quat} scale={0.85}>
         {[0, 1, 2].map((i) => (
           <Arrow
             key={i}
@@ -771,7 +843,7 @@ function PushPull(props: { part: Part; axis: Axis; atMax: boolean; localAxis: 0 
   const camera = useThree((s) => s.camera);
   const height = useThree((s) => s.size.height);
   const [hover, hoverBind] = useHover("grab");
-  const drag = useRef<{ part: Part; origin: THREE.Vector3; dir: THREE.Vector3; from: number; session: SnapSession } | null>(null);
+  const drag = useRef<{ part: Part; origin: THREE.Vector3; dir: THREE.Vector3; from: number; session: SnapSession; targets: SnapPart[] } | null>(null);
   const [label, setLabel] = useState<string | null>(null);
   const [typing, setTyping] = useState<string | null>(null);
   const [mine, setMine] = useState(false);
@@ -816,7 +888,7 @@ function PushPull(props: { part: Part; axis: Axis; atMax: boolean; localAxis: 0 
           return worldSolid(resized(p0, e), resizeFeatures(feats, dims, localAxis, localAtMax, e));
         },
       );
-      drag.current = { part: p0, origin, dir: d, from, session };
+      drag.current = { part: p0, origin, dir: d, from, session, targets };
       setTyping(null);
       setMine(true);
       st.beginDrag();
@@ -827,21 +899,21 @@ function PushPull(props: { part: Part; axis: Axis; atMax: boolean; localAxis: 0 
       if (!d) return;
       const t = alongLine(e.ray, d.origin, d.dir);
       if (t === null) return;
-      const st = useStore.getState();
       const raw = t - d.from;
       const start0 = localAxis === 0 ? d.part.length : d.part.width;
       const reach = Math.min(1.5, Math.max(1 / 32, SNAP_PX * worldPerPixel(camera, d.origin, height)));
       const hit = e.nativeEvent.altKey ? null : d.session.along(toVec(d.dir), [0, 0, 0], raw, reach, SNAP_BUDGET_MS);
+      showSnapTarget(hit, d.targets);
       let extent: Ticks;
       if (hit) extent = start0 + roundSnap(hit.s * 64, hit.kind);
       else {
         // Snap the face itself to the grid.
         const face0 = atMax ? partBox(d.part).max[axis] : partBox(d.part).min[axis];
-        const face = snap(face0 + Math.round(raw * 64) * (atMax ? 1 : -1), e.nativeEvent.altKey ? 1 : st.project.settings.snap);
+        const face = snap(face0 + Math.round(raw * 64) * (atMax ? 1 : -1), e.nativeEvent.altKey ? 1 : dragStep());
         extent = start0 + (face - face0) * (atMax ? 1 : -1);
       }
       const got = apply(d.part, extent, true);
-      setLabel(hit ? `${hit.label} · ${formatLength(got)}` : formatLength(got));
+      setLabel(hit ? `${hit.label} · ${formatLength(got)}` : formatLength(got) + (e.nativeEvent.altKey ? "" : stepNote()));
     },
     end: (clicked) => {
       drag.current?.session.dispose();
@@ -1054,7 +1126,7 @@ function CornerDot(props: {
     const r = dragCorner(localSize(d.p0), d.feats, corner, t, {
       snapAngles: shift,
       stick: STICK_PX * ticksPerPx,
-      step: alt ? 1 : st.project.settings.snap,
+      step: alt ? 1 : dragStep(),
       newId: newFeatureId,
     });
     // Past what can be cut: stay at the last shape that could.

@@ -7,7 +7,7 @@
  * Each kind lives in its own module and fills in a `MadeKindDef`; MADE below
  * is the table of them, in the order they're listed in the plan.
  */
-import { fitForm, formDims, formKey, type Form } from "../forms";
+import { fitForm, formDims, formKey, ovalRatio, type Form } from "../forms";
 import { DEFAULT_MATERIAL, findMaterial } from "../materials";
 import { madeOf, type Part } from "../model";
 import { getSpecies } from "../species";
@@ -18,16 +18,19 @@ import { cushion } from "./cushion";
 import { hardware } from "./hardware";
 import type { AddBuy } from "./shop";
 import { tube } from "./tube";
+import { shapedWood } from "./shaped";
 import { shade, spun, thrown, turnedMetal, turnedWood } from "./turned";
 import type { MadeGroup, MadeKind, MadeKindDef, MaterialBuy } from "./types";
 
 export * from "./types";
 export { revolvedVolume, scaleTurned, shadePattern, sideArea, stations, turningBlank } from "./turned";
 export { cushionNumbers } from "./cushion";
+export { shapingBlank } from "./shaped";
 
 /** Every kind of made part, in plan order. */
 export const MADE: { [K in MadeKind]: MadeKindDef } = {
   "turned-wood": turnedWood,
+  "shaped-wood": shapedWood,
   thrown,
   spun,
   "turned-metal": turnedMetal,
@@ -49,7 +52,7 @@ export function kindOf(p: Part & { form: Form }): MadeKind {
       if (mo === "clay") return "thrown";
       if (mo === "shade" || mo === "fabric") return "shade";
       if (mo === "metal") return f.wall ? "spun" : "turned-metal";
-      return "turned-wood";
+      return ovalRatio(f) < 1 ? "shaped-wood" : "turned-wood";
     case "tube":
       return "tube";
     case "bent":
@@ -61,15 +64,18 @@ export function kindOf(p: Part & { form: Form }): MadeKind {
   }
 }
 
-/** Group identical made parts and plan each group. Labels continue after the cut list's. */
-export function buildMadeList(parts: Part[], tools: Tool[], label: (i: number) => string, start: number): MadeGroup[] {
+/**
+ * Group identical made parts and plan each group. Labels continue after the
+ * cut list's. `cutKey` tells apart parts with different cuts (mortises, trims).
+ */
+export function buildMadeList(parts: Part[], tools: Tool[], label: (i: number) => string, start: number, cutKey: (p: Part) => string = () => ""): MadeGroup[] {
   const groups = new Map<string, MadeGroup>();
   for (const p of parts) {
     if (!p.form) continue;
     const dims = formDims(p.form, p.length, p.width) as [Ticks, Ticks, Ticks];
     const form = fitForm(p.form, p.length, p.width);
     const kind = kindOf(p as Part & { form: Form });
-    const key = `${kind}|${p.materialId ?? p.speciesId}|${dims.join(",")}|${formKey(form)}`;
+    const key = `${kind}|${p.materialId ?? p.speciesId}|${dims.join(",")}|${formKey(form)}|${cutKey(p)}`;
     let g = groups.get(key);
     if (!g) {
       const def = MADE[kind];

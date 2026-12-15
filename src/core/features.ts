@@ -13,7 +13,9 @@
  *
  * This module only describes features. shape.ts turns them into solids.
  */
+import type { Form } from "./forms";
 import type { Axis, Vec3 } from "./geometry";
+import { boxCorners, facetPlanes, facetPoint, hullOf, pointAt } from "./facets";
 import { formatLength, inches, snap, type Ticks } from "./units";
 
 export type FaceId = "face1" | "face2" | "edge1" | "edge2" | "end1" | "end2";
@@ -175,7 +177,68 @@ export interface Profile extends FeatureBase {
   through: boolean;
 }
 
-export type Feature = EndCut | Taper | Notch | Dado | Groove | Rabbet | Mortise | Hole | HoleRow | EdgeProfile | Arc | Profile;
+/**
+ * Cut to fit another part it overlaps ("cut to touching part"). Worked out
+ * once, when it's made, and stored in this part's own coordinates, so it moves
+ * with the part; it doesn't follow the other part if that moves later.
+ *
+ * - butt: trim this part back to the other part's face. Removes everything
+ *   where dot(normal, p) > offset (ticks); any angle.
+ * - notch: cut away the other part's shape where they overlap, so this part
+ *   fits around it.
+ */
+export interface PartCut extends FeatureBase {
+  type: "part-cut";
+  mode: "butt" | "notch";
+  /** The part it was fitted to, and its name when the cut was made. */
+  to: string;
+  toName: string;
+  normal?: Vec3;
+  offset?: number;
+  /** notch: the other part's size (ticks) and its placement in this part's coordinates (column-major 4x4, inches). */
+  box?: Vec3;
+  matrix?: number[];
+  /** notch: the other part's shape when it's turned, oval or otherwise made, so the notch follows its curves. */
+  form?: Form;
+  /** Set when the notch is a mortise for another part's tenon coming in at an angle (joints.ts). */
+  tenon?: { depth: Ticks; thickness: Ticks; width: Ticks; angle: number };
+  /** Only cut within this stretch of the length (ticks), so a tenon added past it is left alone. */
+  span?: [Ticks, Ticks];
+  /** Boxes the cut leaves alone (the root of a tenon on an angled shoulder), ticks. */
+  spare?: Box3[];
+}
+
+/** A point that shapes a board (see facets.ts): measured in from the nearer side on each axis. */
+export interface FacetPoint {
+  /** Distance in from a side along each axis (length, thickness, width), ticks. */
+  at: Vec3;
+  /** Per axis: measured from the far side (End 2, Face 1, Edge 2) instead of the near one. */
+  far: [boolean, boolean, boolean];
+  /** The box corner it started at (0-7, see boxCorners); none for a point you added. */
+  corner?: number;
+}
+
+/**
+ * Corners and points moved to shape the board (facets.ts): the board is cut
+ * down to the flat-faced shape the points span. Each angled face is one cut.
+ */
+export interface Facets extends FeatureBase {
+  type: "facets";
+  points: FacetPoint[];
+  /**
+   * The stretch of the length the points are measured in (ticks), when it isn't
+   * the whole part: set on a part with tenons added (joints.ts cutSpec), so
+   * the shaping stays on the body and leaves the tenons alone.
+   */
+  span?: [Ticks, Ticks];
+  /** Boxes the shaping leaves alone (the root of a tenon on an angled shoulder), ticks. */
+  spare?: Box3[];
+}
+
+/** The box moved corners are measured in: the part, or the stretch of it in `span`. */
+export const facetBody = (f: Facets, d: Dims): Dims => (f.span ? [f.span[1] - f.span[0], d[1], d[2]] : d);
+
+export type Feature = EndCut | Taper | Notch | Dado | Groove | Rabbet | Mortise | Hole | HoleRow | EdgeProfile | Arc | Profile | PartCut | Facets;
 export type FeatureType = Feature["type"];
 
 /** Feature types a person can add from the part panel, in menu order. */
@@ -207,6 +270,8 @@ export const FEATURE_NAME: Record<FeatureType, string> = {
   "edge-profile": "Edge profile",
   arc: "Curved cut",
   profile: "Sketch cut",
+  "part-cut": "Cut to fit",
+  facets: "Moved corners",
 };
 
 // ---------------------------------------------------------------------------
@@ -359,6 +424,10 @@ export type Cutter =
   | { kind: "cylinder"; axis: Axis; center: [number, number]; radius: number; from: number; to: number }
   /** Remove a prism: an outline (on axes u, v) swept along axis n from `from` to `to`. */
   | { kind: "prism"; u: Axis; v: Axis; n: Axis; outline: [number, number][]; from: number; to: number }
+  /** Remove a box placed anywhere (another part's shape): its size in ticks and a column-major 4x4 matrix in inches. Only inside `clip`, if given. */
+  | { kind: "obox"; size: Vec3; matrix: number[]; clip?: Box3[] }
+  /** Remove a made part's shape (turned, oval...) at its size, placed like "obox". */
+  | { kind: "form"; form: Form; size: Vec3; matrix: number[]; clip?: Box3[] }
   /** Remove a chamfer, round-over or cove along an edge. */
   | {
       kind: "edge";
@@ -498,6 +567,31 @@ export function cuttersFor(f: Feature, d: Dims): Cutter[] {
       }
       return out;
     }
+    case "facets": {
+      const [x0, x1] = f.span ?? [0, d[0]];
+      const body = facetBody(f, d);
+      const planes = facetPlanes(
+        f.points.map((p) => pointAt(p, body)),
+        body,
+      );
+      if (!f.span) return planes.map((pl) => ({ kind: "plane", normal: pl.n, offset: pl.c }));
+      return clipPlanes(
+        planes.map((pl) => ({ normal: pl.n, offset: pl.c + pl.n[0] * x0 })),
+        { min: [x0, 0, 0], max: [x1, d[1], d[2]] },
+        f.spare,
+      );
+    }
+    case "part-cut":
+      if (f.mode === "butt" && f.normal && f.offset !== undefined && Math.hypot(...f.normal) > 0) {
+        if (!f.span) return [{ kind: "plane", normal: f.normal, offset: f.offset }];
+        return clipPlanes([{ normal: f.normal, offset: f.offset }], { min: [f.span[0], 0, 0], max: [f.span[1], d[1], d[2]] }, f.spare);
+      }
+      if (f.mode === "notch" && f.box && f.matrix?.length === 16) {
+        const clip = f.span ? keepBoxes({ min: [f.span[0], 0, 0], max: [f.span[1], d[1], d[2]] }, f.spare) : undefined;
+        if (f.form) return [{ kind: "form", form: f.form, size: f.box, matrix: f.matrix, ...(clip ? { clip } : {}) }];
+        return [{ kind: "obox", size: f.box, matrix: f.matrix, ...(clip ? { clip } : {}) }];
+      }
+      return [];
     case "arc": {
       const fr = faceFrame(f.side, d);
       const from = Math.min(f.from, f.to);
@@ -513,6 +607,69 @@ export function cuttersFor(f: Feature, d: Dims): Cutter[] {
       return [{ kind: "cylinder", axis, center, radius: r, from: -1, to: d[axis] + 1 }];
     }
   }
+}
+
+/** A box with another taken out of it, as up to six boxes. */
+export function minusBox(b: Box3, s: Box3): Box3[] {
+  for (let i = 0; i < 3; i++) if (s.max[i] <= b.min[i] || s.min[i] >= b.max[i]) return [b];
+  const out: Box3[] = [];
+  const rest: Box3 = { min: [...b.min] as Vec3, max: [...b.max] as Vec3 };
+  for (let i = 0; i < 3; i++) {
+    if (s.min[i] > rest.min[i]) {
+      const lo: Box3 = { min: [...rest.min] as Vec3, max: [...rest.max] as Vec3 };
+      lo.max[i] = s.min[i];
+      out.push(lo);
+      rest.min[i] = s.min[i];
+    }
+    if (s.max[i] < rest.max[i]) {
+      const hi: Box3 = { min: [...rest.min] as Vec3, max: [...rest.max] as Vec3 };
+      hi.min[i] = s.max[i];
+      out.push(hi);
+      rest.max[i] = s.max[i];
+    }
+  }
+  return out;
+}
+
+/** A box less the spared boxes, as boxes. */
+function keepBoxes(within: Box3, spare: Box3[] = []): Box3[] {
+  let boxes = [within];
+  for (const s of spare) boxes = boxes.flatMap((b) => minusBox(b, s));
+  return boxes;
+}
+
+/** Plane cuts kept inside a box, leaving the spared boxes alone. */
+function clipPlanes(planes: { normal: Vec3; offset: number }[], within: Box3, spare: Box3[] = []): Cutter[] {
+  const boxes = keepBoxes(within, spare);
+  return planes.flatMap((pl) => boxes.map((b): Cutter => ({ kind: "plane", normal: pl.normal, offset: pl.offset, within: b })));
+}
+
+/** A fit cut slid by `delta` (ticks) in the part's own coordinates. */
+export function shiftPartCut(f: PartCut, delta: Vec3): PartCut {
+  if (f.mode === "butt" && f.normal && f.offset !== undefined)
+    return { ...f, offset: f.offset + f.normal[0] * delta[0] + f.normal[1] * delta[1] + f.normal[2] * delta[2] };
+  if (f.matrix?.length === 16) {
+    const m = [...f.matrix];
+    for (let i = 0; i < 3; i++) m[12 + i] += delta[i] / 64;
+    return { ...f, matrix: m };
+  }
+  return f;
+}
+
+/** A fit cut mirrored across the middle of the part along one of its axes (D = the part's size there). */
+export function mirrorPartCut(f: PartCut, axis: Axis, D: number): PartCut {
+  if (f.mode === "butt" && f.normal && f.offset !== undefined) {
+    const n = [...f.normal] as Vec3;
+    n[axis] = -n[axis];
+    return { ...f, normal: n, offset: f.offset - f.normal[axis] * D };
+  }
+  if (f.matrix?.length === 16) {
+    const m = [...f.matrix];
+    for (let c = 0; c < 4; c++) m[c * 4 + axis] = -m[c * 4 + axis];
+    m[12 + axis] += D / 64;
+    return { ...f, matrix: m };
+  }
+  return f;
 }
 
 const clampAngle = (a: number) => Math.max(-75, Math.min(75, a || 0));
@@ -588,6 +745,12 @@ const r16 = (t: number) => Math.max(1, snap(t, 4));
 export function defaultFeature(type: FeatureType, d: Dims, id: string): Feature {
   const [L, T, W] = d;
   switch (type) {
+    case "part-cut":
+      // Made by "cut to touching part" (fitCut.ts), never from a blank menu entry.
+      return { id, type, mode: "butt", to: "", toName: "another part" };
+    case "facets":
+      // Made by moving corners in the part editor, never from a blank menu entry.
+      return { id, type, points: boxCorners(d).map((v, corner) => facetPoint(v, d, corner)) };
     case "end-cut":
       return { id, type, end: "end2", miter: 45, bevel: 0 };
     case "taper":
@@ -708,6 +871,17 @@ export function describeFeature(f: Feature, d: Dims): string {
       const preset = EDGE_PRESETS.find((p) => p.edges.length === f.edges.length && p.edges.every((e) => f.edges.includes(e)));
       return `${what} on ${preset ? preset.label.toLowerCase() : `${f.edges.length} edge${f.edges.length === 1 ? "" : "s"}`}`;
     }
+    case "part-cut":
+      if (f.tenon)
+        return `Mortise for the tenon on ${f.toName}, ${formatLength(f.tenon.thickness)} x ${formatLength(f.tenon.width)}, ${formatLength(f.tenon.depth)} deep${f.tenon.angle ? `, ${f.tenon.angle}° off square` : ""}`;
+      if (f.mode === "notch" && f.form) return `Shaped to fit the curve of ${f.toName}`;
+      return f.mode === "butt" ? `Trimmed to meet ${f.toName}` : `Notched to fit around ${f.toName}`;
+    case "facets": {
+      const body = facetBody(f, d);
+      const n = facetPlanes(f.points.map((p) => pointAt(p, body)), body).length;
+      const added = f.points.filter((p) => p.corner === undefined).length;
+      return `${n} angled face${n === 1 ? "" : "s"} from moved corners${added ? ` (${added} added point${added === 1 ? "" : "s"})` : ""}`;
+    }
     case "arc":
       return `Curve in ${FACE_LABEL[f.side]} from ${fl(f.from)} to ${fl(f.to)}, ${fl(f.rise)} deep at the middle`;
   }
@@ -793,6 +967,12 @@ export function featureIssues(f: Feature, d: Dims): string[] {
       if (f.size * 2 > Math.min(T, W) + 1 && f.edges.some((e) => EDGE_BY_ID.get(e)?.group !== "corner"))
         out.push("The profile is bigger than half the thickness.");
       break;
+    case "part-cut":
+      if (!cuttersFor(f, d).length) out.push("This fit cut is damaged. Delete it and cut to the part again.");
+      break;
+    case "facets":
+      if (!hullOf(f.points.map((p) => pointAt(p, facetBody(f, d))))) out.push("The points don't leave any wood. Put some corners back.");
+      break;
     case "arc":
       pos(f.rise, "Depth");
       if (f.to <= f.from) out.push("The curve must end after it starts.");
@@ -811,4 +991,58 @@ export function featuresKey(features: Feature[] | undefined): string {
       return rest;
     }),
   );
+}
+
+/** The edge shapes you can drag onto an edge in the 3D view. */
+export type EdgeShape = "round" | "chamfer";
+
+/**
+ * Set one edge's round-over or chamfer to `size` (0 takes it off). An edge
+ * has one shape at a time: it leaves any round-over, chamfer or cove it was
+ * in, then joins one of that shape and size if there is one, else gets a new
+ * one.
+ */
+export function setEdgeProfile(features: Feature[], edge: EdgeId, size: Ticks, shape: EdgeShape, newId: () => string): Feature[] {
+  const out: Feature[] = [];
+  for (const f of features) {
+    if (f.type === "edge-profile" && f.edges.includes(edge)) {
+      const edges = f.edges.filter((e) => e !== edge);
+      if (edges.length) out.push({ ...f, edges });
+      continue;
+    }
+    out.push(f);
+  }
+  if (size <= 0) return out;
+  const same = out.findIndex((f) => f.type === "edge-profile" && f.profile === shape && f.size === size);
+  if (same >= 0) {
+    const f = out[same] as EdgeProfile;
+    out[same] = { ...f, edges: [...f.edges, edge] };
+    return out;
+  }
+  return [...out, { id: newId(), type: "edge-profile", profile: shape, size, edges: [edge] }];
+}
+
+/** Set the round-over on one edge (see setEdgeProfile). */
+export function setEdgeRound(features: Feature[], edge: EdgeId, size: Ticks, newId: () => string): Feature[] {
+  return setEdgeProfile(features, edge, size, "round", newId);
+}
+
+/** The shape on an edge, if any. */
+export function edgeProfileOf(features: Feature[] | undefined, edge: EdgeId): { profile: EdgeProfile["profile"]; size: Ticks } | null {
+  for (const f of features ?? []) if (f.type === "edge-profile" && f.edges.includes(edge)) return { profile: f.profile, size: f.size };
+  return null;
+}
+
+/** The round-over on an edge (0 when it has none). */
+export function edgeRoundOf(features: Feature[] | undefined, edge: EdgeId): Ticks {
+  const p = edgeProfileOf(features, edge);
+  return p?.profile === "round" ? p.size : 0;
+}
+
+/** The largest round-over an edge can take: half the smaller of the two sides it joins. */
+export function maxEdgeRound(edge: EdgeId, d: Dims): Ticks {
+  const e = EDGE_BY_ID.get(edge)!;
+  const a = faceFrame(e.a, d).n;
+  const b = faceFrame(e.b, d).n;
+  return Math.floor(Math.min(d[a], d[b]) / 2);
 }

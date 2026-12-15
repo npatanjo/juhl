@@ -1,15 +1,19 @@
 import { partWorldBox } from "../core/model";
 import { unionBoxes, type Axis } from "../core/geometry";
 import { formatLength, inches, SNAP_STEPS } from "../core/units";
-import { useStore, type ViewName } from "../store";
+import { useStore, type ViewKey } from "../store";
+import { gridLabel, turnFlat } from "../core/flatView";
+import type { FlatView } from "../core/flatView";
+
+const turnFlatBy = (f: FlatView, dx: number) => turnFlat(f, dx, 0);
 import { Icon, type IconName } from "./icons";
 import { MenuButton } from "./Popover";
 
-const VIEWS: { id: ViewName; icon: IconName; label: string; key: string }[] = [
+const VIEWS: { id: ViewKey; icon: IconName; label: string; key: string }[] = [
   { id: "3d", icon: "cube", label: "3D view", key: "1" },
-  { id: "top", icon: "top", label: "Top view", key: "2" },
-  { id: "front", icon: "front", label: "Front view", key: "3" },
-  { id: "side", icon: "side", label: "Side view", key: "4" },
+  { id: "top", icon: "top", label: "Top, in 2D", key: "2" },
+  { id: "front", icon: "front", label: "Front, in 2D", key: "3" },
+  { id: "right", icon: "side", label: "Side, in 2D", key: "4" },
 ];
 
 const AXIS_NAME = ["Left to right", "Bottom to top", "Back to front"];
@@ -24,8 +28,11 @@ export function ViewBar() {
   const showLabels = useStore((s) => s.showLabels);
   const measuring = useStore((s) => s.measuring);
   const view = useStore((s) => s.view);
+  const flatId = useStore((s) => s.flat.id);
   const set = useStore((s) => s.setViewOption);
   const setView = useStore((s) => s.setView);
+  const fitView = useStore((s) => s.fitView);
+  const on = (id: ViewKey) => (id === "3d" ? view === "3d" : view === "2d" && flatId === id);
 
   const toggle = (on: boolean, icon: IconName, title: string, onClick: () => void) => (
     <button key={title} className={`icon-btn${on ? " active" : ""}`} title={title} aria-pressed={on} onClick={onClick}>
@@ -43,8 +50,8 @@ export function ViewBar() {
       {toggle(xray, "xray", "See through (X)", () => set({ xray: !xray }))}
       {toggle(showLabels, "tag", "Part letters (L)", () => set({ showLabels: !showLabels }))}
       <div className="rsep" />
-      {VIEWS.map((v) => toggle(view === v.id, v.icon, `${v.label} (${v.key})`, () => setView(v.id)))}
-      <button className="icon-btn" title="Fit to screen (F)" onClick={() => setView(view)}>
+      {VIEWS.map((v) => toggle(on(v.id), v.icon, `${v.label} (${v.key})`, () => setView(v.id)))}
+      <button className="icon-btn" title="Fit to screen (F)" onClick={fitView}>
         <Icon name="frame" />
       </button>
       <div className="rsep" />
@@ -124,6 +131,48 @@ function SectionButton() {
         </>
       )}
     </MenuButton>
+  );
+}
+
+/**
+ * In a 2D view: which side you're looking at, the grid's spacing, turning to
+ * the next side, sizes on or off, and back to 3D. Floats at the top.
+ */
+export function FlatBar() {
+  const view = useStore((s) => s.view);
+  const label = useStore((s) => s.flat.label);
+  const minor = useStore((s) => s.gridMinor);
+  const sizes = useStore((s) => s.flatSizes);
+  if (view !== "2d") return null;
+  const st = () => useStore.getState();
+  const turn = (dx: number) => st().setFlat(turnFlatBy(st().flat, dx), true);
+  return (
+    <div className="float flat-bar" role="toolbar" aria-label="2D view" data-tip-side="below">
+      <span className="flat-name">
+        <Icon name="grid2d" size={16} /> {label}
+      </span>
+      <span className="small muted flat-grid" title="The grid's spacing. Zoom in for finer lines.">
+        Grid {gridLabel(minor)}
+      </span>
+      <span className="flat-sep" />
+      <button className="icon-btn small" title="Turn to the side on the left (Ctrl/⌘+←)" onClick={() => turn(-1)}>
+        <Icon name="turnLeft" size={16} />
+      </button>
+      <button className="icon-btn small" title="Turn to the side on the right (Ctrl/⌘+→)" onClick={() => turn(1)}>
+        <Icon name="turnRight" size={16} />
+      </button>
+      <button
+        className={`icon-btn small${sizes ? " active" : ""}`}
+        title="Show sizes"
+        aria-pressed={sizes}
+        onClick={() => st().setViewOption({ flatSizes: !sizes })}
+      >
+        <Icon name="dimension" size={16} />
+      </button>
+      <button className="sb flat-3d" title="Back to 3D (1)" onClick={() => st().setView("3d")}>
+        <Icon name="cube" size={16} /> 3D
+      </button>
+    </div>
   );
 }
 

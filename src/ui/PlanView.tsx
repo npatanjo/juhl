@@ -74,6 +74,9 @@ function SheetDiagram({ sheet, layout, n }: { sheet: SheetBuy; layout: SheetLayo
   );
 }
 
+/** "Left side", "Left side and Right side", "A, B and C". */
+const nameList = (names: string[]) => (names.length < 2 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`);
+
 export function PlanView() {
   const project = useStore((s) => s.project);
   const tools = useStore((s) => s.tools);
@@ -82,8 +85,10 @@ export function PlanView() {
   const today = new Date().toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" });
   // Identical joints (same parts by label, same fastening) become one step done several times.
   const steps = useMemo(() => {
-    const out: { s: Plan["assembly"][number]; times: number }[] = [];
-    const byKey = new Map<string, { s: Plan["assembly"][number]; times: number }>();
+    type Step = { s: Plan["assembly"][number]; times: number; aNames: string[]; bNames: string[] };
+    const out: Step[] = [];
+    const byKey = new Map<string, Step>();
+    const addName = (list: string[], n: string) => !list.includes(n) && list.push(n);
     for (const s of plan.assembly) {
       const key = [
         plan.labels.get(s.a.id),
@@ -95,9 +100,12 @@ export function PlanView() {
         s.ops.map((o) => `${o.status}${o.label}${o.tools.join()}${o.how ?? ""}`).join("|"),
       ].join("/");
       const hit = byKey.get(key);
-      if (hit) hit.times++;
-      else {
-        const g = { s, times: 1 };
+      if (hit) {
+        hit.times++;
+        addName(hit.aNames, s.a.name);
+        addName(hit.bNames, s.b.name);
+      } else {
+        const g = { s, times: 1, aNames: [s.a.name], bNames: [s.b.name] };
         byKey.set(key, g);
         out.push(g);
       }
@@ -191,13 +199,11 @@ export function PlanView() {
               {plan.screws.map((s) => (
                 <tr key={s.screw.id}>
                   <td className="num">
-                    {s.boxes} {s.screw.kind === "dowel" ? "bag" : "box"}
-                    {s.boxes > 1 ? (s.screw.kind === "dowel" ? "s" : "es") : ""}
+                    {s.boxes} {s.screw.kind === "dowel" ? "bag" : s.screw.kind === "hinge" ? "pair" : "box"}
+                    {s.boxes > 1 ? (s.screw.kind === "dowel" || s.screw.kind === "hinge" ? "s" : "es") : ""}
                   </td>
                   <td>{s.screw.name}</td>
-                  <td>
-                    {s.screw.kind === "dowel" ? "Pack" : "Box"} of {s.screw.boxOf}
-                  </td>
+                  <td>{s.screw.kind === "hinge" ? "Sold in pairs, screws included" : `${s.screw.kind === "dowel" ? "Pack" : "Box"} of ${s.screw.boxOf}`}</td>
                   <td className="muted small">{s.count} needed</td>
                 </tr>
               ))}
@@ -391,11 +397,12 @@ export function PlanView() {
             <h2>Assembly</h2>
             <p className="muted small">In order, from the bottom of the piece up. Dry-fit each step before glue goes on.</p>
             <ol className="assembly">
-              {steps.map(({ s, times }) => (
+              {steps.map(({ s, times, aNames, bNames }) => (
                 <li key={s.joint.id}>
                   <b>
                     {times > 1 && <span className="times">{times}× </span>}
-                    Join {s.a.name} <span className="part-label small">{plan.labels.get(s.a.id)}</span> to {s.b.name}{" "}
+                    {s.joint.type === "hinge" ? "Hang" : "Join"} {nameList(aNames)} <span className="part-label small">{plan.labels.get(s.a.id)}</span>{" "}
+                    {s.joint.type === "hinge" ? "on" : "to"} {nameList(bNames)}{" "}
                     <span className="part-label small">{plan.labels.get(s.b.id)}</span>
                   </b>{" "}
                   <span className="muted small">

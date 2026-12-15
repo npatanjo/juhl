@@ -4,35 +4,38 @@ import { projectToScreen, viewRef } from "../scene/Scene";
 import { useStore } from "../store";
 
 /**
- * Shift+drag in the 3D view to select with a box, as in SketchUp: dragging
- * left to right selects parts entirely inside the box; right to left also
- * selects parts the box touches.
+ * Drag across empty space in the 3D view to select with a box, as in Shapr3D
+ * and SketchUp: dragging left to right selects parts entirely inside the
+ * box; right to left also selects parts the box touches. Hold Shift (or
+ * Ctrl/⌘) to add to the selection instead of replacing it. A press on a part
+ * or a handle belongs to that part, so it never starts a box.
  */
 export function Marquee() {
   const [rect, setRect] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(null);
-  const start = useRef<{ x: number; y: number; active: boolean } | null>(null);
-  /** The view controls were switched off for a modifier click. */
-  const held = useRef(false);
+  const start = useRef<{ x: number; y: number; active: boolean; add: boolean } | null>(null);
 
   useEffect(() => {
     const host = viewRef.canvas?.parentElement?.parentElement ?? document.querySelector(".viewport");
     if (!host) return;
     const onDown = (e: PointerEvent) => {
       if (e.button !== 0) return;
-      // Shift, Ctrl and Cmd clicks pick parts. The view's own controls would
-      // read them as a pan and slide the view, so they sit out this press.
-      if ((e.shiftKey || e.metaKey || e.ctrlKey) && viewRef.controls) {
-        viewRef.controls.enabled = false;
-        held.current = true;
-      }
-      if (!e.shiftKey || useStore.getState().measuring) return;
-      start.current = { x: e.clientX, y: e.clientY, active: false };
+      const st = useStore.getState();
+      // Nothing to box-select in the part editor: the one part stays selected.
+      if (st.measuring || st.attach || st.editing) return;
+      // Ctrl+Shift and Ctrl+Alt drags turn and slide the view (Windows trackpads).
+      if (e.ctrlKey && (e.shiftKey || e.altKey)) return;
+      start.current = { x: e.clientX, y: e.clientY, active: false, add: e.shiftKey || e.metaKey || e.ctrlKey };
     };
     const onMove = (e: PointerEvent) => {
       const s = start.current;
       if (!s) return;
       if (!s.active && Math.hypot(e.clientX - s.x, e.clientY - s.y) < 6) return;
       if (!s.active) {
+        // The press landed on a part or handle (it's moving that), or a drag is already on.
+        if (viewRef.pressHits() > 0 || useStore.getState().dragging) {
+          start.current = null;
+          return;
+        }
         s.active = true;
         if (viewRef.controls) viewRef.controls.enabled = false;
       }
@@ -42,8 +45,7 @@ export function Marquee() {
     const onUp = (e: PointerEvent) => {
       const s = start.current;
       start.current = null;
-      if (viewRef.controls && (held.current || s)) viewRef.controls.enabled = true;
-      held.current = false;
+      if (viewRef.controls && s?.active) viewRef.controls.enabled = true;
       if (!s?.active) return;
       e.stopPropagation();
       setRect(null);
@@ -63,7 +65,7 @@ export function Marquee() {
           if (bx0 <= xb && bx1 >= xa && by0 <= yb && by1 >= ya) ids.push(p.id);
         } else if (pts.every(inside)) ids.push(p.id);
       }
-      st.selectMany(ids, true);
+      st.selectMany(ids, s.add);
       // Swallow the click that follows so it doesn't clear the selection.
       const swallow = (ev: MouseEvent) => {
         ev.stopPropagation();

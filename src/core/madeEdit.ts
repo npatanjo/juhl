@@ -12,6 +12,7 @@ import {
   HARDWARE,
   fitForm,
   formOrigin,
+  ovalRatio,
   nativeSize,
   shapeSets,
   type BentForm,
@@ -80,6 +81,48 @@ export function fitMadePart(prev: Part | undefined, p: Part): Part {
   }
   const form = fitForm(p.form, p.length, p.width);
   return form === p.form ? p : { ...p, form };
+}
+
+/** Shape dots snap to 1/16" (4 ticks) unless dragged freely. */
+const DOT_SNAP = 4;
+const dotSnap = (v: number, free: boolean) => (free ? Math.round(v) : Math.round(v / DOT_SNAP) * DOT_SNAP);
+
+/**
+ * A shape dot dragged in the 3D view: dot `i` of `start` (the part as it was
+ * when the drag began) moved to `l`, a point in that part's own coordinates
+ * (ticks). `side` is the outline direction a turned dot sits on (local y, z).
+ * Returns the part refitted to its new shape, so it stays put on screen.
+ * Always build from the drag's start: building on the last move's part would
+ * add the shift that keeps the shape in place again on every move.
+ */
+export function dragShapeDot(start: Part, i: number, l: Vec3, side: [number, number], free: boolean): Part {
+  const f = start.form;
+  if (!f) return start;
+  const d = localSize(start);
+  let next: Form;
+  switch (f.kind) {
+    case "turned": {
+      const x = keepProfileOrder(
+        f.profile.map((q) => q.x),
+        i,
+        dotSnap(l[0], free),
+      );
+      // Across the outline you see; a flattened piece is thinner through its thickness.
+      const flat = ovalRatio(f);
+      const r = Math.max(0, dotSnap(((l[1] - d[1] / 2) * side[0]) / flat + (l[2] - d[2] / 2) * side[1], free));
+      next = { ...f, profile: f.profile.map((q, k) => (k === i ? { ...q, x, r } : q)) };
+      break;
+    }
+    case "bent":
+      next = { ...f, curve: f.curve.map((q, k) => (k === i ? { ...q, x: dotSnap(l[0], free), y: dotSnap(l[1], free) } : q)) };
+      break;
+    case "tube":
+      next = { ...f, path: f.path.map((q, k) => (k === i ? (l.map((v) => dotSnap(v, free)) as Vec3) : q)) };
+      break;
+    default:
+      return start;
+  }
+  return fitMadePart(start, { ...start, form: next });
 }
 
 /** A turned profile runs bottom to top: point `i` moved to height `x` can't pass the points either side. */
@@ -154,7 +197,7 @@ export function turnBoard(p: BoardPart): MadePart {
   return { ...next, pos, ...(Object.keys(keep).length ? { exprs: keep } : {}) };
 }
 
-export type MadeShape = "turned" | "thrown" | "spun" | "shade" | "tube" | "shell" | "sling" | "cushion" | HardwareModel;
+export type MadeShape = "cylinder" | "oval" | "turned" | "thrown" | "spun" | "shade" | "tube" | "shell" | "sling" | "cushion" | HardwareModel;
 
 export interface MadeShapeDef {
   id: MadeShape;
@@ -163,6 +206,11 @@ export interface MadeShapeDef {
 }
 
 /** The made-part tiles in the Add panel. */
+/** The plain round shape at the top of the Add panel: a straight cylinder to reshape. */
+export const CYLINDER: MadeShapeDef = { id: "cylinder", name: "Cylinder", hint: "Dowels, legs and posts; reshape it into anything round" };
+/** Next to it: a flattened round, shaped by hand (mid-century arms and legs). */
+export const OVAL: MadeShapeDef = { id: "oval", name: "Oval", hint: "Flattened rounds: chair arms and legs, shaped by hand" };
+
 export const MADE_SHAPES: MadeShapeDef[] = [
   { id: "turned", name: "Turned", hint: "Legs, stems and bases, on a lathe" },
   { id: "thrown", name: "Thrown", hint: "Clay on the wheel: lamp bases, vases" },
@@ -182,6 +230,32 @@ export function madePart(shape: MadeShape, wood: string): Partial<Part> {
     return { form, length: n[0], width: n[2] || inches(18), speciesId: wood, ...extra };
   };
   switch (shape) {
+    case "cylinder":
+      return base(
+        {
+          kind: "turned",
+          profile: [
+            { x: 0, r: inches(1) },
+            { x: inches(6), r: inches(1) },
+            { x: inches(12), r: inches(1) },
+          ],
+        },
+        { name: "Cylinder", rot: UPRIGHT },
+      );
+    case "oval":
+      // 2" wide, 1" thick, 12" long.
+      return base(
+        {
+          kind: "turned",
+          profile: [
+            { x: 0, r: inches(1) },
+            { x: inches(6), r: inches(1) },
+            { x: inches(12), r: inches(1) },
+          ],
+          flat: 500,
+        },
+        { name: "Oval", rot: UPRIGHT },
+      );
     case "turned":
       return base(defaultTurned("wood"), { name: "Turned leg", rot: UPRIGHT });
     case "thrown":
@@ -247,6 +321,26 @@ export function softMove(pts: CurvePoint[], i: number, a: number, b: number, tur
 }
 
 /**
+ * One Taubin smoothing round (shrink toward the neighbors' middle, then grow
+ * back out a little) over points of any number of coordinates. Only points
+ * where `free(j)` is true move. `closed` joins the last point to the first.
+ */
+function taubin(pts: number[][], free: (j: number) => boolean, closed: boolean, rounds = 1): number[][] {
+  const n = pts.length;
+  const nb = (j: number, d: number) => (closed ? (j + d + n) % n : j + d);
+  const pass = (src: number[][], f: number) =>
+    src.map((p, j) => {
+      if (!free(j)) return p;
+      const a = src[nb(j, -1)];
+      const b = src[nb(j, 1)];
+      return p.map((x, k) => x + ((a[k] + b[k]) / 2 - x) * f);
+    });
+  let cur = pts;
+  for (let r = 0; r < rounds; r++) cur = pass(pass(cur, 0.5), -0.53);
+  return cur;
+}
+
+/**
  * Even out a curve: each point that isn't an end or a sharp corner moves part
  * way toward the line through its neighbors, then back out a little, so the
  * curve gets fairer without shrinking (Taubin smoothing). `only` limits it to
@@ -254,17 +348,43 @@ export function softMove(pts: CurvePoint[], i: number, a: number, b: number, tur
  */
 export function fairCurve(pts: CurvePoint[], turned: boolean, only?: number | null): CurvePoint[] {
   const free = (j: number) => j > 0 && j < pts.length - 1 && !pts[j].sharp && (only == null || Math.abs(j - only) <= 2);
-  const pass = (src: { a: number; b: number }[], f: number) =>
-    src.map((p, j) => {
-      if (!free(j)) return p;
-      const ma = (src[j - 1].a + src[j + 1].a) / 2;
-      const mb = (src[j - 1].b + src[j + 1].b) / 2;
-      return { a: p.a + (ma - p.a) * f, b: p.b + (mb - p.b) * f };
-    });
-  let cur: { a: number; b: number }[] = pts.map((p) => ({ a: p.a, b: p.b }));
-  cur = pass(pass(cur, 0.5), -0.53);
-  const out = pts.map((p, j) => (free(j) ? { ...p, a: Math.round(cur[j].a), b: Math.round(cur[j].b) } : { ...p }));
+  const cur = taubin(
+    pts.map((p) => [p.a, p.b]),
+    free,
+    false,
+  );
+  const out = pts.map((p, j) => (free(j) ? { ...p, a: Math.round(cur[j][0]), b: Math.round(cur[j][1]) } : { ...p }));
   return turned ? keepTurned(out) : out;
+}
+
+/**
+ * Even out a tube's path: corners move toward a fairer line and the ends (of
+ * an open path) stay put. `only` limits it to one corner and two either side.
+ */
+export function fairPath(path: Vec3[], closed: boolean, only?: number | null): Vec3[] {
+  const n = path.length;
+  if (n < 3) return path;
+  const near = (j: number) => only == null || Math.min(Math.abs(j - only), closed ? n - Math.abs(j - only) : Infinity) <= 2;
+  const free = (j: number) => (closed || (j > 0 && j < n - 1)) && near(j);
+  const cur = taubin(path, free, closed);
+  return path.map((p, j) => (free(j) ? (cur[j].map((x) => Math.round(x)) as Vec3) : p));
+}
+
+/**
+ * Even out a sketched outline (closed): only round points move, so straight
+ * edges and sharp corners stay exactly where they were drawn.
+ */
+export function fairSketch<P extends { u: number; v: number; round?: boolean }>(pts: P[], only?: number | null): P[] {
+  const n = pts.length;
+  if (n < 3) return pts;
+  const near = (j: number) => only == null || Math.min(Math.abs(j - only), n - Math.abs(j - only)) <= 2;
+  const free = (j: number) => !!pts[j].round && near(j);
+  const cur = taubin(
+    pts.map((p) => [p.u, p.v]),
+    free,
+    true,
+  );
+  return pts.map((p, j) => (free(j) ? { ...p, u: Math.round(cur[j][0]), v: Math.round(cur[j][1]) } : p));
 }
 
 /** Turned profiles: heights in order bottom to top, radius never below zero. */

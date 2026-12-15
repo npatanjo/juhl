@@ -4,9 +4,13 @@
  */
 import { create } from "zustand";
 import { getStock } from "./core/catalog";
-import { fitMadePart, turnBoard } from "./core/madeEdit";
-import { defaultFeature, faceFrame, type FaceId, type Feature, type FeatureType } from "./core/features";
-import { qconj, qFromAxisAngle, qmul, type Quat } from "./core/frame";
+import { fairCurve, fairPath, fitMadePart, turnBoard } from "./core/madeEdit";
+import type { Form } from "./core/forms";
+import { cutToPart, type FitMode } from "./core/fitCut";
+import { defaultFeature, FACE_LABEL, faceFrame, faceFromNormal, type EdgeShape, type FaceId, type Feature, type FeatureType } from "./core/features";
+import { copyCuts, placeCut, shapeWithPoints, type CopyMode, type EditTool, type PlaceTool, type UV } from "./core/partEdit";
+import type { ShapePoint } from "./core/facets";
+import { qconj, qFromAxisAngle, qmul, qrot, type Quat } from "./core/frame";
 import { center, unionBoxes, type Axis, type Box, type Vec3 } from "./core/geometry";
 import {
   defaultTenon,
@@ -20,7 +24,7 @@ import {
   recommendScrew,
   tenonGeometry,
 } from "./core/joints";
-import { mirrorFeatures } from "./core/mirror";
+import { mirrorFeatures, mirrorForm } from "./core/mirror";
 import {
   emptyProject,
   localSize,
@@ -28,6 +32,7 @@ import {
   makePart,
   newId,
   partFrame,
+  partMatrix,
   partWorldBox,
   worldToLocal,
   type Assembly,
@@ -41,12 +46,18 @@ import {
 import { applyParams, evaluateTicks, hasNames, PART_FIELDS, paramUsed, renameParam, setPartField, solveParams, type Param, type PartField } from "./core/params";
 import { mergeTemplate, type TemplateResult } from "./core/templates";
 import { stockForWidth } from "./core/shapes";
-import { mateTransform, roundedContactMove, type FacePick } from "./core/snapping";
+import { alignedMate, roundedContactMove, type FacePick } from "./core/snapping";
 export type { FacePick };
 import { loadTools, saveTools, type Tool } from "./core/tools";
 import { inches } from "./core/units";
+import { checkBuildability, type BuildIssue } from "./core/buildability";
+import { partFaceFlat, standardFlat, type FlatId, type FlatView } from "./core/flatView";
+import { loadThemePref, resolveTheme, saveThemePref, type Theme, type ThemePref } from "./ui/theme";
 
-export type ViewName = "3d" | "top" | "front" | "side";
+/** 3D (perspective, orbit freely) or 2D (straight at one side, no perspective, on a grid). */
+export type ViewName = "3d" | "2d";
+/** What the view keys and buttons ask for: the 3D view, or one of the standard 2D views. */
+export type ViewKey = "3d" | Exclude<FlatId, "face">;
 export type Screen = "design" | "plan" | "tools";
 export type GizmoMode = "move" | "rotate";
 
@@ -86,10 +97,21 @@ function saveLibrary(items: LibraryItem[]) {
  * Keep formulas honest: when an edit changes a field directly (dragging,
  * typing a plain number), that field stops following its formula. Then bring
  * every formula up to date.
+ *
+ * `base` is what "changed" is measured against: the project before the edit,
+ * or, during a drag, the project when the drag began. A drag rebuilds its parts
+ * from their starting copies, formulas included, on every pointer move, so
+ * measuring against the previous move would bring a formula back and snap the
+ * size to it every other move. Made parts are fitted the same way: a move that
+ * lands on the same size as the last one would otherwise read as "the shape
+ * changed, the size didn't" and snap back to the shape's starting size.
  */
-export function reconcile(prev: Project, next: Project): Project {
+/** The project when the current drag began (see reconcile). */
+let dragBase: Project | null = null;
+
+export function reconcile(prev: Project, next: Project, base: Project = prev): Project {
   if (prev === next) return next;
-  const before = new Map(prev.parts.map((p) => [p.id, p]));
+  const before = new Map(base.parts.map((p) => [p.id, p]));
   let parts = next.parts;
   let changed = false;
   parts = parts.map((p) => {
@@ -108,7 +130,7 @@ export function reconcile(prev: Project, next: Project): Project {
     changed = true;
     return Object.keys(exprs).length ? { ...p, exprs } : (({ exprs: _e, ...rest }) => rest)(p);
   });
-  return fitForms(prev, fitStocks(applyParams(changed ? { ...next, parts } : next)));
+  return fitForms(base, fitStocks(applyParams(changed ? { ...next, parts } : next)));
 }
 
 /** Made parts: shape and size kept in step (see fitMadePart). */
@@ -161,7 +183,20 @@ interface State {
   /** A face being pointed at in the panel (tinted in 3D). */
   hoverFace: { partId: string; face: FaceId } | null;
   view: ViewName;
+  /** The 2D view (used while `view` is "2d", kept to go back to). */
+  flat: FlatView;
+  /** Show sizes (overall, and of the selection) in 2D views. */
+  flatSizes: boolean;
+  /** The 2D grid's spacing on screen now (inches), for its label. */
+  gridMinor: number;
   viewNonce: number; // bumps to re-apply the same view
+  /**
+   * A one-off aim for the next view change: look from `dir` (world, toward
+   * the camera), keep the current direction, and/or frame only `ids`.
+   */
+  viewAim: { dir?: Vec3; keepDir?: boolean; ids?: string[]; keepFrame?: boolean; orbit?: boolean } | null;
+  /** While dragging: the part the drag just snapped to (its edges light up). */
+  snapTarget: string | null;
   screen: Screen;
   tools: Tool[];
   /** While dragging, edits are live but only one history entry is kept. */
@@ -195,6 +230,44 @@ interface State {
    * "to" (holding that pick) waits for a face on another part.
    */
   attach: { step: "from" } | { step: "to"; partId: string; from: FacePick } | null;
+  /**
+   * Where the selection was last clicked, in that part's own coordinates
+   * (ticks). The move arrows sit there when the part's middle is off screen.
+   */
+  grabPoint: { partId: string; local: Vec3 } | null;
+  /** Round edges in the 3D view: the selected board's edges can be dragged into round-overs (or chamfers). */
+  edgeRound: boolean;
+  /** What dragging an edge makes in Round edges: a round-over or a chamfer. */
+  edgeShape: EdgeShape;
+  /**
+   * The part editor: one part on its own, full screen, with the modeling
+   * tools (ui/PartEditor.tsx). `restore` is the view to go back to.
+   */
+  editing: { partId: string; tool: EditTool; restore: { isolated: string[] | null; openGroup: string | null } } | null;
+  /**
+   * The part editor: corners and points picked (indices into the part's shape
+   * points, see core/facets.ts). Picking an edge or a face picks its points.
+   */
+  editPoints: number[];
+  /** The right-click menu, at a screen point, for a part. */
+  /** The right-click menu: where, on which part, and the face clicked (world direction out of it). */
+  contextMenu: { x: number; y: number; partId: string; normal?: Vec3; local?: Vec3 } | null;
+  /** Light, dark, or follow the computer (see ui/theme.ts). */
+  themePref: ThemePref;
+  /** The theme in use now. */
+  theme: Theme;
+  /**
+   * The last buildability check: its findings, and the parts as they were when
+   * it ran (a part's marker goes away once that part changes). Null when
+   * dismissed or never run.
+   */
+  buildCheck: { issues: BuildIssue[]; parts: Map<string, Part> } | null;
+  /** The check's results panel is open. */
+  buildOpen: boolean;
+  /** Rerun the check as you edit (off unless you turn it on). */
+  buildLive: boolean;
+  runBuildCheck: () => void;
+  setBuildLive: (on: boolean) => void;
 
   // design edits
   commit: (fn: (p: Project) => Project) => void;
@@ -213,8 +286,14 @@ interface State {
   /** Make a board round: a turned cylinder in its place, turned from that board. */
   turnBoardRound: (id: string) => void;
   updateParts: (ids: string[], patch: Partial<Part>) => void;
+  /** Smooth a made part's curve (turned profile, bent curve or tube path), keeping sharp points. */
+  smoothShape: (id: string) => void;
+  /** Cut a part to fit another it overlaps: trim it back to the other's face, or notch it around it. `replace` refits an earlier fit cut. */
+  cutToPart: (id: string, otherId: string, mode: FitMode, replace?: string) => void;
   deleteSelection: () => void;
   duplicateSelection: () => void;
+  /** Mid-drag: put copies of the selection right on top of it and select them (to drag a copy). */
+  copySelectionInPlace: () => string[];
   copySelection: () => void;
   paste: () => void;
   /** Quarter turn about a world axis, keeping the selection's corner in place. */
@@ -229,6 +308,20 @@ interface State {
   hideSelection: () => void;
   showAll: () => void;
   isolateSelection: () => void;
+
+  /** Open the part editor on one part: it alone, filling the view. */
+  editPart: (id: string) => void;
+  /** Close the part editor, putting the view back. */
+  leaveEditor: () => void;
+  setEditTool: (tool: EditTool) => void;
+  /** Put a new cut where a face was clicked (the part editor's place tools). */
+  placeCutAt: (partId: string, type: PlaceTool, face: FaceId, at: UV) => void;
+  /** Give other parts this part's cuts, mirrored to suit where each sits or as they are. Returns the parts that couldn't be mirrored. */
+  copyCutsTo: (sourceId: string, targetIds: string[], mode: CopyMode) => string[];
+  /** Pick corners and points in the part editor (`add` keeps what was picked, toggling these). */
+  pickPoints: (ids: number[], add?: boolean) => void;
+  /** Shape a board by its points (one undo step); see core/facets.ts. */
+  setShapePoints: (partId: string, pts: ShapePoint[]) => void;
 
   addFeature: (partId: string, type: FeatureType) => void;
   updateFeature: (partId: string, featureId: string, patch: Partial<Feature>) => void;
@@ -245,11 +338,23 @@ interface State {
   selectMany: (ids: string[], additive?: boolean) => void;
   selectAll: () => void;
   selectJoint: (id: string | null) => void;
-  setView: (v: ViewName) => void;
+  /** Go to the 3D view or a standard 2D view, framing the design. */
+  setView: (v: ViewKey) => void;
+  /** Go to a 2D view (a side, or straight at a face). `keepFrame` keeps the zoom and place (turning the view). */
+  setFlat: (f: FlatView, keepFrame?: boolean) => void;
+  /** Frame the design again in the current view (F). */
+  fitView: () => void;
+  /**
+   * Look straight at a part's face in 2D: `normal` is the way it points in
+   * the world, `local` in the part's own directions (to name the face).
+   */
+  lookAtFace: (partId: string, normal: Vec3, local?: Vec3) => void;
+  /** Look at the design from a direction (3D view), or zoom to some parts keeping the view direction. */
+  aimView: (aim: { dir?: Vec3; ids?: string[]; keepFrame?: boolean; orbit?: boolean }) => void;
   setScreen: (s: Screen) => void;
   setViewOption: (
     patch: Partial<
-      Pick<State, "gizmo" | "angleStep" | "xray" | "showLabels" | "renderMode" | "measuring" | "pickedFace" | "hoverFace" | "leftTab" | "leftOpen" | "section" | "dialog" | "openGroup" | "addWood" | "attach">
+      Pick<State, "gizmo" | "angleStep" | "xray" | "showLabels" | "renderMode" | "measuring" | "pickedFace" | "hoverFace" | "leftTab" | "leftOpen" | "section" | "dialog" | "openGroup" | "addWood" | "attach" | "grabPoint" | "contextMenu" | "edgeRound" | "edgeShape" | "buildOpen" | "buildCheck" | "flatSizes">
     >,
   ) => void;
 
@@ -283,6 +388,7 @@ interface State {
   renameProject: (name: string) => void;
 
   setTools: (tools: Tool[]) => void;
+  setThemePref: (p: ThemePref) => void;
 }
 
 /** Place a new part so it sits on the floor to the right of everything else. */
@@ -297,19 +403,37 @@ const selectedParts = (project: Project, ids: string[]) => project.parts.filter(
 import { rotateParts, translateParts } from "./core/transform";
 export { rotateParts, translateParts };
 
-/** Mirror parts across the plane through `pivot` square to a world axis. */
+/**
+ * Mirror parts across the plane through `pivot` square to a world axis.
+ *
+ * Each part is flipped along its own axis that lies most nearly across the
+ * mirror (a leg's thickness, mirrored left to right), and turned to suit: the
+ * flip and the mirror together make a plain turn, so the part keeps a real
+ * orientation. Its cuts and made shape flip along that one axis, so a tapered
+ * turned leg stays the right way up and a cut on its inside face stays inside.
+ */
 export function mirrorParts(parts: Part[], axis: Axis, pivot: Vec3): Part[] {
-  // A mirror is a point reflection (flip every cut, move the center) followed by a half turn.
-  const reflected = parts.map((p) => {
-    const b = partWorldBox(p);
-    const c = center(b);
-    const target: Vec3 = [2 * pivot[0] - c[0], 2 * pivot[1] - c[1], 2 * pivot[2] - c[2]];
-    const moved = translateParts([p], [target[0] - c[0], target[1] - c[1], target[2] - c[2]])[0];
-    return { ...moved, features: mirrorFeatures(p.features, [0, 1, 2], localSize(p)) };
-  });
   const axisVec: Vec3 = [0, 0, 0];
   axisVec[axis] = 1;
-  return rotateParts(reflected, qFromAxisAngle(axisVec, 180), pivot);
+  const half = qFromAxisAngle(axisVec, 180);
+  return parts.map((p) => {
+    // The part's own axis most nearly along the mirror axis.
+    const dirs = ([0, 1, 2] as Axis[]).map((i) => {
+      const col: Vec3 = [p.rot[i], p.rot[3 + i], p.rot[6 + i]];
+      return Math.abs((p.frame ? qrot(p.frame, col) : col)[axis]);
+    });
+    const k = dirs.indexOf(Math.max(...dirs)) as Axis;
+    const d = localSize(p);
+    // Point reflection of its cuts and shape on every axis, then back on the two others (a half turn about k).
+    const rot = p.rot.map((v, i) => (i % 3 === k ? v : -v)) as Part["rot"];
+    const flipped: Part = { ...p, rot, features: mirrorFeatures(p.features, [k], d), ...(isMade(p) ? { form: mirrorForm(p.form, k, d) } : {}) } as Part;
+    // Move its middle across the mirror, then turn it a half turn about the mirror axis through its middle.
+    const c = center(partWorldBox(p));
+    const target: Vec3 = [...c];
+    target[axis] = 2 * pivot[axis] - c[axis];
+    const moved = translateParts([flipped], [target[0] - c[0], target[1] - c[1], target[2] - c[2]])[0];
+    return rotateParts([moved], half, target)[0];
+  });
 }
 
 /**
@@ -321,14 +445,14 @@ export function mirrorParts(parts: Part[], axis: Axis, pivot: Vec3): Part[] {
 export function mateParts(parts: Part[], primaryId: string, from: FacePick, to: FacePick): Part[] {
   const prim = parts.find((p) => p.id === primaryId);
   if (!prim) return parts;
-  const { q, pivot } = mateTransform(from, to);
+  const { q, pivot, anchor, target } = alignedMate(from, to);
   const T = 64;
-  const pickLocal = worldToLocal(prim, [from.point[0] * T, from.point[1] * T, from.point[2] * T]);
+  const anchorLocal = worldToLocal(prim, [anchor[0] * T, anchor[1] * T, anchor[2] * T]);
   const turned = rotateParts(parts, q, [pivot[0] * T, pivot[1] * T, pivot[2] * T]);
   const prim2 = turned.find((p) => p.id === primaryId)!;
-  // Where the picked point went (rotation rounds positions to whole ticks).
-  const now = localToWorld(prim2, pickLocal);
-  const delta: Vec3 = [to.point[0] - now[0] / T, to.point[1] - now[1] / T, to.point[2] - now[2] / T];
+  // Where the anchor went (rotation rounds positions to whole ticks).
+  const now = localToWorld(prim2, anchorLocal);
+  const delta: Vec3 = [target[0] - now[0] / T, target[1] - now[1] / T, target[2] - now[2] / T];
   const move = roundedContactMove(delta, partFrame(prim2), to.normal);
   return translateParts(turned, move);
 }
@@ -350,7 +474,12 @@ export const useStore = create<State>((set, get) => ({
   pickedFace: null,
   hoverFace: null,
   view: "3d",
+  flat: standardFlat("front"),
+  flatSizes: true,
+  gridMinor: 1,
   viewNonce: 0,
+  viewAim: null,
+  snapTarget: null,
   screen: "design",
   tools: loadTools(),
   dragging: false,
@@ -370,6 +499,32 @@ export const useStore = create<State>((set, get) => ({
   library: loadLibrary(),
   addWood: "pine",
   attach: null,
+  grabPoint: null,
+  contextMenu: null,
+  edgeRound: false,
+  edgeShape: "round",
+  editing: null,
+  editPoints: [],
+  themePref: loadThemePref(),
+  theme: resolveTheme(loadThemePref()),
+  buildCheck: null,
+  buildOpen: false,
+  buildLive: typeof localStorage !== "undefined" && localStorage.getItem("furnature.buildLive") === "1",
+  runBuildCheck: () => {
+    const { project, tools } = get();
+    let issues: BuildIssue[] = [];
+    try {
+      issues = checkBuildability(project, tools);
+    } catch (e) {
+      console.error("Buildability check failed", e);
+    }
+    set({ buildCheck: { issues, parts: new Map(project.parts.map((p) => [p.id, p])) } });
+  },
+  setBuildLive: (on) => {
+    localStorage.setItem("furnature.buildLive", on ? "1" : "0");
+    set({ buildLive: on });
+    if (on) get().runBuildCheck();
+  },
 
   commit: (fn) => {
     const { project, past } = get();
@@ -379,24 +534,27 @@ export const useStore = create<State>((set, get) => ({
   },
   beginDrag: () => {
     const { project, past } = get();
+    dragBase = project;
     set({ dragging: true, past: [...past, project].slice(-HISTORY_LIMIT), future: [] });
   },
   dragUpdate: (fn) => {
-    const prev = get().project;
-    set({ project: reconcile(prev, fn(prev)), dirty: true });
+    const { project: prev, dragging } = get();
+    set({ project: reconcile(prev, fn(prev), (dragging && dragBase) || prev), dirty: true });
   },
   endDrag: () => {
+    dragBase = null;
     const { past, project, dragging } = get();
     // Already put back (Escape) or never started.
     if (!dragging) return;
     // Drop the history entry if nothing actually moved.
     if (past.length && past[past.length - 1] === project) set({ past: past.slice(0, -1) });
-    set({ dragging: false });
+    set({ dragging: false, snapTarget: null });
   },
   cancelDrag: () => {
+    dragBase = null;
     const { past, dragging } = get();
-    if (!dragging || !past.length) return set({ dragging: false });
-    set({ project: past[past.length - 1], past: past.slice(0, -1), dragging: false });
+    if (!dragging || !past.length) return set({ dragging: false, snapTarget: null });
+    set({ project: past[past.length - 1], past: past.slice(0, -1), dragging: false, snapTarget: null });
   },
   attachFaces: (to) => {
     const { attach, selection, project } = get();
@@ -446,6 +604,31 @@ export const useStore = create<State>((set, get) => ({
     get().commit((p) => replaceParts(p, [turnBoard(part)]));
     set({ selectedFeature: null });
   },
+  smoothShape: (id) => {
+    const part = get().project.parts.find((x) => x.id === id);
+    const f = part?.form;
+    if (!part || !f) return;
+    let form: Form | null = null;
+    if (f.kind === "turned") {
+      const pts = fairCurve(f.profile.map((p) => ({ a: p.x, b: p.r, sharp: p.sharp })), true);
+      form = { ...f, profile: pts.map((p) => ({ x: p.a, r: p.b, ...(p.sharp ? { sharp: true } : {}) })) };
+    } else if (f.kind === "bent") {
+      const pts = fairCurve(f.curve.map((p) => ({ a: p.x, b: p.y, sharp: p.sharp })), false);
+      form = { ...f, curve: pts.map((p) => ({ x: p.a, y: p.b, ...(p.sharp ? { sharp: true } : {}) })) };
+    } else if (f.kind === "tube") form = { ...f, path: fairPath(f.path, !!f.closed) };
+    if (form) get().commit((p) => replaceParts(p, [{ ...part, form } as Part]));
+  },
+  cutToPart: (id, otherId, mode, replace) => {
+    const { project } = get();
+    const a = project.parts.find((x) => x.id === id);
+    const b = project.parts.find((x) => x.id === otherId);
+    if (!a || !b) return;
+    const next = cutToPart(a, b, mode, replace);
+    if (next === a) return;
+    get().commit((p) => replaceParts(p, [next]));
+    const added = (next.features ?? []).find((f) => f.type === "part-cut" && f.to === otherId && !(a.features ?? []).some((g) => g.id === f.id));
+    set({ selectedFeature: added ? { partId: id, featureId: added.id } : null });
+  },
   updateParts: (ids, patch) => {
     const set_ = new Set(ids);
     get().commit((p) => ({
@@ -481,6 +664,18 @@ export const useStore = create<State>((set, get) => ({
     const { parts: copies, joints, assemblies } = cloneParts(parts, project.joints, [dx, 0, 0], project.assemblies);
     get().commit((p) => ({ ...p, parts: [...p.parts, ...copies], joints: [...p.joints, ...joints], ...withAssemblies(p, assemblies) }));
     set({ selection: copies.map((c) => c.id) });
+  },
+  copySelectionInPlace: () => {
+    const { selection, project } = get();
+    const parts = selectedParts(project, selection);
+    if (!parts.length) return [];
+    const { parts: copies, joints, assemblies } = cloneParts(parts, project.joints, [0, 0, 0], project.assemblies);
+    get().dragUpdate((p) => ({ ...p, parts: [...p.parts, ...copies], joints: [...p.joints, ...joints], ...withAssemblies(p, assemblies) }));
+    // The copies' formulas are measured from here on, like the originals' from the drag's start.
+    if (get().dragging) dragBase = get().project;
+    const ids = copies.map((c) => c.id);
+    set({ selection: ids });
+    return ids;
   },
   copySelection: () => {
     const { selection, project } = get();
@@ -581,6 +776,93 @@ export const useStore = create<State>((set, get) => ({
     set({ isolated: isolated || !selection.length ? null : [...selection] });
   },
 
+  editPart: (id) => {
+    const st = get();
+    const part = st.project.parts.find((p) => p.id === id);
+    if (!part) return;
+    const restore = st.editing?.restore ?? { isolated: st.isolated, openGroup: st.openGroup };
+    set({
+      editing: { partId: id, tool: "select", restore },
+      editPoints: [],
+      isolated: [id],
+      openGroup: part.group ?? null,
+      selection: [id],
+      selectedJoint: null,
+      selectedFeature: null,
+      pickedFace: null,
+      hoverFace: null,
+      attach: null,
+      measuring: false,
+      edgeRound: false,
+      contextMenu: null,
+      gizmo: "move",
+      renderMode: false,
+      dialog: null,
+    });
+    get().aimView({ ids: [id] });
+  },
+  leaveEditor: () => {
+    const { editing } = get();
+    if (!editing) return;
+    set({
+      editing: null,
+      editPoints: [],
+      isolated: editing.restore.isolated,
+      openGroup: editing.restore.openGroup,
+      edgeRound: false,
+      measuring: false,
+      pickedFace: null,
+      selectedFeature: null,
+    });
+    const shown = get().project.parts.filter((p) => !p.hidden && (!editing.restore.isolated || editing.restore.isolated.includes(p.id)));
+    get().aimView({ ids: shown.map((p) => p.id) });
+  },
+  setEditTool: (tool) => {
+    const { editing } = get();
+    if (!editing) return;
+    const edges = tool === "fillet" || tool === "chamfer";
+    set({
+      editing: { ...editing, tool },
+      edgeRound: edges,
+      ...(edges ? { edgeShape: tool === "chamfer" ? ("chamfer" as const) : ("round" as const) } : {}),
+      measuring: false,
+      pickedFace: null,
+      editPoints: [],
+    });
+  },
+  pickPoints: (ids, add) => {
+    if (!add) return set({ editPoints: [...new Set(ids)] });
+    const cur = new Set(get().editPoints);
+    const all = ids.every((i) => cur.has(i));
+    for (const i of ids) all ? cur.delete(i) : cur.add(i);
+    set({ editPoints: [...cur] });
+  },
+  setShapePoints: (partId, pts) => {
+    const part = get().project.parts.find((p) => p.id === partId);
+    if (!part || isMade(part)) return;
+    const next = shapeWithPoints(part, pts, newId("cut"));
+    get().commit((p) => ({ ...p, parts: p.parts.map((x) => (x.id === partId ? next : x)) }));
+  },
+  placeCutAt: (partId, type, face, at) => {
+    const part = get().project.parts.find((p) => p.id === partId);
+    if (!part || isMade(part)) return;
+    const f = placeCut(type, face, at, localSize(part), newId("cut"));
+    get().commit((p) => ({
+      ...p,
+      parts: p.parts.map((x) => (x.id === partId ? { ...x, features: [...(x.features ?? []), f] } : x)),
+    }));
+    set({ selectedFeature: { partId, featureId: f.id } });
+  },
+  copyCutsTo: (sourceId, targetIds, mode) => {
+    let asIs: string[] = [];
+    get().commit((p) => {
+      const r = copyCuts(p, sourceId, targetIds, mode, () => newId("cut"));
+      asIs = r.asIs;
+      return r.project;
+    });
+    return asIs;
+  },
+
   addFeature: (partId, type) => {
     const part = get().project.parts.find((p) => p.id === partId);
     if (!part) return;
@@ -657,20 +939,22 @@ export const useStore = create<State>((set, get) => ({
       joint = { id: newId("joint"), type, a: a.id, b: b.id, screwId: "", count: 0, modifiesParts: true, glue: true };
     } else {
       let g = jointGeometry(a, b);
-      if (!g) return null;
-      // Screw through the thinner part (the board's face, not its length).
+      // Screw through the thinner part (the board's face, not its length). At an angle,
+      // the contact may only show from one side (on the face of one part's box).
       const flipped = jointGeometry(b, a);
-      if (flipped && flipped.throughDepth < g.throughDepth && type !== "glue") {
+      if (!g && !flipped) return null;
+      if (!g || (flipped && flipped.throughDepth < g.throughDepth && type !== "glue")) {
         [a, b] = [b, a];
-        g = flipped;
+        g = flipped!;
       }
+      const none = type === "glue" || type === "weld";
       joint = {
         id: newId("joint"),
         type,
         a: a.id,
         b: b.id,
-        screwId: type === "glue" ? "" : recommendScrew(g, type).id,
-        count: type === "glue" ? 0 : recommendCount(g, type),
+        screwId: none ? "" : recommendScrew(g, type).id,
+        count: none ? 0 : recommendCount(g, type),
         modifiesParts: false,
         glue: type === "glue" || type === "dowel" ? true : undefined,
       };
@@ -687,7 +971,7 @@ export const useStore = create<State>((set, get) => ({
   },
 
   select: (id, additive = false) => {
-    if (id === null) return set({ selection: [], selectedJoint: null, selectedFeature: null, pickedFace: null, openGroup: null });
+    if (id === null) return set({ selection: [], selectedJoint: null, selectedFeature: null, pickedFace: null, openGroup: null, edgeRound: false });
     const { selection: sel, project, openGroup } = get();
     const part = project.parts.find((p) => p.id === id);
     // A part in a closed assembly selects the whole assembly.
@@ -709,9 +993,40 @@ export const useStore = create<State>((set, get) => ({
   },
   selectAll: () => set({ selection: get().project.parts.filter((p) => !p.hidden).map((p) => p.id) }),
   selectJoint: (id) => set({ selectedJoint: id }),
-  setView: (view) => set({ view, viewNonce: get().viewNonce + 1 }),
+  setView: (v) =>
+    v === "3d"
+      ? set({ view: "3d", viewAim: null, viewNonce: get().viewNonce + 1 })
+      : set({ view: "2d", flat: standardFlat(v), viewAim: null, viewNonce: get().viewNonce + 1 }),
+  setFlat: (flat, keepFrame) => set({ view: "2d", flat, viewAim: keepFrame ? { keepDir: true, keepFrame: true } : null, viewNonce: get().viewNonce + 1 }),
+  fitView: () => set({ viewAim: null, viewNonce: get().viewNonce + 1 }),
+  lookAtFace: (partId, normal, local) => {
+    const part = get().project.parts.find((p) => p.id === partId);
+    if (!part) return;
+    let face = "";
+    let n = normal;
+    if (local && isMade(part)) {
+      // A turned, bent or soft part's surface is curved: look square at its side or end instead.
+      const ax = [0, 1, 2].reduce((b, i) => (Math.abs(local[i]) > Math.abs(local[b]) ? i : b), 0);
+      const m = partMatrix(part);
+      const sign = Math.sign(local[ax]) || 1;
+      n = [m[ax * 4] * sign, m[ax * 4 + 1] * sign, m[ax * 4 + 2] * sign];
+      face = ax === 0 ? "end" : "side";
+    } else if (local) face = Math.max(...local.map(Math.abs)) > 0.999 ? FACE_LABEL[faceFromNormal(local)] : "angled face";
+    const flat = partFaceFlat(part, n, face ? `${part.name} · ${face}` : part.name);
+    set({ view: "2d", flat, viewAim: { ids: [partId], keepDir: true }, viewNonce: get().viewNonce + 1 });
+  },
+  aimView: (aim) =>
+    set({
+      view: aim.dir ? "3d" : get().view,
+      viewAim: aim.dir ? aim : { ...aim, keepDir: true },
+      viewNonce: get().viewNonce + 1,
+    }),
   setScreen: (screen) => set({ screen }),
   setViewOption: (patch) => set(patch),
+  setThemePref: (themePref) => {
+    saveThemePref(themePref);
+    set({ themePref, theme: resolveTheme(themePref) });
+  },
 
   makeAssembly: (name) => {
     const { selection, project } = get();
@@ -897,7 +1212,7 @@ export const useStore = create<State>((set, get) => ({
     const merged = mergeTemplate(project, res, origin);
     get().commit(() => merged.project);
     set({ selection: merged.ids, selectedJoint: null, selectedFeature: null, openGroup: null, dialog: null, isolated: null });
-    get().setView(get().view);
+    get().fitView();
   },
   arraySelection: (axis, count, step) => {
     const { selection, project } = get();
@@ -967,6 +1282,9 @@ export const useStore = create<State>((set, get) => ({
       openGroup: null,
       section: null,
       dialog: null,
+      editing: null,
+      editPoints: [],
+      edgeRound: false,
     }),
   loadProject: (project, filePath) =>
     set({
@@ -982,6 +1300,9 @@ export const useStore = create<State>((set, get) => ({
       openGroup: null,
       section: null,
       dialog: null,
+      editing: null,
+      editPoints: [],
+      edgeRound: false,
       viewNonce: get().viewNonce + 1,
     }),
   markSaved: (filePath) => set({ filePath, dirty: false }),

@@ -66,8 +66,8 @@ export const curveTurn = (detail: number) => (detail < 1 ? 4.5 : detail < 2 ? 1.
  * outline looks smooth without piling up triangles. Every dot you placed is
  * kept.
  */
-export function fairSamples(pts: { a: number; b: number; sharp?: boolean }[], maxTurnDeg: number, maxStep = Infinity): [number, number][] {
-  const { out: dense, dots } = markedCurve(pts, 160);
+export function fairSamples(pts: { a: number; b: number; sharp?: boolean }[], maxTurnDeg: number, maxStep = Infinity, density = 160): [number, number][] {
+  const { out: dense, dots } = markedCurve(pts, density);
   if (pts.length < 3 || dense.length < 3) return dense;
   const limit = (maxTurnDeg * Math.PI) / 180;
   const dir = (a: [number, number], b: [number, number]) => Math.atan2(b[1] - a[1], b[0] - a[0]);

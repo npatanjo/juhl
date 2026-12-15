@@ -1,5 +1,5 @@
-import { jointGeometry, miterCut, overlapBox, tenonGeometry } from "../core/joints";
-import type { JointType, Part } from "../core/model";
+import { isMetal, jointGeometry, miterCut, overlapBox, shapedPart, tenonGeometry } from "../core/joints";
+import { isMade, type JointType, type Part } from "../core/model";
 import { formatLength, inches } from "../core/units";
 
 export interface JoinOption {
@@ -20,7 +20,9 @@ export interface JoinChoices {
 /** The joints that make sense for two parts, best first. */
 export function joinChoices(a: Part, b: Part): JoinChoices {
   const overlap = overlapBox(a, b);
-  if (overlap) {
+  // A part cut to fit another (or a turned one) overlaps it by box but meets it face to face.
+  const fitted = !!overlap && (shapedPart(a) || shapedPart(b)) && !!(jointGeometry(a, b) ?? jointGeometry(b, a));
+  if (overlap && !fitted) {
     const options: JoinOption[] = [
       { type: "housing", label: "Housed", title: "Cut a dado, rabbet, notch or mortise in the bigger part to fit the other", primary: true },
       { type: "half-lap", label: "Half-lap", title: "Cut both parts halfway so they lock together flush" },
@@ -29,10 +31,13 @@ export function joinChoices(a: Part, b: Part): JoinChoices {
       options.push({ type: "miter", label: "Miter", title: "Cut both ends at an angle so the corner shows no end grain" });
     return { kind: "overlap", options };
   }
-  const g = jointGeometry(a, b);
+  const g = jointGeometry(a, b) ?? jointGeometry(b, a);
   if (!g) return { kind: "apart", options: [] };
   const probe = (x: Part, y: Part) =>
     !!tenonGeometry(x, y, { id: "", type: "mortise-tenon", a: x.id, b: y.id, screwId: "", count: 0, modifiesParts: true });
+  // Metal to metal: welded.
+  if (isMetal(a) && isMetal(b))
+    return { kind: "touch", options: [{ type: "weld", label: "Weld", title: "Weld the two metal parts together", primary: true }] };
   const options: JoinOption[] = [];
   if (probe(a, b) || probe(b, a))
     options.push({ type: "mortise-tenon", label: "Mortise & tenon", title: "A tenon on the end of one part fits a mortise in the other" });
@@ -43,6 +48,7 @@ export function joinChoices(a: Part, b: Part): JoinChoices {
     { type: "dowel", label: "Dowels", title: "Glued dowels, nothing shows" },
     { type: "glue", label: "Glue", title: "Glue only" },
   );
+  if (!isMade(a) && !isMade(b)) options.push({ type: "hinge", label: "Hinges", title: "Hang the first part on the second, like a door on a cabinet side" });
   return {
     kind: "touch",
     options,

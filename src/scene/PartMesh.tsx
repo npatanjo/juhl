@@ -3,6 +3,7 @@ import type { ThreeEvent } from "@react-three/fiber";
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { useThree } from "@react-three/fiber";
 import * as THREE from "three";
+import { VIEW_COLORS } from "../ui/theme";
 import { getStock } from "../core/catalog";
 import { faceFrame, type Dims, type FaceId, type Feature } from "../core/features";
 import { findFinish } from "../core/finishes";
@@ -14,6 +15,7 @@ import { getSpecies } from "../core/species";
 import { toInches } from "../core/units";
 import { useStore } from "../store";
 import { requestFineMesh } from "./fineMesh";
+import { pointHover } from "./PointTools";
 import { BUMP, materialTexture, metalEnvironment } from "./materialTextures";
 import { END_TEX_INCHES, FACE_TEX_INCHES, hashString, woodTexture } from "./woodTextures";
 
@@ -107,6 +109,8 @@ interface Props {
   features: Feature[];
   selected: boolean;
   primary: boolean;
+  /** The part a drag just snapped to: its edges light up. */
+  snapped?: boolean;
   xray?: boolean;
   render?: boolean;
   /** Cuts to show as orange "removed material". */
@@ -114,6 +118,10 @@ interface Props {
   /** A face to tint (picked or hovered in the panel). */
   face?: FaceId | null;
   onSelect: (id: string, e: ThreeEvent<MouseEvent>) => void;
+  /** Pressed: the start of dragging the part or a face of it (see DirectDrag). */
+  onGrab?: (id: string, e: ThreeEvent<PointerEvent>) => void;
+  /** Right-clicked: the part's menu. */
+  onMenu?: (id: string, e: ThreeEvent<MouseEvent>) => void;
 }
 
 /** A board's own shade: within a few percent of the species color, slightly warmer or cooler. */
@@ -148,7 +156,7 @@ export function baseCenter(part: Part): THREE.Vector3 {
  * group sits at the part's center inside that frame (the move handles attach
  * to it), and the mesh carries the 90° orientation.
  */
-export const PartMesh = memo(function PartMesh({ part, features, selected, xray, render, highlight, face, onSelect }: Props) {
+export const PartMesh = memo(function PartMesh({ part, features, selected, snapped, xray, render, highlight, face, onSelect, onGrab, onMenu }: Props) {
   const stock = getStock(part.stockId);
   const dims = localSize(part, stock);
   const [L, T, W] = dims.map(toInches);
@@ -217,6 +225,7 @@ export const PartMesh = memo(function PartMesh({ part, features, selected, xray,
   }, [hKey, ready, L, T, W, form]);
 
   const sectioned = useStore((s) => !!s.section);
+  const edgeColor = VIEW_COLORS[useStore((s) => s.theme)];
   const gl = useThree((s) => s.gl);
   const redraw = useThree((s) => s.invalidate);
   // A new mesh (the finer one arriving, say) casts a new shadow.
@@ -230,7 +239,7 @@ export const PartMesh = memo(function PartMesh({ part, features, selected, xray,
       const mat = madeMaterial(material, glaze, gl, { selected, render, xray, sectioned, seed });
       return [mat, mat, mat, mat, mat, mat];
     }
-    const mk = (map: THREE.Texture) => {
+    const mk = (map: THREE.Texture | null) => {
       const mat = new THREE.MeshStandardMaterial({
         map,
         // With a section cut open, show the inside faces instead of a hollow shell.
@@ -252,11 +261,27 @@ export const PartMesh = memo(function PartMesh({ part, features, selected, xray,
       }
       return mat;
     };
+    if (!render) {
+      // While modeling: plain, flat tones (no grain), like a modeling app. End grain reads a
+      // shade darker so the board's direction is still clear. Textures come back in render.
+      const flatMat = (shade: number) => {
+        const mat = mk(null);
+        mat.color = new THREE.Color(finish?.paint ?? species.color).multiplyScalar(shade);
+        if (finish?.tint && !finish.paint) mat.color.multiply(new THREE.Color(finish.tint));
+        if (!finish?.paint) mat.color.multiply(boardTone(seed));
+        mat.roughness = 0.9;
+        return mat;
+      };
+      const faceMat = flatMat(1);
+      const end = flatMat(plyEdges ? 0.9 : 0.82);
+      const edge = plyEdges ? end : faceMat;
+      return [end, end, faceMat, faceMat, edge, edge];
+    }
     const faceMat = mk(woodTexture(species.id, "face"));
     const end = mk(woodTexture(species.id, plyEdges ? "ply" : "end"));
     const edge = plyEdges ? mk(woodTexture(species.id, "ply")) : faceMat;
     return [end, end, faceMat, faceMat, edge, edge];
-  }, [species.id, plyEdges, selected, xray, render, finish, sectioned, seed, material, glaze, gl]);
+  }, [species.id, species.color, plyEdges, selected, xray, render, finish, sectioned, seed, material, glaze, gl]);
   useEffect(() => () => materials.forEach((m) => m.dispose()), [materials]);
 
   // A soft glow under the pointer, so you can see what a click will pick.
@@ -287,15 +312,22 @@ export const PartMesh = memo(function PartMesh({ part, features, selected, xray,
           // Nothing can be picked mid-drag, so skip hit-testing a curved part's thousands of triangles on every pointer move.
           raycast={dragging ? NO_RAYCAST : THREE.Mesh.prototype.raycast}
           onClick={(e) => onSelect(part.id, e)}
+          onPointerDown={onGrab ? (e) => onGrab(part.id, e) : undefined}
+          onContextMenu={onMenu ? (e) => onMenu(part.id, e) : undefined}
           onPointerOver={(e) => {
             e.stopPropagation();
             setHovered(true);
+            // A selected part can be dragged to move it.
+            if (selected && !render && !pointHover.on) document.body.style.cursor = "move";
           }}
-          onPointerOut={() => setHovered(false)}
+          onPointerOut={() => {
+            setHovered(false);
+            if (document.body.style.cursor === "move" && !dragging) document.body.style.cursor = "";
+          }}
           userData={{ partId: part.id }}
         >
           {!render && !draft && (
-            <Edges geometry={edgeGeo} threshold={form ? 30 : 20} color={selected ? "#e0772e" : xray ? "#6d5236" : "#2a1d12"} lineWidth={selected ? 2 : 1} transparent opacity={selected ? 1 : 0.42} />
+            <Edges geometry={edgeGeo} threshold={form ? 30 : 20} color={snapped ? "#3b82f6" : selected ? "#e0772e" : xray ? "#6d5236" : edgeColor.edge} lineWidth={selected || snapped ? 2 : 1} transparent opacity={selected || snapped ? 1 : edgeColor.edgeOpacity} />
           )}
           {removed && (
             <mesh geometry={removed} renderOrder={5}>
@@ -318,7 +350,8 @@ function madeMaterial(
 ): THREE.MeshStandardMaterial {
   const glaze = m.kind === "clay" ? findGlaze(glazeId) : undefined;
   const glazed = !!glaze?.color;
-  const tex = m.texture && !glazed ? materialTexture(m.texture) : null;
+  // Grain and weave only in render mode; plain color while modeling.
+  const tex = m.texture && !glazed && o.render ? materialTexture(m.texture) : null;
   const shade = m.kind === "shade";
   const mat = new THREE.MeshStandardMaterial({
     color: new THREE.Color(glazed ? glaze!.color : m.color),

@@ -247,6 +247,10 @@ export function featureView(f: Feature): ViewId {
       return f.side.startsWith("edge") ? "end" : "front";
     case "edge-profile":
       return "end";
+    case "part-cut":
+      return "top";
+    case "facets":
+      return "front";
   }
 }
 

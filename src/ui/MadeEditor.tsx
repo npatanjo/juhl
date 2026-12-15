@@ -4,8 +4,10 @@ import {
   bentOutline,
   defaultBent,
   defaultTube,
+  flatFor,
   formDims,
   fairSamples,
+  ovalRatio,
   materialChoices,
   TUBE_PRESETS,
   type CushionStyle,
@@ -13,7 +15,7 @@ import {
   type FormKind,
   type FormOf,
 } from "../core/forms";
-import { addTubeCorner, changeMaterial, fairCurve, fitMadePart, keepProfileOrder, softMove } from "../core/madeEdit";
+import { addTubeCorner, changeMaterial, fairCurve, fairPath, fitMadePart, keepProfileOrder, softMove } from "../core/madeEdit";
 import { FOAMS, GLAZES, materialsOf, findMaterial, type MaterialKind } from "../core/materials";
 import { madeOf, partIssues, type MadeOf, type MadePart, type Part, type Project } from "../core/model";
 import { getSpecies } from "../core/species";
@@ -22,6 +24,7 @@ import { formatLength, inches, type Ticks } from "../core/units";
 import { useStore } from "../store";
 import { AngleFields, FinishSelect, InfoTip, JointList, PositionFields } from "./Inspector";
 import { LengthInput } from "./LengthInput";
+import { Icon } from "./icons";
 import { SpeciesPicker } from "./SpeciesPicker";
 
 const KIND_LABEL: Record<MadeOf, string> = { wood: "Wood", clay: "Clay", metal: "Metal", shade: "Shade", fabric: "Fabric", leather: "Leather" };
@@ -129,7 +132,9 @@ function summary(p: MadePart, d: Ticks[]): string {
   const what = findMaterial(p.materialId)?.name.toLowerCase() ?? getSpecies(p.speciesId).name.toLowerCase();
   switch (f.kind) {
     case "turned":
-      return `${formatLength(d[0])} tall × ${formatLength(d[2])} round, ${what}`;
+      return ovalRatio(f) < 1
+        ? `${formatLength(d[0])} long, oval ${formatLength(d[2])} × ${formatLength(d[1])}, ${what}`
+        : `${formatLength(d[0])} tall × ${formatLength(d[2])} round, ${what}`;
     case "tube":
       return `${formatLength(f.od)} tube, ${what}`;
     case "cushion":
@@ -167,9 +172,12 @@ function SizeFields({ part }: { part: MadePart }) {
   const updatePart = useStore((s) => s.updatePart);
   const setPartExpr = useStore((s) => s.setPartExpr);
   const f = part.form;
+  const oval = f.kind === "turned" && ovalRatio(f) < 1;
   const [lName, wName] =
     f.kind === "turned"
-      ? ["Height", "Diameter"]
+      ? oval
+        ? ["Length", "Width"]
+        : ["Height", "Diameter"]
       : f.kind === "hardware"
         ? f.model === "swivel-base"
           ? ["Height", "Spread"]
@@ -196,6 +204,18 @@ function SizeFields({ part }: { part: MadePart }) {
           {wName}
           <LengthInput value={part.width} min={inches(1 / 4)} expr={part.exprs?.width} onExpr={(e) => setPartExpr(part.id, "width", e)} onChange={(width) => updatePart(part.id, { width })} aria-label={wName} />
         </label>
+        {oval && f.kind === "turned" && (
+          <label className="field">
+            Thickness
+            <LengthInput
+              value={Math.max(1, Math.round(part.width * ovalRatio(f)))}
+              min={inches(1 / 8)}
+              max={part.width}
+              onChange={(t) => updatePart(part.id, { form: { ...f, flat: flatFor(t, part.width) } })}
+              aria-label="Thickness"
+            />
+          </label>
+        )}
       </div>
     </>
   );
@@ -206,8 +226,25 @@ function SizeFields({ part }: { part: MadePart }) {
 
 function TurnedFields({ part, form, kind, setForm }: FieldProps<"turned">) {
   const hollow = !!form.wall;
+  const oval = ovalRatio(form) < 1;
   return (
     <>
+      {kind === "wood" && !hollow && (
+        <>
+          <h3>
+            Section
+            <InfoTip text="Oval pieces are flattened rounds, like mid-century chair arms and legs. They're shaped by hand from a board (bandsaw or jigsaw, then spokeshave and rasp), not turned." />
+          </h3>
+          <div className="seg" role="radiogroup" aria-label="Section">
+            <button role="radio" aria-checked={!oval} className={!oval ? "active" : ""} onClick={() => setForm({ ...form, flat: undefined })}>
+              Round
+            </button>
+            <button role="radio" aria-checked={oval} className={oval ? "active" : ""} onClick={() => !oval && setForm({ ...form, flat: flatFor(Math.max(4, Math.round((part.width * 0.6) / 4) * 4), part.width) })}>
+              Oval
+            </button>
+          </div>
+        </>
+      )}
       <h3>
         Profile
         <InfoTip text="Drag the dots to shape it. Click the outline to add a dot, double-click a dot for a sharp corner, Delete removes the picked dot." />
@@ -218,7 +255,7 @@ function TurnedFields({ part, form, kind, setForm }: FieldProps<"turned">) {
         points={form.profile.map((p) => ({ a: p.x, b: p.r, sharp: p.sharp }))}
         wall={form.wall}
         onPoints={(pts) => ({ ...form, profile: pts.map((p) => ({ x: p.a, r: Math.max(0, p.b), ...(p.sharp ? { sharp: true } : {}) })) })}
-        labels={["From bottom", "Diameter"]}
+        labels={ovalRatio(form) < 1 ? ["From the end", "Width"] : ["From bottom", "Diameter"]}
       />
       {kind !== "shade" && (
         <label className="check-row">
@@ -477,12 +514,17 @@ function CurveEditor(props: {
           Smooth drag
         </label>
         <button
-          className="link"
+          className="smooth-btn"
           disabled={points.length < 3}
           onClick={() => apply(fairCurve(points, turned, picked), false)}
-          title={picked !== null ? "Even out the curve around the picked dot. Click again to smooth more." : "Even out the whole curve. Click again to smooth more."}
+          title={
+            picked !== null
+              ? "Even out the curve around the picked dot. Sharp corners stay. Click again to smooth more."
+              : "Even out the whole curve. Dots marked Sharp corner stay put. Click again to smooth more."
+          }
         >
-          {picked !== null ? "Smooth around dot" : "Smooth curve"}
+          <Icon name="smooth" size={16} />
+          {picked !== null ? "Smooth around dot" : "Smooth"}
         </button>
         <p className="muted small">Dots beside the one you drag follow along. Hold Alt (⌥) to switch it for one drag.</p>
       </div>
@@ -557,6 +599,15 @@ function TubeFields({ part, form, setForm }: FieldProps<"tube">) {
         onClick={() => setForm({ ...form, path: addTubeCorner(form.path, picked) })}
       >
         Add a corner{picked !== null && picked < form.path.length ? ` after ${picked + 1}` : ""}
+      </button>{" "}
+      <button
+        className="smooth-btn"
+        disabled={form.path.length < 3}
+        onClick={() => setForm({ ...form, path: fairPath(form.path, !!form.closed, picked) })}
+        title="Even out the path so the bends flow into each other. The ends stay put. Click again to smooth more."
+      >
+        <Icon name="smooth" size={16} />
+        {picked !== null ? "Smooth around corner" : "Smooth path"}
       </button>
       <p className="muted small">{`X right, Y up, Z toward you. ${part.name} is ${formatLength(Math.round(formDims(part.form, part.length, part.width)[1]))} tall.`}</p>
     </>

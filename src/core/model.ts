@@ -78,7 +78,7 @@ export interface Assembly {
   name: string;
 }
 
-export type JointType = "screw" | "pocket-screw" | "glue" | "dowel" | "housing" | "half-lap" | "mortise-tenon" | "miter";
+export type JointType = "screw" | "pocket-screw" | "glue" | "dowel" | "housing" | "half-lap" | "mortise-tenon" | "miter" | "hinge" | "weld";
 
 /** Mortise-and-tenon sizes. The tenon grows out of part A's end into part B. */
 export interface TenonSpec {
@@ -377,13 +377,13 @@ export function parseProject(text: string): Project {
   const groupIds = new Set(assemblies.map((a) => a.id));
   for (const part of p.parts) if (part.group && !groupIds.has(part.group)) delete part.group;
   const ids = new Set(p.parts.map((x: Part) => x.id));
-  const JOINT_TYPES = ["screw", "pocket-screw", "glue", "dowel", "housing", "half-lap", "mortise-tenon", "miter"];
+  const JOINT_TYPES = ["screw", "pocket-screw", "glue", "dowel", "housing", "half-lap", "mortise-tenon", "miter", "hinge", "weld"];
   p.joints = p.joints.filter(
     (j: Joint) =>
       ids.has(j.a) &&
       ids.has(j.b) &&
       JOINT_TYPES.includes(j.type) &&
-      (!["screw", "pocket-screw", "dowel"].includes(j.type) || findScrew(j.screwId)) &&
+      (!["screw", "pocket-screw", "dowel", "hinge"].includes(j.type) || findScrew(j.screwId)) &&
       isInt(j.count) &&
       j.count >= 0,
   );

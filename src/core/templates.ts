@@ -119,8 +119,8 @@ function builder(name: string) {
         }
         joints.push({
           ...base,
-          screwId: type === "glue" ? "" : recommendScrew(g, type).id,
-          count: type === "glue" ? 0 : recommendCount(g, type),
+          screwId: type === "glue" || type === "weld" ? "" : recommendScrew(g, type).id,
+          count: type === "glue" || type === "weld" ? 0 : recommendCount(g, type),
           modifiesParts: false,
         });
       }
@@ -165,8 +165,9 @@ const cabinet: TemplateDef = {
       b.join(s, top, "screw", true);
     }
     const n = num(o, "shelves");
+    const shelves: Part[] = [];
     for (let i = 1; i <= n; i++) {
-      const shelf = b.part(ply, opt(n > 1 ? `Shelf ${i}` : "Shelf", FLAT), {
+      const shelf = b.part(ply, opt("Shelf", FLAT), {
         length: "Width - 2*t",
         width: "Depth - 7/32 - 1/4",
         x: "t",
@@ -175,14 +176,17 @@ const cabinet: TemplateDef = {
       });
       b.join(left, shelf, "screw");
       b.join(right, shelf, "screw");
+      shelves.push(shelf);
     }
+    // The back is screwed to everything it touches: it keeps the case square.
     const back = b.part("sheet-ply-1/4", { name: "Back", rot: FACING, speciesId: wood }, { length: "Height", width: "Width", x: "0", y: "0", z: "0" });
-    for (const s of [left, right, top, bottom]) b.join(back, s, "screw");
+    for (const s of [left, right, top, bottom, ...shelves]) b.join(back, s, "screw");
+    // Overlay doors hang on cup hinges screwed to the sides.
     const doors = num(o, "doors");
-    if (doors === 1) b.part(ply, opt("Door", FACING), { length: "Height - 1/8", width: "Width - 1/8", x: "1/16", y: "1/16", z: "Depth" });
+    if (doors === 1) b.join(b.part(ply, opt("Door", FACING), { length: "Height - 1/8", width: "Width - 1/8", x: "1/16", y: "1/16", z: "Depth" }), left, "hinge");
     if (doors === 2) {
-      b.part(ply, opt("Left door", FACING), { length: "Height - 1/8", width: "Width/2 - 1/8", x: "1/16", y: "1/16", z: "Depth" });
-      b.part(ply, opt("Right door", FACING), { length: "Height - 1/8", width: "Width/2 - 1/8", x: "Width/2 + 1/16", y: "1/16", z: "Depth" });
+      b.join(b.part(ply, opt("Left door", FACING), { length: "Height - 1/8", width: "Width/2 - 1/8", x: "1/16", y: "1/16", z: "Depth" }), left, "hinge");
+      b.join(b.part(ply, opt("Right door", FACING), { length: "Height - 1/8", width: "Width/2 - 1/8", x: "Width/2 + 1/16", y: "1/16", z: "Depth" }), right, "hinge");
     }
     return b.done();
   },
@@ -216,7 +220,7 @@ const bookcase: TemplateDef = {
     const n = num(o, "shelves");
     const shelves = Array.from({ length: n }, (_, k) => {
       const i = k + 1;
-      return b.part("board-1x12", opt(n > 1 ? `Shelf ${i}` : "Shelf", FLAT), {
+      return b.part("board-1x12", opt("Shelf", FLAT), {
         ...across,
         y: `3-1/4 + ${i}*(Height - 3-1/4 - ${n + 1}*t)/${n + 1} + ${i - 1}*t`,
       });
@@ -227,9 +231,10 @@ const bookcase: TemplateDef = {
     }
     b.join(left, kick, "screw", true);
     b.join(right, kick, "screw", true);
+    b.join(bottom, kick, "screw", true);
+    // The back is screwed to the sides, top and every shelf: it keeps the case from racking.
     const back = b.part("sheet-ply-1/4", { name: "Back", rot: FACING, speciesId: "pine-ply" }, { length: "Height", width: "Width", x: "0", y: "0", z: "0" });
-    b.join(back, left, "screw");
-    b.join(back, right, "screw");
+    for (const s of [left, right, top, bottom, ...shelves]) b.join(back, s, "screw");
     return b.done();
   },
 };
@@ -256,7 +261,7 @@ const table: TemplateDef = {
     // Top: 5/4 boards glued edge to edge. How many depends on the depth you start with.
     const count = Math.max(1, Math.ceil(num(o, "Depth") / inches(5.5)));
     const boards = Array.from({ length: count }, (_, i) =>
-      b.part("board-5/4x6", opt(`Top board ${i + 1}`, FLAT), {
+      b.part("board-5/4x6", opt("Top board", FLAT), {
         length: "Width",
         width: `Depth/${count}`,
         x: "0",

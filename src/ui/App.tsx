@@ -9,31 +9,164 @@ import {
   saveProjectFile,
   writeAutosave,
 } from "../io/files";
-import { Scene, viewRef } from "../scene/Scene";
-import { useStore, type ViewName } from "../store";
+import * as THREE from "three";
+import { putBack, shapePoints } from "../core/facets";
+import { isMade, localSize } from "../core/model";
+import { orbitView } from "../scene/Navigation";
+import { faceAtScreen, partAtScreen, Scene, viewRef } from "../scene/Scene";
+import { useStore, type ViewKey } from "../store";
+import { nearestFlat, rollFlat, turnFlat } from "../core/flatView";
 import { Dialogs } from "./Dialogs";
+import { BuildCheckButton, BuildCheckPanel } from "./BuildCheck";
+import { ContextMenu } from "./ContextMenu";
 import { BrandMark, FileMenu } from "./FileMenu";
 import { Icon } from "./icons";
 import { LeftPanel } from "./LeftPanel";
 import { SmartBar } from "./SmartBar";
-import { SectionBar, ViewBar } from "./ViewBar";
+import { FlatBar, SectionBar, ViewBar } from "./ViewBar";
 import { Inspector } from "./Inspector";
 import { Marquee } from "./Marquee";
+import { EDIT_KEYS, PartEditor } from "./PartEditor";
 import { ShortcutHelp } from "./ShortcutHelp";
 import { ToolsView } from "./ToolsView";
 import { Tooltips } from "./Tooltip";
+import { media, resolveTheme, type ThemePref } from "./theme";
 
 // The plan (cut list, drawings, steps) loads separately, so the modeler starts faster.
 const loadPlan = () => import("./PlanView");
 const PlanView = lazy(() => loadPlan().then((m) => ({ default: m.PlanView })));
 
-const VIEW_KEYS: Record<string, ViewName> = { "1": "3d", "2": "top", "3": "front", "4": "side" };
+const VIEW_KEYS: Record<string, ViewKey> = { "1": "3d", "2": "top", "3": "front", "4": "right" };
+
+/** Ctrl/⌘ + number views: 1 the 3D home view, 2 to 7 the sides in 2D, 8 the side nearest to where you're looking from. */
+const STD_VIEWS: Record<string, ViewKey | null> = {
+  "1": "3d",
+  "2": "front",
+  "3": "back",
+  "4": "top",
+  "5": "bottom",
+  "6": "right",
+  "7": "left",
+  "8": null,
+};
+const HOME_DIR: [number, number, number] = [0.75, 0.6, 1];
+
+/** 5: look straight at the face under the pointer; off any part, the side nearest to how you're looking. */
+function lookAtPointer(x: number, y: number) {
+  const st = useStore.getState();
+  const hit = faceAtScreen(x, y);
+  if (hit) return st.lookAtFace(hit.partId, hit.normal, hit.local);
+  const dir = viewDir();
+  if (dir) st.setFlat(nearestFlat(dir));
+}
+
+/** The way the view looks from (toward the camera). */
+function viewDir(): [number, number, number] | null {
+  const c = viewRef.camera;
+  const t = (viewRef.controls as unknown as { target?: THREE.Vector3 } | null)?.target;
+  if (!c || !t) return null;
+  const d = c.position.clone().sub(t).normalize();
+  return [d.x, d.y, d.z];
+}
+
+/**
+ * Keys in the part editor. Returns true when the key was the editor's: tool
+ * keys, Esc stepping back (sketch, then tool, then out), Enter to finish,
+ * Delete for the picked cut. Keys that would move or turn the part do nothing.
+ */
+function editorKey(e: KeyboardEvent, k: string): boolean {
+  const st = useStore.getState();
+  const ed = st.editing;
+  if (!ed) return false;
+  // A cut waiting for its depth (or any drag) finishes first: its own keys handle it.
+  if (st.dragging) return true;
+  if (k === "escape") {
+    if (st.measuring) st.setViewOption({ measuring: false });
+    else if (ed.tool !== "select") st.setEditTool("select");
+    else if (st.editPoints.length) st.pickPoints([]);
+    else if (st.selectedFeature) st.selectFeature(null);
+    else st.leaveEditor();
+    return true;
+  }
+  if (k === "enter") {
+    e.preventDefault();
+    if (ed.tool !== "select") st.setEditTool("select");
+    else st.leaveEditor();
+    return true;
+  }
+  if (k === "delete" || k === "backspace") {
+    e.preventDefault();
+    const part = st.project.parts.find((p) => p.id === ed.partId);
+    if (st.editPoints.length && part && !isMade(part)) {
+      // Picked corners go back where they were; added points go away.
+      const d = localSize(part);
+      const pts = shapePoints(part.features, d);
+      st.setShapePoints(part.id, putBack(pts, st.editPoints.filter((i) => i < pts.length), d));
+      st.pickPoints([]);
+      return true;
+    }
+    const f = st.selectedFeature;
+    if (f) st.removeFeature(f.partId, f.featureId);
+    return true;
+  }
+  if (k === "m") {
+    if (ed.tool !== "select") st.setEditTool("select");
+    st.setViewOption({ measuring: !st.measuring });
+    return true;
+  }
+  const tool = EDIT_KEYS[k];
+  if (tool) {
+    // The drawing and cutting tools are for boards (their buttons are greyed out for other parts).
+    const part = st.project.parts.find((p) => p.id === ed.partId);
+    if (tool === "select" || (part && !isMade(part))) st.setEditTool(ed.tool === tool ? "select" : tool);
+    return true;
+  }
+  // The part stays put in the editor.
+  if (["q", "e", "w", "i", "r", "t", "pageup", "pagedown"].includes(k) || k.startsWith("arrow")) {
+    e.preventDefault();
+    return true;
+  }
+  return false;
+}
 
 export function confirmDiscard(): boolean {
   return !useStore.getState().dirty || window.confirm("You have unsaved changes. Discard them?");
 }
 
+/** Keeps the resolved theme in the store and on <html data-theme>, following the system while the preference is "system". */
+const THEME_NEXT: Record<ThemePref, ThemePref> = { system: "light", light: "dark", dark: "system" };
+const THEME_LABEL: Record<ThemePref, string> = { system: "Appearance: match my computer", light: "Appearance: light", dark: "Appearance: dark" };
+
+/** Cycles the appearance: match the computer, light, dark. */
+function ThemeButton() {
+  const pref = useStore((s) => s.themePref);
+  const set = useStore((s) => s.setThemePref);
+  return (
+    <button className="icon-btn" onClick={() => set(THEME_NEXT[pref])} title={`${THEME_LABEL[pref]}. Click to change.`} aria-label={THEME_LABEL[pref]}>
+      <Icon name={pref === "system" ? "appearance" : pref === "light" ? "sun" : "moon"} />
+    </button>
+  );
+}
+
+function useThemeSync() {
+  const pref = useStore((s) => s.themePref);
+  useEffect(() => {
+    const apply = () => {
+      const t = resolveTheme(pref);
+      document.documentElement.dataset.theme = t;
+      document.documentElement.style.colorScheme = t;
+      if (useStore.getState().theme !== t) useStore.setState({ theme: t });
+    };
+    apply();
+    const m = media();
+    if (pref !== "system" || !m) return;
+    m.addEventListener("change", apply);
+    return () => m.removeEventListener("change", apply);
+  }, [pref]);
+}
+
 export function App() {
+  useThemeSync();
   const screen = useStore((s) => s.screen);
   const setScreen = useStore((s) => s.setScreen);
   // Only what the header needs: subscribing to the whole design would redraw
@@ -46,6 +179,8 @@ export function App() {
   const canRedo = useStore((s) => s.future.length > 0);
   const measuring = useStore((s) => s.measuring);
   const attach = useStore((s) => s.attach);
+  const edgeRound = useStore((s) => s.edgeRound);
+  const editing = useStore((s) => !!s.editing);
   const renderMode = useStore((s) => s.renderMode);
   const openGroup = useStore((s) => s.openGroup);
   const setOpt = useStore((s) => s.setViewOption);
@@ -110,6 +245,23 @@ export function App() {
 
   // Set while E is held down for the rotate rings.
   const heldRotate = useRef(false);
+  // Where the pointer is, for Space (zoom to the part under it).
+  const pointer = useRef({ x: -1, y: -1 });
+  useEffect(() => {
+    const track = (e: PointerEvent) => void (pointer.current = { x: e.clientX, y: e.clientY });
+    window.addEventListener("pointermove", track, { passive: true });
+    return () => window.removeEventListener("pointermove", track);
+  }, []);
+
+  // A picked menu (wood, thickness, finish) lets go of the keyboard, so the next
+  // shortcut works instead of jumping the menu to a choice starting with that letter.
+  useEffect(() => {
+    const done = (e: Event) => {
+      if (e.target instanceof HTMLSelectElement && !e.target.closest(".dialog, .modal")) e.target.blur();
+    };
+    document.addEventListener("change", done, true);
+    return () => document.removeEventListener("change", done, true);
+  }, []);
 
   // Keyboard shortcuts
   useEffect(() => {
@@ -121,11 +273,13 @@ export function App() {
       const k = e.key.toLowerCase();
       if (mod && k === "z") {
         e.preventDefault();
+        // Not in the middle of a drag (or a cut waiting for its depth): that finishes first.
+        if (st.dragging) return;
         if (e.shiftKey) st.redo();
         else st.undo();
       } else if (mod && k === "y") {
         e.preventDefault();
-        st.redo();
+        if (!st.dragging) st.redo();
       } else if (mod && k === "s") {
         e.preventDefault();
         doSave(e.shiftKey);
@@ -150,9 +304,39 @@ export function App() {
         e.preventDefault();
         if (e.shiftKey) st.ungroupSelection();
         else st.makeAssembly();
+      } else if (mod && st.screen === "design" && STD_VIEWS[k] !== undefined) {
+        // Shapr3D's standard views: Ctrl/⌘ + 1 home (3D); 2 front, 3 back, 4 top, 5 bottom, 6 right, 7 left (2D); 8 nearest side.
+        e.preventDefault();
+        const v = STD_VIEWS[k];
+        if (v === "3d") st.aimView({ dir: HOME_DIR });
+        else if (v) st.setView(v);
+        else {
+          const dir = viewDir();
+          if (dir) st.setFlat(nearestFlat(dir));
+        }
+      } else if (mod && st.screen === "design" && k.startsWith("arrow")) {
+        e.preventDefault();
+        if (st.view === "2d") {
+          // 2D: a quarter turn to the next side, staying 2D (Shift+left/right rolls the view in its plane).
+          const dx = k === "arrowleft" ? -1 : k === "arrowright" ? 1 : 0;
+          const dy = k === "arrowup" ? 1 : k === "arrowdown" ? -1 : 0;
+          if (e.shiftKey && dx) st.setFlat(rollFlat(st.flat, dx), true);
+          else st.setFlat(turnFlat(st.flat, dx, dy), true);
+          return;
+        }
+        // Turn the view 15° (Shift: 45°).
+        const a = THREE.MathUtils.degToRad(e.shiftKey ? 45 : 15);
+        if (k === "arrowleft") orbitView(-a, 0);
+        if (k === "arrowright") orbitView(a, 0);
+        if (k === "arrowup") orbitView(0, -a);
+        if (k === "arrowdown") orbitView(0, a);
       } else if (mod) return;
       else if (st.screen !== "design") return;
-      else if (k === "delete" || k === "backspace") {
+      else if (st.editing && !st.dialog && editorKey(e, k)) return;
+      else if (k === "enter" && st.selection.length === 1 && !st.dialog && !st.attach) {
+        e.preventDefault();
+        st.editPart(st.selection[0]);
+      } else if (k === "delete" || k === "backspace") {
         e.preventDefault();
         st.deleteSelection();
       } else if (k === "escape") {
@@ -162,6 +346,7 @@ export function App() {
           st.setViewOption({ dialog: null });
         }
         else if (st.attach) st.setViewOption({ attach: null });
+        else if (st.edgeRound) st.setViewOption({ edgeRound: false });
         else if (st.measuring) st.setViewOption({ measuring: false });
         else if (st.renderMode) st.setViewOption({ renderMode: false });
         else if (st.openGroup) {
@@ -188,7 +373,15 @@ export function App() {
         if (e.altKey) st.showAll();
         else st.hideSelection();
       } else if (k === "i") st.isolateSelection();
-      else if (k === "f") st.setView(st.view);
+      else if (k === "f") st.fitView();
+      else if (k === "5") lookAtPointer(pointer.current.x, pointer.current.y);
+      else if (k === " ") {
+        // Space: zoom to the part under the pointer (or the selection, or everything).
+        e.preventDefault();
+        const id = partAtScreen(pointer.current.x, pointer.current.y);
+        if (id) st.aimView({ ids: [id] });
+        else st.fitView();
+      }
       else if (k === "?") setShowKeys((v) => !v);
       else if (k.startsWith("arrow") || k === "pageup" || k === "pagedown") {
         if (!st.selection.length) return;
@@ -275,9 +468,11 @@ export function App() {
           <button className="icon-btn" onClick={() => useStore.getState().redo()} disabled={!canRedo} title="Redo (Shift+Ctrl/⌘+Z)">
             <Icon name="redo" />
           </button>
+          <div className="isep" />
+          <BuildCheckButton />
+          <ThemeButton />
           {screen === "design" && (
             <>
-              <div className="isep" />
               <button
                 className={`icon-btn${renderMode ? " active" : ""}`}
                 onClick={() => setOpt({ renderMode: !renderMode, measuring: false })}
@@ -324,21 +519,22 @@ export function App() {
       )}
       <main className={`screen-${screen}`}>
         <div className="stage" hidden={screen !== "design"}>
-          <div className={`viewport${measuring ? " measuring" : ""}`}>
+          <div className={`viewport${measuring ? " measuring" : ""}`} onContextMenu={(e) => e.preventDefault()}>
             <Scene />
             <Marquee />
           </div>
-          {!renderMode && <LeftPanel />}
+          {!renderMode && !editing && <LeftPanel />}
           {!renderMode && (
             <div className="right-dock">
               <Inspector />
               <ViewBar />
             </div>
           )}
-          {!renderMode && <SmartBar />}
+          {!renderMode && !editing && <SmartBar />}
+          {!renderMode && <PartEditor />}
           {renderMode && (
             <div className="float smartbar">
-              <span className="sb-tip">Render view. Drag to orbit.</span>
+              <span className="sb-tip">Render view. Right-drag to orbit, scroll to zoom.</span>
               <button className="sb" onClick={doImage}>
                 <Icon name="file" />
                 Save picture
@@ -365,7 +561,9 @@ export function App() {
             </div>
           )}
           {!renderMode && <SectionBar />}
+          {!renderMode && <FlatBar />}
           {measuring && <div className="mode-hint">Tape measure: click two points. Esc to stop.</div>}
+          {edgeRound && !measuring && !editing && <div className="mode-hint">Round edges: drag an edge in to round it over. Sizes snap to your router bits. Esc when done.</div>}
           {attach && (
             <div className="mode-hint">
               {attach.step === "from"
@@ -374,12 +572,14 @@ export function App() {
               Esc to stop.
             </div>
           )}
-          {openGroup && !measuring && !attach && (
+          {openGroup && !measuring && !attach && !editing && (
             <div className="mode-hint">
               Editing “{openGroupName}”. Click outside or press Esc to close it.
             </div>
           )}
           <Dialogs />
+          <ContextMenu />
+          <BuildCheckPanel />
         </div>
         {screen === "plan" && (
           <Suspense fallback={null}>

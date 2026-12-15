@@ -1,4 +1,4 @@
-import { curveSamples, profileSamples, tubeRun, type BentForm, type TubeForm, type TurnedForm } from "../core/forms";
+import { curveSamples, ovalRatio, profileSamples, tubeRun, type BentForm, type TubeForm, type TurnedForm } from "../core/forms";
 import { scaleTurned, type MadeGroup, type MadeKind, type Station } from "../core/made";
 import { curveSvg, printParts, profileTemplates, shadePatternSvg, templatesSvg, to3mf, toStl } from "../core/profileTemplates";
 import { manifoldLib } from "../core/shape";
@@ -23,6 +23,7 @@ const Chart = ({ g }: CardProps) => <ProfileAndChart form={g.form as TurnedForm}
 /** The numbers and drawings for each kind of made part (the compiler wants one for every kind). */
 const DETAILS: Record<MadeKind, ((p: CardProps) => React.ReactNode) | null> = {
   "turned-wood": TurnedWood,
+  "shaped-wood": ShapedWood,
   thrown: Thrown,
   spun: Chart,
   "turned-metal": Chart,
@@ -40,7 +41,7 @@ function Details(p: CardProps) {
 }
 
 /** "Tall and round" for turned kinds, else length by width. */
-const ROUND: Record<MadeKind, boolean> = { "turned-wood": true, thrown: true, spun: true, "turned-metal": true, shade: true, tube: false, "bent-wood": false, sling: false, cushion: false, hardware: false };
+const ROUND: Record<MadeKind, boolean> = { "turned-wood": true, "shaped-wood": false, thrown: true, spun: true, "turned-metal": true, shade: true, tube: false, "bent-wood": false, sling: false, cushion: false, hardware: false };
 
 /** One made part group in the plan: steps, numbers to work to, drawings and template exports. */
 export function MadeCard({ g, tools, ops }: { g: MadeGroup; tools: Tool[]; ops: React.ReactNode }) {
@@ -53,7 +54,7 @@ export function MadeCard({ g, tools, ops }: { g: MadeGroup; tools: Tool[]; ops: 
           <b>{name}</b>
           {g.qty > 1 && <span className="muted"> × {g.qty}</span>}
           <div className="muted small">
-            {g.title} · {ROUND[g.kind] ? `${fl(g.dims[0])} tall, ${fl(g.dims[2])} round` : `${fl(g.dims[0])} × ${fl(g.dims[2])}`}
+            {g.title} · {ROUND[g.kind] ? `${fl(g.dims[0])} tall, ${fl(g.dims[2])} round` : g.kind === "shaped-wood" ? `${fl(g.dims[0])} long, ${fl(g.dims[2])} × ${fl(g.dims[1])} oval` : `${fl(g.dims[0])} × ${fl(g.dims[2])}`}
           </div>
         </div>
         {g.route !== "make" && <span className="badge route">{ROUTE[g.route]}</span>}
@@ -75,6 +76,21 @@ function TurnedWood({ g, tools }: { g: MadeGroup; tools: Tool[] }) {
       </p>
       <ProfileAndChart form={f} stations={g.stations!} note="Set calipers to each diameter and part down to it at its mark, then shape between the marks." />
       <TemplateButtons name={`${g.parts[0].name} profile`} form={f} tools={tools} what="Profile gauge" />
+    </>
+  );
+}
+
+function ShapedWood({ g, tools }: { g: MadeGroup; tools: Tool[] }) {
+  const b = g.blank!;
+  const f = g.form as TurnedForm;
+  return (
+    <>
+      <p className="small">
+        Blank: {b.pieces[0].count > 1 ? `glue ${b.pieces[0].count} pieces of ${b.stock.name} into ` : `cut from ${b.stock.name}: `}
+        {fl(b.square)} wide × {fl(b.thick ?? b.square)} thick × {fl(b.length)} long. The chart gives the width at each mark; the thickness is {Math.round(ovalRatio(f) * 100)}% of it.
+      </p>
+      <ProfileAndChart form={f} stations={g.stations!} note="Mark each width on the blank, saw the outline, then shape the oval between the marks." />
+      <TemplateButtons name={`${g.parts[0].name} outline`} form={f} tools={tools} what="Section gauge" />
     </>
   );
 }

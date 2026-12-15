@@ -45,6 +45,7 @@ export const MATERIALS: Material[] = [
   // Upholstery fabric (54" bolts)
   { id: "linen-oat", name: "Linen, oatmeal", kind: "fabric", color: "#d8cdb8", roughness: 0.95, metalness: 0, texture: "weave", boltWidth: 54 },
   { id: "tweed-green", name: "Tweed, moss green", kind: "fabric", color: "#8a9a52", roughness: 0.97, metalness: 0, texture: "boucle", boltWidth: 54 },
+  { id: "tweed-chartreuse", name: "Tweed, chartreuse", kind: "fabric", color: "#a3b43c", roughness: 0.96, metalness: 0, texture: "weave", boltWidth: 54 },
   { id: "boucle-cream", name: "Bouclé, cream", kind: "fabric", color: "#ece6da", roughness: 1, metalness: 0, texture: "boucle", boltWidth: 54 },
   { id: "wool-charcoal", name: "Wool, charcoal", kind: "fabric", color: "#4b4d50", roughness: 0.95, metalness: 0, texture: "weave", boltWidth: 54 },
   { id: "velvet-rust", name: "Velvet, rust", kind: "fabric", color: "#a4522c", roughness: 0.75, metalness: 0, texture: "weave", boltWidth: 54 },

@@ -8,11 +8,14 @@
  * say which tool would help most.
  */
 import type { Stock } from "./catalog";
-import { describeFeature, rowHoles, EDGE_BY_ID, faceFrame, type Dims, type Feature } from "./features";
+import type { Axis } from "./geometry";
+import { describeFeature, facetBody, rowHoles, EDGE_BY_ID, faceFrame, type Dims, type Facets, type Feature, type PartCut } from "./features";
+import { hullOf, onBoxSide, pointAt, tiltFrom } from "./facets";
 import type { Screw } from "./hardware";
-import type { Joint, Part } from "./model";
+import type { TenonCut } from "./joints";
+import { madeOf, type Joint, type Part } from "./model";
 import { getSpecies } from "./species";
-import { bitFor, boringBitFor, findTool, type Accuracy, type Operation, type Tool } from "./tools";
+import { bitFor, boringBitFor, findTool, hasRouterBit, routerBitSizes, type Accuracy, type Operation, type RouterProfile, type Tool } from "./tools";
 import { formatLength, inches, toInches, type Ticks } from "./units";
 
 export type OpStatus = "ok" | "workaround" | "rough" | "missing";
@@ -220,6 +223,36 @@ function pickMethod(label: string, methods: Method[], tools: Tool[], depth?: Tic
 // ---------------------------------------------------------------------------
 // Feature steps
 
+/**
+ * One step per tenon (or one for a matching pair on both ends), in place of
+ * the four cheek and shoulder cuts it's made of.
+ */
+export function tenonOps(tenons: TenonCut[], d: Dims, tools: Tool[]): OpPlan[] {
+  const [, T, W] = d;
+  const out: OpPlan[] = [];
+  const same = (x: TenonCut, y: TenonCut) => x.spec.length === y.spec.length && x.spec.thickness === y.spec.thickness && x.spec.shoulder === y.spec.shoulder && x.angled === y.angled;
+  const done = new Set<TenonCut>();
+  for (const t of tenons) {
+    if (done.has(t)) continue;
+    done.add(t);
+    const pair = tenons.find((u) => !done.has(u) && u.end !== t.end && same(t, u));
+    if (pair) done.add(pair);
+    const { length, thickness, shoulder } = t.spec;
+    const cheek = Math.round((T - thickness) / 2);
+    const where = pair ? "on both ends" : `on ${t.end === "end1" ? "End 1" : "End 2"}`;
+    const label = `Cut ${pair ? "tenons" : "a tenon"} ${where}: ${fl(thickness)} thick, ${fl(W - 2 * shoulder)} wide, ${fl(length)} long`;
+    const layout = `Cheeks ${fl(cheek)} off each face${shoulder ? `, shoulders ${fl(shoulder)} off each edge` : ""}.`;
+    const op = pickMethod(label, [
+      { need: ["table-saw"], status: "ok", how: "Cut the cheeks with the part on end in a tenon jig, then the shoulders with the miter gauge and a stop block." },
+      { need: ["rout"], status: "ok", how: `Lay it flat, end against a fence clamped square, and rout each cheek down to the shoulder line in 1/4" passes. Turn it on edge for the shoulders.` },
+      { need: ["pull-saw"], status: "ok", how: "Knife the shoulder line all round. Saw the cheeks down to it with the rip teeth, saw the shoulders with the crosscut teeth, and pare to the lines." },
+      { need: ["crosscut"], status: "workaround", how: `Set the saw ${fl(cheek)} deep and kerf every 1/8" from the shoulder to the end, knock the waste out and pare flat.` },
+    ], tools);
+    out.push({ ...op, how: join(layout, op.how, t.angled ? `The shoulder follows the angled cut that meets ${t.into}.` : undefined) });
+  }
+  return out;
+}
+
 /** Steps to make one feature in a part. */
 export function featureOps(f: Feature, d: Dims, stock: Stock, tools: Tool[]): OpPlan[] {
   const [L, T, W] = d;
@@ -380,20 +413,20 @@ export function featureOps(f: Feature, d: Dims, stock: Stock, tools: Tool[]): Op
       if (longs.length && f.profile === "cove")
         ops.push(
           pickMethod(`${fl(s)} cove on ${longs.length} edge${longs.length > 1 ? "s" : ""}`, [
-            { need: ["rout"], status: "ok", how: `Rout with a ${fl(s)} cove bit, in two passes.` },
+            routMethod("cove", s, tools),
             { need: ["shape", "sand"], status: s <= inches(1 / 2) ? "workaround" : "rough", how: `Draw lines ${fl(s)} from the edge on both faces, rasp a hollow between them, and sand with paper wrapped around a dowel.` },
             { need: ["sand"], status: s <= inches(1 / 4) ? "rough" : "missing", how: "Sand a hollow with coarse paper wrapped around a dowel. Slow." },
           ], tools),
         );
       else if (longs.length)
-        ops.push(pickMethod(`${fl(s)} ${name} on ${longs.length} edge${longs.length > 1 ? "s" : ""}`, edgeMethods(f.profile === "chamfer" ? "chamfer" : "round", s), tools));
+        ops.push(pickMethod(`${fl(s)} ${name} on ${longs.length} edge${longs.length > 1 ? "s" : ""}`, edgeMethods(f.profile === "chamfer" ? "chamfer" : "round", s, tools), tools));
       if (corners.length) {
         const label = `${f.profile === "round" ? `Round ${corners.length} corner${corners.length > 1 ? "s" : ""} to a ${fl(s)} radius` : `Clip ${corners.length} corner${corners.length > 1 ? "s" : ""} ${fl(s)} at 45°`}`;
         if (f.profile === "chamfer") ops.push(planSawCut(sheet ? "sheet-cut" : "crosscut", T, Math.round(s * Math.SQRT2), tools, label));
         else
           ops.push(
             s <= inches(3 / 8)
-              ? pickMethod(label, edgeMethods("round", s), tools)
+              ? pickMethod(label, edgeMethods("round", s, tools), tools)
               : pickMethod(label, [
                   { need: ["curve-cut", "sand"], status: "ok", how: `Trace a ${fl(s * 2)} circle (a can or lid works) on each corner, cut just outside the line, and sand to it.` },
                   { need: ["rout"], status: "ok", how: "Rout with a template, or use a round-over bit for small radii." },
@@ -404,6 +437,10 @@ export function featureOps(f: Feature, d: Dims, stock: Stock, tools: Tool[]): Op
       }
       return ops;
     }
+    case "part-cut":
+      return fitCutOps(f, d, sheet, tools, what);
+    case "facets":
+      return facetOps(f, d, sheet, tools);
     case "arc": {
       return [
         pickMethod(what, [
@@ -416,6 +453,53 @@ export function featureOps(f: Feature, d: Dims, stock: Stock, tools: Tool[]): Op
       ];
     }
   }
+}
+
+/**
+ * Moved corners: each angled face is one flat cut. A face that runs straight
+ * through the thickness, the width or the length is a saw cut along a line
+ * marked on the faces it crosses; a face tilted every way (a corner taken
+ * down) is marked at its corners and planed or rasped down to the lines.
+ */
+function facetOps(f: Facets, whole: Dims, sheet: boolean, tools: Tool[]): OpPlan[] {
+  // With tenons added, the corners shape the body between them.
+  const d = facetBody(f, whole);
+  const [L, T, W] = d;
+  const pts = f.points.map((p) => pointAt(p, d));
+  const h = hullOf(pts);
+  if (!h) return [];
+  const faces = h.faces.filter((x) => !onBoxSide(x, d));
+  const names = ["length", "thickness", "width"];
+  return faces.map((face, i) => {
+    const label = faces.length > 1 ? `Angled face ${i + 1} of ${faces.length}` : "Angled face";
+    const corners = face.loop.map((k) => pts[k]);
+    const span = (ax: number) => Math.max(...corners.map((p) => p[ax])) - Math.min(...corners.map((p) => p[ax]));
+    const straight = [0, 1, 2].find((ax) => face.n[ax] === 0 && span(ax) >= d[ax] - 1);
+    const mark = `Mark its ${face.loop.length} corners from the drawing`;
+    if (straight !== undefined) {
+      // A straight cut through one whole side: a line marked on the two sides it crosses.
+      const across = [0, 1, 2].filter((ax) => ax !== straight);
+      const line = Math.round(Math.hypot(span(across[0]), span(across[1])));
+      const main = (Math.abs(face.n[across[0]]) >= Math.abs(face.n[across[1]]) ? across[0] : across[1]) as Axis;
+      const tilt = Math.round(tiltFrom(face.n, main) * 2) / 2;
+      // Saw it the way the rest of the plan saws: across the grain (a miter or a bevel), or along it (a taper).
+      let op: Operation = main === 0 ? "crosscut" : "rip";
+      let depth = T;
+      let cutLength = line;
+      let bevel = 0;
+      if (straight === 2 && main === 0) [cutLength, bevel] = [W, tilt]; // bevel across the width
+      else if (straight === 2) depth = W; // a taper through the width, marked on the edges
+      else if (straight === 0) [op, depth, cutLength, bevel] = ["rip", main === 1 ? W : T, L, tilt]; // a bevel the whole length
+      const sawn = planSawCut(sheet ? "sheet-cut" : op, depth, cutLength, tools, `${label}: saw straight through the ${names[straight]}`, 2, bevel);
+      return { ...sawn, how: join(`${mark} and join them with straight lines on both sides (about ${tilt}° off square).`, sawn.how, op === "rip" ? needsStraightedge(tools, cutLength) : undefined) };
+    }
+    return pickMethod(`${label}: take the corner down to a flat`, [
+      { need: ["crosscut", "plane"], status: "ok", how: `${mark}, saw off most of the waste, then plane down to the lines, checking with a straightedge both ways.` },
+      { need: ["plane"], status: "ok", how: `${mark} and plane down to the lines, checking with a straightedge both ways.` },
+      { need: ["crosscut", "shape"], status: "workaround", how: `${mark}, saw off most of the waste, then rasp down to the lines and check it's flat with a straightedge.` },
+      { need: ["crosscut", "sand"], status: "rough", how: `${mark}, saw off most of the waste, then sand down to the lines on a flat block. Slow.` },
+    ], tools, d[1]);
+  });
 }
 
 /** Ways to clear a flat-bottomed channel or step. */
@@ -435,11 +519,11 @@ function clearChannel(label: string, depth: Ticks, tools: Tool[], first: Method[
   );
 }
 
-function edgeMethods(profile: "chamfer" | "round", s: Ticks): Method[] {
+function edgeMethods(profile: "chamfer" | "round", s: Ticks, tools: Tool[]): Method[] {
   const small = s <= inches(1 / 16);
   const med = s <= inches(1 / 8);
   const sandStatus: OpStatus = small ? "ok" : med ? "workaround" : s <= inches(1 / 4) ? "rough" : "missing";
-  const m: Method[] = [{ need: ["rout"], status: "ok", how: `Rout with a ${fl(s)} ${profile === "chamfer" ? "chamfer" : "round-over"} bit.` }];
+  const m: Method[] = [routMethod(profile, s, tools)];
   if (profile === "chamfer") {
     m.push({ need: ["plane"], status: "ok", how: `Draw lines ${fl(s)} from the edge on both faces and plane down to them.` });
     if (s <= inches(3 / 8)) m.push({ need: ["shape"], status: "workaround", how: `Draw lines ${fl(s)} from the edge on both faces and file down to them.` });
@@ -452,106 +536,229 @@ function edgeMethods(profile: "chamfer" | "round", s: Ticks): Method[] {
   return m;
 }
 
+/** Steps for a cut made to fit another part: an angled saw cut for a butt, a notch for a fit-around. */
+function fitCutOps(f: PartCut, d: Dims, sheet: boolean, tools: Tool[], what: string): OpPlan[] {
+  const [L, T, W] = d;
+  if (f.tenon) {
+    // A mortise for a tenon coming in at an angle: drilled and chopped like any mortise, leaning to match.
+    const { thickness, depth, angle } = f.tenon;
+    const forstner = boringBitFor(tools, thickness);
+    const twist = bitFor(tools, thickness);
+    const bitId = forstner?.id ?? twist?.id ?? "bit-forstner-set";
+    const bitName = forstner ? "a Forstner bit" : twist ? `the ${twist.name.toLowerCase()}` : "a bit";
+    const lean = angle
+      ? ` It leans ${angle}° to follow ${f.toName}: set a bevel gauge to ${angle}° beside the bit and keep the bit along it, and pare the walls to the same angle.`
+      : "";
+    return [
+      pickMethod(what, [
+        { need: ["drill", bitId, "chisel"], status: "ok", how: `Mark it from the tenon. Drill out most of the waste with ${bitName} (tape on the bit marks ${fl(depth)}), then square the walls with a chisel.${lean}` },
+        { need: ["rout", "chisel"], status: angle ? "workaround" : "ok", how: `Rout it in shallow passes${angle ? " with the router tilted on a wedge-shaped base" : ""} and square the ends with a chisel.${lean}` },
+        { need: ["drill", bitId], status: "workaround", how: `Drill a row of overlapping holes with ${bitName}, ${fl(depth)} deep. The ends stay round, so round the tenon's edges to fit.${lean}` },
+      ], tools, undefined, "Needs a drill and bits."),
+    ];
+  }
+  if (f.mode === "butt" && f.normal) {
+    const [nx, ny, nz] = f.normal;
+    const len = Math.hypot(nx, ny, nz) || 1;
+    // Mostly across the length: a crosscut at a miter (across the width) and bevel (through the thickness).
+    const across = Math.abs(nx) >= Math.max(Math.abs(ny), Math.abs(nz));
+    const deg = (a: number) => Math.round((Math.atan2(Math.abs(a), Math.abs(across ? nx : nz)) * 180) / Math.PI * 2) / 2;
+    const miter = across ? deg(nz) : 0;
+    const bevel = across ? deg(ny) : 0;
+    const angles = [miter ? `${miter}° across the width` : "", bevel ? `${bevel}° through the thickness` : ""].filter(Boolean).join(" and ");
+    const op = planSawCut(sheet ? "sheet-cut" : across ? "crosscut" : "rip", T, across ? Math.round(W / Math.cos((miter * Math.PI) / 180)) : L, tools, what, 2, bevel);
+    return [
+      {
+        ...op,
+        how: join(
+          `Hold the part in place against ${f.toName} and mark where it meets${angles ? ` (about ${angles})` : ""}, or set a bevel gauge from the drawing.`,
+          op.how,
+          !across || len === 0 ? needsStraightedge(tools, L) : undefined,
+        ),
+      },
+    ];
+  }
+  if (f.form)
+    // Coped to a turned or oval part: scribe its curve and shape to the line.
+    return [
+      pickMethod(what, [
+        { need: ["curve-cut", "shape"], status: "ok", how: `Hold the part against ${f.toName} and scribe its curve onto the end (a pencil on a block, or a compass). Cut just outside the line, then rasp to it, checking the fit as you go.` },
+        { need: ["crosscut", "chisel"], status: "ok", how: `Scribe the curve of ${f.toName} onto the end. Saw the waste off in short straight cuts, then pare to the line with a chisel (bevel down on the hollow).` },
+        { need: ["crosscut", "shape"], status: "workaround", how: `Scribe the curve, saw the waste off in short straight cuts, then rasp and file to the line.` },
+        { need: ["sand"], status: "rough", how: `Scribe the curve and sand to it over a can or dowel the size of ${f.toName} wrapped in sandpaper. Slow.` },
+      ], tools, T),
+    ];
+  return [
+    pickMethod(what, [
+      { need: ["crosscut", "chisel"], status: "ok", how: `Hold the part against ${f.toName} and mark around it. Saw the sides of the notch to the lines, then chop out the waste with a chisel.` },
+      { need: ["curve-cut", "drill"], status: "ok", how: `Mark around ${f.toName}, drill at the inside corners, and cut out the notch.` },
+      { need: ["crosscut", "shape"], status: "workaround", how: "Mark it, saw kerfs every 1/4\" down to the line, knock out the waste and file it flat." },
+      { need: ["crosscut", "sand"], status: "rough", how: "Mark it, saw kerfs down to the line, knock out the waste and sand it flat. Slow." },
+    ], tools, T),
+  ];
+}
+
+/** Rout a profile: fine with the right bit; with a router but no bit that size, buy the bit (or use the nearest). */
+function routMethod(profile: RouterProfile, s: Ticks, tools: Tool[]): Method {
+  const name = profile === "chamfer" ? "chamfer" : profile === "cove" ? "cove" : "round-over";
+  const set = tools.find((t) => t.routerBits?.profile === profile);
+  if (!set) return { need: ["rout"], status: "ok", how: `Rout with a ${fl(s)} ${name} bit.` };
+  if (hasRouterBit(tools, profile, s)) return { need: ["rout", set.id], status: "ok", how: `Rout with the ${fl(s)} ${name} bit${profile === "cove" ? ", in two passes" : ""}.` };
+  const sizes = routerBitSizes(tools, profile);
+  const near = sizes.length ? sizes.reduce((a, b) => (Math.abs(b - s) < Math.abs(a - s) ? b : a)) : null;
+  return {
+    need: ["rout", set.id],
+    status: "workaround",
+    how: `There's no ${fl(s)} ${name} bit in your set${near !== null ? `: buy one, or change the size to ${fl(near)} to use the bit you have` : ""}.`,
+  };
+}
+
 // ---------------------------------------------------------------------------
 // Joint steps
 
+/** Metal, clay and glass don't take wood glue: they're bonded with epoxy. */
+const bonded = (p: Part) => !!p.form && p.form.kind !== "bent" && madeOf(p) !== "wood";
+
 export function jointOps(j: Joint, a: Part, b: Part, screw: Screw | null, tools: Tool[]): OpPlan[] {
+  // The step's heading names both parts, so these lines don't: identical joints
+  // (left and right sides, say) then read the same and the plan lists them once.
   const ops: OpPlan[] = [];
   const has = (id: string) => !!findTool(tools, id)?.owned;
   const ownedDrill = has("drill");
   const ownedDriver = has("driver") || ownedDrill;
   const driveTool = has("driver") ? "driver" : "drill";
-  const glue = j.type === "glue" || j.glue;
-  if (j.type === "mortise-tenon")
-    ops.push({
-      label: `Test-fit the tenon on "${a.name}" into the mortise in "${b.name}"`,
-      status: "ok",
-      tools: [],
-      how: "Snug, pushed in by hand. Pare or sand the tenon's cheeks if it's tight; a loose tenon can be shimmed with a glued veneer.",
-    });
-  if (j.type === "miter")
-    ops.push({
-      label: `Dry-fit the miter between "${a.name}" and "${b.name}"`,
-      status: has("clamps") ? "ok" : "workaround",
-      tools: has("clamps") ? ["clamps"] : [],
-      how: has("clamps")
-        ? "Check the corner with a square. Glue both faces (end grain soaks it up: size it with a thin coat first) and clamp."
-        : "Check the corner with a square. Glue both faces (size the end grain with a thin coat first), then hold it with painter's tape stretched across the joint, or a ratchet strap around the whole frame.",
-      better: has("clamps") ? undefined : [{ add: ["clamps"], status: "ok" }],
-    });
-  if (j.type === "housing" || j.type === "half-lap")
-    ops.push({
-      label: j.type === "housing" ? `Test-fit "${a.name}" into the cut in "${b.name}"` : `Test-fit the half-lap between "${a.name}" and "${b.name}"`,
-      status: "ok",
-      tools: [],
-      how: "It should slide in with hand pressure. If it's tight, sand or pare the cut, not the part going in.",
-    });
-  if (j.type === "dowel" && screw) {
-    const bit = bitFor(tools, screw.diameter ?? screw.pilotSoft);
-    const depthA = Math.round(screw.length / 2 + inches(1 / 16));
-    const label = `Drill ${j.count} dowel holes (${fl(screw.diameter ?? 0)}), ${fl(depthA)} deep in each part`;
-    if (!ownedDrill || !bit)
-      ops.push({ label, status: "missing", tools: ownedDrill ? ["drill"] : [], how: ownedDrill ? `Needs a ${fl(screw.diameter ?? 0)} drill bit.` : "Needs a drill." });
-    else if (has("dowel-jig")) ops.push({ label, status: "ok", tools: ["dowel-jig", "drill", bit.id], how: "Clamp the jig on the same reference face for both parts." });
-    else
-      ops.push({
-        label,
-        status: "workaround",
-        tools: ["drill", bit.id],
-        how: "Mark the holes on both parts from the same edge with a square, drill the first part, then use dowel centers (or careful measuring) to mark the second. Wrap tape on the bit as a depth stop.",
-        better: [{ add: ["dowel-jig"], status: "ok" }],
-      });
-  }
-  if (j.type === "pocket-screw" && screw) {
-    if (has("pocket-jig") && ownedDrill)
-      ops.push({ label: `Drill ${j.count} pocket holes in "${a.name}"`, status: "ok", tools: ["pocket-jig", "drill"] });
-    else
-      ops.push({
-        label: `Drill ${j.count} pocket holes in "${a.name}"`,
-        status: "missing",
-        tools: [],
-        how: "Needs a pocket hole jig. Or switch this joint to face screws, which your tools can do.",
-        better: [{ add: ["pocket-jig"], status: "ok" }],
-      });
-  }
-  if (j.type === "screw" && screw) {
-    const hard = getSpecies(b.speciesId).type === "hardwood" || getSpecies(a.speciesId).type === "hardwood";
-    const pilot = hard ? screw.pilotHard : screw.pilotSoft;
-    const bit = bitFor(tools, pilot);
-    const label = `Drill ${j.count} pilot holes (${formatLength(pilot)}) through "${a.name}" into "${b.name}"`;
-    if (ownedDrill && bit) ops.push({ label, status: "ok", tools: ["drill", bit.id] });
-    else
-      ops.push({
-        label,
-        status: "missing",
-        tools: ownedDrill ? ["drill"] : [],
-        how: ownedDrill ? `Needs a ${formatLength(pilot)} drill bit.` : "Needs a drill.",
-      });
-    if (has("bit-countersink"))
-      ops.push({ label: "Countersink each hole so the heads sit flush", status: "ok", tools: ["drill", "bit-countersink"] });
-  }
-  if (glue) {
-    const label = j.type === "dowel" ? "Glue the dowels and the faces, then press together" : `Spread glue on the joining faces of "${a.name}" and "${b.name}"`;
-    if (has("clamps")) ops.push({ label, status: "ok", tools: ["clamps"], how: "Clamp until glue squeezes out in small beads. Wipe it off and leave clamped 30 minutes." });
-    else
-      ops.push({
-        label,
-        status: (j.type === "screw" || j.type === "pocket-screw") && j.count > 0 ? "ok" : "workaround",
-        tools: [],
-        how:
-          (j.type === "screw" || j.type === "pocket-screw") && j.count > 0
-            ? "The screws clamp it while the glue dries."
-            : "No clamps: press it together with weights, a ratchet strap, or a couple of temporary screws, and leave it an hour.",
-        better: (j.type === "screw" || j.type === "pocket-screw") && j.count > 0 ? undefined : [{ add: ["clamps"], status: "ok" }],
-      });
-  } else if (has("clamps") && j.type !== "dowel")
-    ops.push({ label: `Clamp "${a.name}" to "${b.name}"`, status: "ok", tools: ["clamps"] });
-  if ((j.type === "screw" || j.type === "pocket-screw" || (j.type === "housing" && j.count > 0)) && screw && j.count > 0)
+  const clamps = has("clamps");
+  const glue = j.type === "glue" || !!j.glue;
+  const plural = (n: number, s: string) => `${n} ${s}${n === 1 ? "" : "s"}`;
+  /** Glue and clamp, for joints with nothing else holding them while it sets. */
+  const glueUp = (label: string, how: string) =>
     ops.push(
-      ownedDriver
-        ? { label: `Drive ${j.count} x ${screw.name}`, status: "ok", tools: [driveTool] }
-        : { label: `Drive ${j.count} x ${screw.name}`, status: "missing", tools: [], how: "Needs a driver or drill." },
+      clamps
+        ? { label, status: "ok", tools: ["clamps"], how }
+        : {
+            label,
+            status: "workaround",
+            tools: [],
+            how: `${how} No clamps: use weights, a ratchet strap or tape stretched across the joint, and leave it an hour.`,
+            better: [{ add: ["clamps"], status: "ok" }],
+          },
     );
+  switch (j.type) {
+    case "mortise-tenon":
+      ops.push({ label: "Test-fit the tenon in its mortise", status: "ok", tools: [], how: "Snug, pushed in by hand. Pare the cheeks if it's tight; glue a veneer shim on if it's loose." });
+      glueUp("Glue the mortise walls and tenon cheeks, and clamp", "Clamp across the joint until glue beads out, check it's square, and leave it 30 minutes.");
+      return ops;
+    case "miter":
+      glueUp("Dry-fit the miter, then glue and clamp", "Check the corner with a square. Size the end grain with a thin coat of glue first, then glue both faces.");
+      return ops;
+    case "housing":
+    case "half-lap":
+      ops.push({ label: j.type === "housing" ? "Test-fit it in the cut" : "Test-fit the half-lap", status: "ok", tools: [], how: "It should slide in with hand pressure. If it's tight, sand or pare the cut, not the part going in." });
+      if (glue) glueUp("Glue and clamp", "Glue the cut's walls, slide it home and clamp until glue beads out.");
+      if (j.type === "housing" && screw && j.count > 0)
+        ops.push(ownedDriver ? { label: `Drive ${j.count} × ${screw.name}`, status: "ok", tools: [driveTool] } : { label: `Drive ${j.count} × ${screw.name}`, status: "missing", tools: [], how: "Needs a driver or drill." });
+      return ops;
+    case "glue":
+      if (bonded(a) || bonded(b)) glueUp("Bond with epoxy", "Scuff both faces with 120 grit, spread 5-minute epoxy thinly and hold them together until it sets.");
+      else glueUp("Glue and clamp", "Spread glue on both faces, clamp until it beads out, wipe it off and leave it 30 minutes.");
+      return ops;
+    case "weld":
+      ops.push(
+        has("welder")
+          ? { label: "Weld", status: "ok", tools: ["welder"], how: "Clean to bright metal and fit it tight (cope a tube end to the tube it meets). Tack opposite sides, check it's square, weld out and grind smooth." }
+          : { label: "Weld", status: "missing", tools: [], how: "Have a metal shop weld it. The shop that bends the tubes can weld the frame too.", better: [{ add: ["welder"], status: "ok" }] },
+      );
+      return ops;
+    case "hinge": {
+      if (!screw) return ops;
+      const n = j.count;
+      if (screw.diameter) {
+        // Cup hinges: a 35 mm hole in the door, the mounting plate screwed to the case.
+        const label = `Bore ${plural(n, "hinge cup")} in the door, 35 mm (1-3/8") wide and 1/2" deep, 7/8" in from its hinged edge`;
+        if (ownedDrill && has("bit-forstner-set"))
+          ops.push({ label, status: "ok", tools: ["drill", "bit-forstner-set"], how: "Tape the bit at 1/2\" so it can't go through. A hinge-boring jig keeps each cup square and the right distance in." });
+        else
+          ops.push({
+            label,
+            status: "missing",
+            tools: ownedDrill ? ["drill"] : [],
+            how: "Needs a 35 mm (1-3/8\") Forstner bit.",
+            better: [{ add: ownedDrill ? ["bit-forstner-set"] : ["drill", "bit-forstner-set"], status: "ok" }],
+          });
+        ops.push({
+          label: "Screw the hinges in, hang it and adjust",
+          status: ownedDriver ? "ok" : "missing",
+          tools: ownedDriver ? [driveTool] : [],
+          how:
+            screw.id === "hinge-cup-flap"
+              ? "Screw the plates to the case and check it closes flush. Fit a lid stay on each side so it stops level when open."
+              : "Screw the plates to the case, then turn the hinges' adjusting screws until the gaps are even all round.",
+        });
+      } else {
+        const tool = has("chisels") ? "chisels" : has("router") ? "router" : null;
+        ops.push({
+          label: `Cut ${plural(n, "hinge mortise")} in each part, as deep as a leaf is thick`,
+          status: tool ? "ok" : "missing",
+          tools: tool ? [tool] : [],
+          how: "Trace each leaf with a knife, chop the outline and pare out the waste. The pins sit just past the front edge.",
+          better: tool ? undefined : [{ add: ["chisels"], status: "ok" }],
+        });
+        ops.push({ label: "Drill pilot holes and screw the hinges on", status: ownedDriver ? "ok" : "missing", tools: ownedDriver ? [driveTool] : [], how: "One screw per leaf first; check the swing, then add the rest." });
+      }
+      return ops;
+    }
+    case "dowel": {
+      if (!screw) return ops;
+      const bit = bitFor(tools, screw.diameter ?? screw.pilotSoft);
+      const depthA = Math.round(screw.length / 2 + inches(1 / 16));
+      const label = `Drill ${plural(j.count, "dowel hole")} (${fl(screw.diameter ?? 0)}), ${fl(depthA)} deep in each part`;
+      if (!ownedDrill || !bit) ops.push({ label, status: "missing", tools: ownedDrill ? ["drill"] : [], how: ownedDrill ? `Needs a ${fl(screw.diameter ?? 0)} drill bit.` : "Needs a drill." });
+      else if (has("dowel-jig")) ops.push({ label, status: "ok", tools: ["dowel-jig", "drill", bit.id], how: "Clamp the jig on the same reference face for both parts." });
+      else
+        ops.push({
+          label,
+          status: "workaround",
+          tools: ["drill", bit.id],
+          how: "Mark both parts from the same edge with a square, drill one, then mark the other with dowel centers. Tape on the bit makes a depth stop.",
+          better: [{ add: ["dowel-jig"], status: "ok" }],
+        });
+      glueUp("Glue the dowels and faces, press together and clamp", "Clamp until glue beads out and leave it 30 minutes.");
+      return ops;
+    }
+    case "pocket-screw":
+    case "screw": {
+      if (!screw || j.count <= 0) {
+        if (glue) glueUp("Glue and clamp", "Spread glue on both faces and clamp until it beads out.");
+        return ops;
+      }
+      if (j.type === "pocket-screw") {
+        if (has("pocket-jig") && ownedDrill) ops.push({ label: `Drill ${plural(j.count, "pocket hole")} in ${a.name}`, status: "ok", tools: ["pocket-jig", "drill"] });
+        else
+          ops.push({
+            label: `Drill ${plural(j.count, "pocket hole")} in ${a.name}`,
+            status: "missing",
+            tools: [],
+            how: "Needs a pocket hole jig. Or switch this joint to face screws, which your tools can do.",
+            better: [{ add: ["pocket-jig"], status: "ok" }],
+          });
+      } else {
+        const hard = getSpecies(b.speciesId).type === "hardwood" || getSpecies(a.speciesId).type === "hardwood";
+        const pilot = hard ? screw.pilotHard : screw.pilotSoft;
+        const bit = bitFor(tools, pilot);
+        const sink = has("bit-countersink");
+        const label = `Drill ${sink ? "and countersink " : ""}${plural(j.count, "pilot hole")} (${formatLength(pilot)})`;
+        if (ownedDrill && bit) ops.push({ label, status: "ok", tools: ["drill", bit.id, ...(sink ? ["bit-countersink"] : [])] });
+        else ops.push({ label, status: "missing", tools: ownedDrill ? ["drill"] : [], how: ownedDrill ? `Needs a ${formatLength(pilot)} drill bit.` : "Needs a drill." });
+      }
+      const drive = `${glue ? "Glue and drive" : "Drive"} ${j.count} × ${screw.name}`;
+      ops.push(
+        ownedDriver
+          ? { label: drive, status: "ok", tools: [driveTool], how: glue ? "The screws clamp it while the glue sets. Wipe off the squeeze-out." : undefined }
+          : { label: drive, status: "missing", tools: [], how: "Needs a driver or drill." },
+      );
+      return ops;
+    }
+  }
   return ops;
 }
 

@@ -57,7 +57,10 @@ export interface Capability {
   needs?: string[];
 }
 
-export type ToolKind = "saw" | "drill" | "driver" | "bit" | "jig" | "clamp" | "hand" | "measure" | "machine";
+export type ToolKind = "saw" | "drill" | "driver" | "bit" | "jig" | "clamp" | "hand" | "measure" | "machine" | "router";
+
+/** Router bit profiles a set covers. */
+export type RouterProfile = "round" | "chamfer" | "cove" | "straight";
 
 export interface Tool {
   id: string;
@@ -65,6 +68,8 @@ export interface Tool {
   kind: ToolKind;
   owned: boolean;
   caps: Capability[];
+  /** Router bit sets: the profile and the sizes in the set (radius for round-overs and coves, width for straight bits, largest for chamfers). */
+  routerBits?: { profile: RouterProfile; sizes: Ticks[] };
   /** Drill bits only. */
   bit?: { type: "twist" | "spade" | "forstner" | "countersink" | "brad"; diameter: Ticks; length: Ticks };
   notes?: string;
@@ -94,6 +99,30 @@ function fraction64(n: number): string {
     den /= 2;
   }
   return den === 1 ? `${num}` : `${num}/${den}`;
+}
+
+/** A set of router bits of one profile. */
+function routerSet(id: string, profile: RouterProfile, title: string, sizesIn: number[]): Tool {
+  const sizes = sizesIn.map(inches);
+  const list = profile === "chamfer" ? `up to ${fraction64(sizes[0])}"` : sizes.map((x) => `${fraction64(x)}"`).join(", ");
+  return { id, name: `${title} (${list})`, kind: "router", owned: true, assumed: true, caps: [], routerBits: { profile, sizes } };
+}
+
+/** Common round-over radii, for snapping when you round an edge. */
+export const ROUND_OVER_SIZES: Ticks[] = [1 / 16, 1 / 8, 3 / 16, 1 / 4, 3 / 8, 1 / 2, 5 / 8, 3 / 4].map(inches);
+
+/** Sizes of the owned router bits of a profile (empty when there's no router or no such bits). */
+export function routerBitSizes(tools: Tool[], profile: RouterProfile): Ticks[] {
+  if (!tools.some((t) => t.owned && t.caps.some((c) => c.op === "rout"))) return [];
+  const out = new Set<Ticks>();
+  for (const t of tools) if (t.owned && t.routerBits?.profile === profile) for (const s of t.routerBits.sizes) out.add(s);
+  return [...out].sort((a, b) => a - b);
+}
+
+/** Whether you own a bit for this profile and size (chamfer bits cut any size up to theirs). */
+export function hasRouterBit(tools: Tool[], profile: RouterProfile, size: Ticks): boolean {
+  const sizes = routerBitSizes(tools, profile);
+  return profile === "chamfer" ? sizes.some((s) => size <= s) : sizes.some((s) => Math.abs(s - size) <= 1);
 }
 
 /**
@@ -233,12 +262,17 @@ export function defaultTools(): Tool[] {
     },
     {
       id: "router",
-      name: "Router with straight, chamfer and round-over bits",
-      kind: "saw",
+      name: "Router",
+      kind: "router",
       owned: true,
-      notes: "Dados, grooves, rabbets and edge profiles.",
+      assumed: true,
+      notes: "Fixed or plunge base with 1/4\" and 1/2\" collets. Dados, grooves, rabbets, round-overs, chamfers and coves, using the bits below.",
       caps: [{ op: "rout", maxDepth: inches(3 / 4), accuracy: 3, speed: 3 }],
     },
+    routerSet("router-bits-roundover", "round", "Round-over bits", [1 / 8, 3 / 16, 1 / 4, 3 / 8, 1 / 2]),
+    routerSet("router-bits-chamfer", "chamfer", "45° chamfer bit", [1 / 2]),
+    routerSet("router-bits-cove", "cove", "Cove bits", [1 / 4, 3 / 8, 1 / 2]),
+    routerSet("router-bits-straight", "straight", "Straight bits", [1 / 4, 1 / 2, 3 / 4]),
     {
       id: "block-plane",
       name: "Block plane",
@@ -322,6 +356,7 @@ function shopMachines(): Tool[] {
     t("kiln", 'Kiln (cone 6, 17" wide × 18" deep)', "machine", [{ op: "fire", maxDepth: inches(17), maxLength: inches(18), accuracy: 2, speed: 1 }]),
     t("tube-bender", 'Tube bender (up to 1" tube, 2" to 4" dies)', "machine", [{ op: "bend-tube", maxDepth: inches(1), accuracy: 2, speed: 2 }], "Bends round steel and aluminum tube without kinking it."),
     t("tube-cutter", "Tube cutter and deburring tool", "hand", [{ op: "metal-cut", maxDepth: inches(1.25), accuracy: 3, speed: 2 }]),
+    t("welder", "MIG welder", "machine", [], "Welds steel tube frames. Without one, the plan has a metal shop do the welds."),
     t("vacuum-press", "Vacuum bag press", "machine", [{ op: "bend-wood", accuracy: 3, speed: 2 }], "Presses veneer layers onto a one-piece form. Clamps and a two-piece form work too."),
     t("sewing-machine", "Sewing machine (walking foot)", "machine", [{ op: "sew", accuracy: 2, speed: 3 }], "A walking foot feeds thick fabric and leather evenly."),
     t("staple-gun", "Upholstery staple gun", "hand", [{ op: "upholster", accuracy: 2, speed: 3 }]),
@@ -360,14 +395,18 @@ export function boringBitFor(tools: Tool[], diameter: Ticks): Tool | undefined {
 const STORAGE_KEY = "furnature.tools.v1";
 const DEFAULTS_KEY = "furnature.tools.defaults";
 /** Bump to turn newly-default tools on once for libraries saved before. */
-const DEFAULTS_VERSION = 2;
+const DEFAULTS_VERSION = 3;
 /** Tools that became "owned by default" in defaults version 2 (Nate: most common shop tools on). */
 const ON_IN_V2 = ["pocket-jig", "straightedge", "clamps", "speed-square", "chisels", "jigsaw", "coping-saw", "router", "block-plane", "rasp", "dowel-jig", "shelf-pin-jig", "bit-spade-set", "bit-forstner-set", "bit-countersink"];
+
+/** Version 3 (Nate: "add router as a tool"): the router and its bit sets. */
+const ON_IN_V3 = ["router", "router-bits-roundover", "router-bits-chamfer", "router-bits-cove", "router-bits-straight"];
 
 /** Turn on tools that became defaults since the library was saved (once). */
 export function upgradeDefaults(tools: Tool[], from: number): Tool[] {
   if (from >= DEFAULTS_VERSION) return tools;
-  return tools.map((t) => (ON_IN_V2.includes(t.id) ? { ...t, owned: true } : t));
+  const on = [...(from < 2 ? ON_IN_V2 : []), ...ON_IN_V3];
+  return tools.map((t) => (on.includes(t.id) ? { ...t, owned: true } : t));
 }
 
 /**
@@ -387,7 +426,9 @@ export function mergeTools(saved: Tool[], defaults: Tool[] = defaultTools()): To
       return dc?.maxBevel !== undefined && c.maxBevel === undefined ? { ...c, maxBevel: dc.maxBevel } : c;
     });
     for (const dc of d.caps) if (!caps.some((c) => c.op === dc.op)) caps.push(dc);
-    return { ...t, caps };
+    // The router moved to its own section with its bits listed separately.
+    if (t.id === "router" && t.kind !== d.kind) return { ...t, caps, kind: d.kind, name: d.name, notes: d.notes };
+    return { ...t, caps, ...(d.routerBits && !t.routerBits ? { routerBits: d.routerBits } : {}) };
   });
   for (const d of defaults) if (!ids.has(d.id)) out.push(d);
   return out;

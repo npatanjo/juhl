@@ -2,52 +2,122 @@ import {
   AccumulativeShadows,
   Environment,
   GizmoHelper,
-  GizmoViewport,
+  GizmoViewcube,
   Grid,
   Html,
   Lightformer,
   OrbitControls,
-  OrthographicCamera,
-  PerspectiveCamera,
   RandomizedLight,
 } from "@react-three/drei";
-import { Canvas, useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Canvas, events as pointerEvents, useThree, type ThreeEvent } from "@react-three/fiber";
+import { memo, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import * as THREE from "three";
 import { logLine } from "../io/log";
 import { getStock } from "../core/catalog";
-import { faceFromNormal, featuresKey, type Feature } from "../core/features";
-import { center, size, unionBoxes, type Box, type Vec3 } from "../core/geometry";
+import { faceFromNormal, featuresKey, type FaceId, type Feature } from "../core/features";
+import { center, size, unionBoxes, type Vec3 } from "../core/geometry";
 import { partFeatures, screwPlacements } from "../core/joints";
 import { partLabels } from "../core/plan";
-import { localSize, partWorldBox, type Joint, type Part } from "../core/model";
+import { isMade, localSize, localToWorld, partWorldBox, worldToLocal, type BoardPart, type Joint, type Part } from "../core/model";
+import { faceAt, worldSolid, type FacePick } from "../core/snapping";
 import { formatLength, inches, toInches } from "../core/units";
 import { useStore } from "../store";
 import { TEMPLATES, templateDefaults } from "../core/templates";
 import { EXAMPLES } from "../examples";
 import { CornerHandles, MoveHandles, ResizeHandles, RotateHandles, SnapWarmup } from "./Handles";
 import { PartMesh, useShapesReady } from "./PartMesh";
+import { DirectDrag, grabHandler, pressSelected } from "./DirectDrag";
+import { FaceTools } from "./FaceTools";
+import { pointHover, PointTools } from "./PointTools";
+import { isPlaceTool, isSketchTool } from "../core/partEdit";
+import { EdgeRoundHandles } from "./EdgeHandles";
+import { hasShapeDots, ShapeDots } from "./ShapeDots";
+import { BuildMarkers } from "./BuildMarkers";
+import { Navigation } from "./Navigation";
+import { VIEW_COLORS } from "../ui/theme";
+import { Cameras } from "./ViewRig";
+import { nearestFlat, type FlatId } from "../core/flatView";
+import { FlatGrid, FlatSizes } from "./FlatGrid";
 
 /** Camera and canvas, shared with the box-select overlay outside the canvas. */
-export const viewRef: { camera: THREE.Camera | null; canvas: HTMLCanvasElement | null; controls: { enabled: boolean } | null } = {
+export const viewRef: { camera: THREE.Camera | null; canvas: HTMLCanvasElement | null; controls: { enabled: boolean } | null; scene: THREE.Scene | null; pressHits: () => number } = {
   camera: null,
   canvas: null,
   controls: null,
+  scene: null,
+  /** How many parts or handles the last press landed on (0: empty space). */
+  pressHits: () => 0,
 };
+
+/** The part under a screen point, if any (for Space: zoom to it). */
+export function partAtScreen(x: number, y: number): string | null {
+  const { camera, canvas, scene } = viewRef;
+  if (!camera || !canvas || !scene) return null;
+  const r = canvas.getBoundingClientRect();
+  if (x < r.left || x > r.right || y < r.top || y > r.bottom) return null;
+  const ray = new THREE.Raycaster();
+  ray.setFromCamera(new THREE.Vector2(((x - r.left) / r.width) * 2 - 1, -((y - r.top) / r.height) * 2 + 1), camera);
+  for (const hit of ray.intersectObjects(scene.children, true)) {
+    if (!(hit.object as THREE.Mesh).isMesh || !hit.object.visible) continue;
+    let o: THREE.Object3D | null = hit.object;
+    while (o && !o.userData?.partId) o = o.parent;
+    if (o) return o.userData.partId as string;
+  }
+  return null;
+}
+
+/**
+ * The part face under a screen point: which part, which way the face points
+ * in the world and in the part's own directions (for "look at this face").
+ */
+export function faceAtScreen(x: number, y: number): { partId: string; normal: Vec3; local: Vec3 } | null {
+  const { camera, canvas, scene } = viewRef;
+  if (!camera || !canvas || !scene) return null;
+  const r = canvas.getBoundingClientRect();
+  if (x < r.left || x > r.right || y < r.top || y > r.bottom) return null;
+  const ray = new THREE.Raycaster();
+  ray.setFromCamera(new THREE.Vector2(((x - r.left) / r.width) * 2 - 1, -((y - r.top) / r.height) * 2 + 1), camera);
+  for (const hit of ray.intersectObjects(scene.children, true)) {
+    if (!(hit.object as THREE.Mesh).isMesh || !hit.object.visible || !hit.face) continue;
+    let o: THREE.Object3D | null = hit.object;
+    while (o && !o.userData?.partId) o = o.parent;
+    if (!o) continue;
+    // The part's mesh is drawn in the part's own directions (length, thickness, width).
+    const local = hit.face.normal.clone();
+    const n = local.clone().transformDirection(hit.object.matrixWorld);
+    return { partId: o.userData.partId as string, normal: [n.x, n.y, n.z], local: [local.x, local.y, local.z] };
+  }
+  return null;
+}
+
+/** Pointer events with drawn-on-top handles (dots, edge grabs) ahead of the parts behind them. */
+const handlesFirst: typeof pointerEvents = (store) => ({
+  ...pointerEvents(store),
+  filter: (items) => {
+    const isHandle = (i: THREE.Intersection) => !!i.object.userData?.handle;
+    return items.some(isHandle) ? [...items.filter(isHandle), ...items.filter((i) => !isHandle(i))] : items;
+  },
+});
 
 export function Scene() {
   const select = useStore((s) => s.select);
   const view = useStore((s) => s.view);
   const renderMode = useStore((s) => s.renderMode);
+  const theme = useStore((s) => s.theme);
   return (
     <Canvas
       // Draw only when something changes (moving the view, editing), not 60 times a second while idle.
       // The photo render accumulates soft shadows over many frames, so it keeps drawing.
       frameloop={renderMode ? "always" : "demand"}
+      events={handlesFirst}
       shadows
       dpr={[1, 2]}
       onPointerMissed={(e) => {
-        if (e.type === "click" && !e.shiftKey && !useStore.getState().measuring) select(null);
+        const st = useStore.getState();
+        if (e.type !== "click" || e.shiftKey || st.measuring) return;
+        // In the part editor the part stays selected; a click off it just drops the picked cut or face.
+        if (st.editing) return st.setViewOption({ pickedFace: null }), st.selectFeature(null);
+        select(null);
       }}
       gl={{ preserveDrawingBuffer: true, antialias: true }}
       onCreated={({ gl }) => {
@@ -59,24 +129,27 @@ export function Scene() {
         gl.domElement.addEventListener("webglcontextrestored", () => logLine("info", "3D view: graphics context restored"));
       }}
     >
-      <color attach="background" args={[renderMode ? "#f3efe9" : "#eef0f3"]} />
-      <PerspectiveCamera makeDefault={view === "3d"} position={[60, 50, 80]} fov={40} near={0.5} far={5000} />
-      <OrthographicCamera makeDefault={view !== "3d"} position={[0, 200, 0]} zoom={6} near={-5000} far={5000} />
+      <color attach="background" args={[renderMode ? (theme === "dark" ? "#24221f" : "#f3efe9") : VIEW_COLORS[theme].background]} />
+      <Cameras />
       {renderMode ? <RenderLighting /> : <WorkLighting />}
-      {!renderMode && <Floor />}
+      {!renderMode && view === "3d" && <Floor />}
+      {!renderMode && view === "2d" && <FlatGrid />}
+      {!renderMode && view === "2d" && <FlatSizes />}
       <Parts />
       <ShadowUpdates />
       {!renderMode && <SnapWarmup />}
+      {!renderMode && <DirectDrag />}
+      {!renderMode && <EditorHover />}
       <Screws />
       <PartLabels />
       <MeasureTool />
-      <ViewController />
       <SectionPlane />
       <ViewBridge />
       <OrbitControls makeDefault enableRotate={view === "3d"} enableDamping dampingFactor={0.14} rotateSpeed={0.8} zoomSpeed={0.9} />
+      <Navigation />
       {!renderMode && (
-        <GizmoHelper alignment="bottom-right" margin={[70, 70]}>
-          <GizmoViewport labelColor="white" axisHeadScale={0.9} />
+        <GizmoHelper alignment="bottom-right" margin={[74, 74]}>
+          <ViewCube />
         </GizmoHelper>
       )}
     </Canvas>
@@ -144,22 +217,23 @@ function RenderLighting() {
 }
 
 function Floor() {
+  const c = VIEW_COLORS[useStore((s) => s.theme)];
   // The grid and the shadow catcher are both see-through planes; give them a fixed drawing order
   // (shadow first, grid on top) so they don't trade places and flicker as the camera moves.
   return (
     <group>
       <mesh rotation-x={-Math.PI / 2} position={[0, -0.03, 0]} receiveShadow renderOrder={-2}>
         <planeGeometry args={[2000, 2000]} />
-        <shadowMaterial opacity={0.16} depthWrite={false} />
+        <shadowMaterial opacity={c.shadow} depthWrite={false} />
       </mesh>
       <Grid
         args={[600, 600]}
         cellSize={1}
         cellThickness={0.6}
-        cellColor="#e1e4e8"
+        cellColor={c.cell}
         sectionSize={12}
         sectionThickness={1}
-        sectionColor="#bcc3cc"
+        sectionColor={c.section}
         fadeDistance={360}
         fadeStrength={2}
         infiniteGrid
@@ -171,7 +245,6 @@ function Floor() {
   );
 }
 
-/** Moves the camera when a view button is pressed, framing the design, with a short eased glide. */
 /**
  * The light doesn't move, so its shadow map only needs drawing again when the
  * design changes, not every time the view turns.
@@ -197,106 +270,47 @@ function ShadowUpdates() {
   return null;
 }
 
-function ViewController() {
-  const view = useStore((s) => s.view);
-  const nonce = useStore((s) => s.viewNonce);
-  const { camera, controls, size: viewport, invalidate } = useThree() as any;
-  const anim = useRef<{
-    camera: THREE.Camera;
-    p0: THREE.Vector3;
-    p1: THREE.Vector3;
-    t0v: THREE.Vector3;
-    t1v: THREE.Vector3;
-    z0: number;
-    z1: number;
-    start: number;
-  } | null>(null);
-  const lastCamera = useRef<THREE.Camera | null>(null);
+/**
+ * The view cube in the corner: click a face, edge or corner to look from
+ * there (it glides, and frames the design). Colors follow light and dark.
+ */
+const CUBE_BOX = new THREE.BoxGeometry(1, 1, 1);
 
-  useEffect(() => {
+function ViewCube() {
+  const theme = useStore((s) => s.theme);
+  const c = VIEW_COLORS[theme].cube;
+  const look = (e: ThreeEvent<MouseEvent>) => {
+    e.stopPropagation();
+    const at = e.object.position;
     const st = useStore.getState();
-    const sel = st.selection.length ? st.project.parts.filter((p) => st.selection.includes(p.id)) : [];
-    const parts = (sel.length && st.isolated ? sel : st.project.parts).filter((p) => !p.hidden);
-    const box: Box = unionBoxes(parts.map(partWorldBox)) ?? { min: [0, 0, 0], max: [inches(36), inches(30), inches(18)] };
-    const c = center(box).map(toInches);
-    const s = size(box).map(toInches);
-    const radius = Math.max(12, Math.hypot(s[0], s[1], s[2]) / 2);
-    const target = new THREE.Vector3(c[0], c[1], c[2]);
-    const dir =
-      view === "top"
-        ? new THREE.Vector3(0, 1, 0.0001)
-        : view === "front"
-          ? new THREE.Vector3(0, 0, 1)
-          : view === "side"
-            ? new THREE.Vector3(1, 0, 0)
-            : new THREE.Vector3(0.75, 0.6, 1).normalize();
-    let pos: THREE.Vector3;
-    let zoom = (camera as THREE.OrthographicCamera).zoom ?? 1;
-    if (camera instanceof THREE.PerspectiveCamera) {
-      const dist = (radius / Math.sin(THREE.MathUtils.degToRad(camera.fov / 2))) * 1.3;
-      pos = target.clone().add(dir.multiplyScalar(dist));
-    } else {
-      pos = target.clone().add(dir.multiplyScalar(1000));
-      const [w, h] =
-        view === "top" ? [s[0], s[2]] : view === "front" ? [s[0], s[1]] : view === "side" ? [s[2], s[1]] : [s[0], s[1]];
-      zoom = Math.min(viewport.width / Math.max(w, 12), viewport.height / Math.max(h, 12)) * 0.68;
+    // A face looks straight at that side in 2D; an edge or a corner looks from there in 3D.
+    if (at.lengthSq() === 0) {
+      const n = e.face?.normal ?? new THREE.Vector3(0, 0, 1);
+      st.setView(nearestFlat([n.x, n.y, n.z]).id as Exclude<FlatId, "face">);
+      return null;
     }
-    const sameCamera = lastCamera.current === camera;
-    lastCamera.current = camera;
-    const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-    if (!sameCamera || reduced || !controls) {
-      // A different camera (3D <-> flat views) jumps straight there.
-      anim.current = null;
-      camera.position.copy(pos);
-      if (camera instanceof THREE.OrthographicCamera) camera.zoom = zoom;
-      camera.up.set(0, 1, 0);
-      camera.lookAt(target);
-      camera.updateProjectionMatrix();
-      if (controls) {
-        controls.target.copy(target);
-        controls.update();
-      }
-      invalidate();
-      return;
-    }
-    anim.current = {
-      camera,
-      p0: camera.position.clone(),
-      p1: pos,
-      t0v: controls.target.clone(),
-      t1v: target,
-      z0: (camera as THREE.OrthographicCamera).zoom ?? 1,
-      z1: zoom,
-      start: performance.now(),
-    };
-    invalidate();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [view, nonce, camera, controls]);
-
-  // Grabbing the view stops the glide.
-  useEffect(() => {
-    if (!controls) return;
-    const stop = () => (anim.current = null);
-    controls.addEventListener("start", stop);
-    return () => controls.removeEventListener("start", stop);
-  }, [controls]);
-
-  useFrame((state) => {
-    const a = anim.current;
-    if (!a || a.camera !== camera || !controls) return;
-    state.invalidate(); // keep drawing until the glide ends
-    const t = Math.min(1, (performance.now() - a.start) / 420);
-    const k = 1 - Math.pow(1 - t, 3);
-    camera.position.lerpVectors(a.p0, a.p1, k);
-    controls.target.lerpVectors(a.t0v, a.t1v, k);
-    if (camera instanceof THREE.OrthographicCamera) camera.zoom = a.z0 + (a.z1 - a.z0) * k;
-    camera.up.set(0, 1, 0);
-    camera.lookAt(controls.target);
-    camera.updateProjectionMatrix();
-    controls.update();
-    if (t >= 1) anim.current = null;
-  });
-  return null;
+    const n = at.clone().normalize();
+    st.aimView({ dir: [n.x, n.y, n.z] });
+    return null;
+  };
+  return (
+    <group scale={0.88}>
+      <lineSegments scale={60.5} raycast={() => null}>
+        <edgesGeometry args={[CUBE_BOX]} />
+        <lineBasicMaterial color={c.stroke} transparent opacity={0.9} />
+      </lineSegments>
+      <GizmoViewcube
+        key={theme}
+        font="600 21px Inter, -apple-system, system-ui, sans-serif"
+        color={c.face}
+        textColor={c.text}
+        strokeColor={c.stroke}
+        hoverColor={c.hover}
+        opacity={0.94}
+        onClick={look}
+      />
+    </group>
+  );
 }
 
 /** Section view: clip everything past a plane, and show the plane faintly. */
@@ -349,6 +363,19 @@ function stableFeatures(p: Part, features: Feature[]): Feature[] {
   return features;
 }
 
+/** Where the right button went down, while it's down (for telling a right-click from a right-drag). */
+const rightButton = { down: false, x: 0, y: 0 };
+if (typeof window !== "undefined") {
+  window.addEventListener(
+    "pointerdown",
+    (e) => {
+      if (e.button === 2) Object.assign(rightButton, { down: true, x: e.clientX, y: e.clientY });
+    },
+    true,
+  );
+  window.addEventListener("pointerup", (e) => void (e.button === 2 && (rightButton.down = false)), true);
+}
+
 function Parts() {
   const project = useStore((s) => s.project);
   const { parts, joints } = project;
@@ -360,8 +387,11 @@ function Parts() {
   const selectedFeature = useStore((s) => s.selectedFeature);
   const pickedFace = useStore((s) => s.pickedFace);
   const hoverFace = useStore((s) => s.hoverFace);
+  const snapTarget = useStore((s) => s.snapTarget);
   const gizmo = useStore((s) => s.gizmo);
   const attach = useStore((s) => s.attach);
+  const edgeRound = useStore((s) => s.edgeRound);
+  const editTool = useStore((s) => s.editing?.tool ?? null);
   const primaryId = selection[selection.length - 1];
   const byId = useMemo(() => new Map(parts.map((p) => [p.id, p])), [parts]);
   // Each part's joints, so working out a part's cuts doesn't scan every joint in the design.
@@ -386,6 +416,13 @@ function Parts() {
       st.setViewOption({ openGroup: part.group, pickedFace: null });
       return;
     }
+    // Remember where it was clicked: the move arrows go there when the part's middle is off screen.
+    if (part) st.setViewOption({ grabPoint: { partId: id, local: worldToLocal(part, [e.point.x * 64, e.point.y * 64, e.point.z * 64]) } });
+    // The press already selected it: this click is that same touch, not a second click.
+    if (pressSelected.id === id && !additive) {
+      pressSelected.id = null;
+      return;
+    }
     // Clicking the part that's already selected picks the face that was clicked (for adding cuts).
     if (!additive && st.selection.length === 1 && st.selection[0] === id && e.face) {
       const n = e.face.normal;
@@ -395,9 +432,42 @@ function Parts() {
     select(id, additive);
   }, [select]);
 
+  const onGrab = useCallback((id: string, e: ThreeEvent<PointerEvent>) => grabHandler.current?.(id, e), []);
+  const onMenu = useCallback((id: string, e: ThreeEvent<MouseEvent>) => {
+    e.stopPropagation();
+    e.nativeEvent.preventDefault();
+    const st = useStore.getState();
+    if (st.measuring || st.attach || st.dragging) return;
+    const x = e.nativeEvent.clientX;
+    const y = e.nativeEvent.clientY;
+    // The face clicked (in the part's own directions, and in the world), for "Look at this face".
+    const local = e.face?.normal.clone();
+    const normal = local?.clone().transformDirection(e.object.matrixWorld);
+    const open = () => {
+      const s2 = useStore.getState();
+      // Right-clicking a part that isn't selected selects it first (keeping a selection it's part of).
+      if (!s2.selection.includes(id)) s2.select(id);
+      s2.setViewOption({
+        contextMenu: { x, y, partId: id, normal: normal && [normal.x, normal.y, normal.z], local: local && [local.x, local.y, local.z] },
+      });
+    };
+    // On a Mac the menu event comes as the button goes down: wait for it to come up, and
+    // don't open the menu if the right button was dragged (that turns the view).
+    if (!rightButton.down) return open();
+    const up = (ev: PointerEvent) => {
+      window.removeEventListener("pointerup", up, true);
+      if (Math.hypot(ev.clientX - rightButton.x, ev.clientY - rightButton.y) < 5) open();
+    };
+    window.addEventListener("pointerup", up, true);
+  }, []);
+
   const visible = parts.filter((p) => !p.hidden && (!isolated || isolated.includes(p.id)));
   const primary = visible.find((p) => p.id === primaryId);
   const showHandles = !renderMode;
+  // The part editor's drawing and placing tools take the pointer; the handles step aside.
+  const faceTool = !!editTool && (isSketchTool(editTool) || isPlaceTool(editTool)) && !!primary && !isMade(primary);
+  const handles = showHandles && !faceTool;
+  const pointTools = showHandles && (editTool === "select" || editTool === "point") && !!primary && !isMade(primary) && !attach;
   return (
     <>
       {visible.map((p) => {
@@ -412,19 +482,28 @@ function Parts() {
             part={p}
             features={features}
             selected={selection.includes(p.id)}
+            snapped={snapTarget === p.id}
             primary={isPrimary}
             xray={xray}
             render={renderMode}
             highlight={highlight as Feature[] | undefined}
             face={showHandles ? face : null}
             onSelect={onSelect}
+            onGrab={showHandles ? onGrab : undefined}
+            onMenu={showHandles ? onMenu : undefined}
           />
         );
       })}
-      {showHandles && primary && !attach && gizmo === "move" && <MoveHandles primary={primary} />}
-      {showHandles && primary && !attach && gizmo === "rotate" && <RotateHandles />}
-      {showHandles && primary && !attach && selection.length === 1 && gizmo === "move" && <ResizeHandles part={primary} />}
-      {showHandles && primary && !attach && selection.length === 1 && gizmo === "move" && !primary.form && <CornerHandles part={primary} />}
+      {handles && primary && !attach && edgeRound && <EdgeRoundHandles parts={visible.filter((p) => selection.includes(p.id) && !p.form)} />}
+      {handles && primary && !attach && !edgeRound && !editTool && gizmo === "move" && <MoveHandles primary={primary} />}
+      {handles && primary && !attach && !editTool && gizmo === "rotate" && <RotateHandles />}
+      {handles && primary && !attach && !edgeRound && selection.length === 1 && gizmo === "move" && editTool !== "point" && <ResizeHandles part={primary} />}
+      {/* In the part editor the corners are points you drag (PointTools), so the corner squares step aside. */}
+      {handles && primary && !attach && !edgeRound && selection.length === 1 && gizmo === "move" && !primary.form && !pointTools && <CornerHandles part={primary} />}
+      {handles && primary && !attach && selection.length === 1 && gizmo === "move" && hasShapeDots(primary) && <ShapeDots part={primary} />}
+      {showHandles && faceTool && primary && !isMade(primary) && <FaceTools part={primary as BoardPart} tool={editTool!} />}
+      {pointTools && <PointTools part={primary as BoardPart} tool={editTool as "select" | "point"} />}
+      {!renderMode && <BuildMarkers />}
       {showHandles && primary && !attach && <DimensionLabel part={primary} />}
       {attach?.step === "to" && <AttachMarker point={attach.from.point} normal={attach.from.normal} />}
     </>
@@ -437,16 +516,40 @@ function pickAttachFace(id: string, e: ThreeEvent<MouseEvent>) {
   const a = st.attach;
   if (!a || !e.face) return;
   const n = e.face.normal.clone().transformDirection(e.object.matrixWorld).normalize();
-  const pick = { point: [e.point.x, e.point.y, e.point.z] as Vec3, normal: [n.x, n.y, n.z] as Vec3 };
+  const pick: FacePick = { point: [e.point.x, e.point.y, e.point.z], normal: [n.x, n.y, n.z] };
   if (a.step === "from") {
-    // Picking on an unselected part selects it (or its whole assembly) and uses that.
-    if (!st.selection.includes(id)) st.select(id);
-    st.setViewOption({ attach: { step: "to", partId: id, from: pick } });
+    // The part picked first is the one that moves (with its assembly): pick it alone, even if
+    // both parts were selected, so the second face can be on the other one.
+    st.select(id);
+    st.setViewOption({ attach: { step: "to", partId: id, from: withFace(id, pick) } });
     return;
   }
   // The second face must be on a part that isn't moving.
   if (st.selection.includes(id) || id === a.partId) return;
-  st.attachFaces(pick);
+  st.attachFaces(withFace(id, pick));
+}
+
+/** Add the whole flat face under a pick, so Attach can line faces up edge to edge. */
+function withFace(id: string, pick: FacePick): FacePick {
+  const { project } = useStore.getState();
+  const part = project.parts.find((p) => p.id === id);
+  if (!part) return pick;
+  const byId = new Map(project.parts.map((p) => [p.id, p]));
+  const solid = worldSolid(part, partFeatures(part, project.joints, byId));
+  if (!solid) return pick;
+  try {
+    const o = localToWorld(part, [0, 0, 0]);
+    const axes = [0, 1, 2].map((i) => {
+      const e: Vec3 = [0, 0, 0];
+      e[i] = 64;
+      const w = localToWorld(part, e);
+      return [(w[0] - o[0]) / 64, (w[1] - o[1]) / 64, (w[2] - o[2]) / 64] as Vec3;
+    });
+    const face = faceAt(solid, pick.point, pick.normal, axes);
+    return face ? { ...pick, face } : pick;
+  } finally {
+    solid.delete();
+  }
 }
 
 /** The face picked first while attaching: a dot and a short line out of the face. */
@@ -465,6 +568,76 @@ function AttachMarker({ point, normal }: { point: Vec3; normal: Vec3 }) {
       </mesh>
     </group>
   );
+}
+
+/**
+ * In the part editor with the Select tool, the face under the pointer lights
+ * up, so you can see what a drag will push or pull (as in Shapr3D). Checked
+ * once a frame at most, and the store only hears about it when the face
+ * changes.
+ */
+function EditorHover() {
+  const on = useStore((s) => !!s.editing && s.editing.tool === "select" && !s.measuring && !s.dragging);
+  const camera = useThree((s) => s.camera);
+  const gl = useThree((s) => s.gl);
+  const scene = useThree((s) => s.scene);
+  useEffect(() => {
+    if (!on) return;
+    const ray = new THREE.Raycaster();
+    const ndc = new THREE.Vector2();
+    let frame = 0;
+    let last: { x: number; y: number } | null = null;
+    const set = (h: { partId: string; face: FaceId } | null) => {
+      const cur = useStore.getState().hoverFace;
+      if (cur?.partId === h?.partId && cur?.face === h?.face) return;
+      useStore.getState().setViewOption({ hoverFace: h });
+    };
+    const check = () => {
+      frame = 0;
+      const st = useStore.getState();
+      const id = st.editing?.partId;
+      if (!last || !id || st.dragging) return;
+      // A corner, an edge or an angled face is under the pointer: it lights up instead.
+      if (pointHover.on) return set(null);
+      const r = gl.domElement.getBoundingClientRect();
+      ndc.set(((last.x - r.left) / r.width) * 2 - 1, -((last.y - r.top) / r.height) * 2 + 1);
+      ray.setFromCamera(ndc, camera);
+      const meshes: THREE.Object3D[] = [];
+      scene.traverse((o) => {
+        if ((o as THREE.Mesh).isMesh && o.userData.partId === id) meshes.push(o);
+      });
+      const hit = ray.intersectObjects(meshes, false)[0];
+      if (!hit?.face) return set(null);
+      const n = hit.face.normal.clone().transformDirection(hit.object.matrixWorld);
+      const part = st.project.parts.find((p) => p.id === id);
+      if (!part) return set(null);
+      // The normal in the part's own axes picks the face of its box.
+      const o = localToWorld(part, [0, 0, 0]);
+      const local: Vec3 = [0, 0, 0];
+      for (let i = 0; i < 3; i++) {
+        const e: Vec3 = [0, 0, 0];
+        e[i] = 64;
+        const w = localToWorld(part, e);
+        local[i] = ((w[0] - o[0]) * n.x + (w[1] - o[1]) * n.y + (w[2] - o[2]) * n.z) / 64;
+      }
+      set({ partId: id, face: faceFromNormal(local) });
+    };
+    const move = (e: PointerEvent) => {
+      if (e.target !== gl.domElement) {
+        last = null;
+        return set(null);
+      }
+      last = { x: e.clientX, y: e.clientY };
+      if (!frame) frame = requestAnimationFrame(check);
+    };
+    window.addEventListener("pointermove", move, { passive: true });
+    return () => {
+      window.removeEventListener("pointermove", move);
+      if (frame) cancelAnimationFrame(frame);
+      set(null);
+    };
+  }, [on, camera, gl, scene]);
+  return null;
 }
 
 /** Cut list letters floating on each part (the same letters as the plan). */
@@ -502,7 +675,7 @@ function PartLabels() {
 /** "10" tall × 7" round" for a made part. */
 function madeSize(p: Part): string {
   const d = localSize(p).map((x) => formatLength(Math.round(x)));
-  if (p.form?.kind === "turned") return `${d[0]} tall × ${d[2]} round`;
+  if (p.form?.kind === "turned") return d[1] !== d[2] ? `${d[0]} long × ${d[2]} × ${d[1]} oval` : `${d[0]} tall × ${d[2]} round`;
   return `${d[0]} × ${d[2]} × ${d[1]}`;
 }
 
@@ -697,6 +870,8 @@ function ViewBridge() {
     viewRef.camera = camera;
     viewRef.canvas = gl.domElement;
     viewRef.controls = controls;
+    viewRef.scene = scene;
+    viewRef.pressHits = () => getThree().internal.initialHits.length;
     if (!new URLSearchParams(window.location.search).has("debug")) return;
     const w = window as any;
     w.__furnature = {
@@ -712,6 +887,19 @@ function ViewBridge() {
         const v = new THREE.Vector3(x, y, z).project(camera);
         const r = gl.domElement.getBoundingClientRect();
         return { x: r.left + ((v.x + 1) / 2) * r.width, y: r.top + ((1 - v.y) / 2) * r.height };
+      },
+      /** A point in a part's own coordinates (ticks) to client pixels. */
+      partToScreen: (id: string, x: number, y: number, z: number) => {
+        const part = useStore.getState().project.parts.find((p) => p.id === id);
+        if (!part) return null;
+        const v = new THREE.Vector3(...localToWorld(part, [x, y, z]).map(toInches)).project(camera);
+        const r = gl.domElement.getBoundingClientRect();
+        return { x: r.left + ((v.x + 1) / 2) * r.width, y: r.top + ((1 - v.y) / 2) * r.height };
+      },
+      /** A point in a part's own coordinates (ticks) to world inches. */
+      partToWorld: (id: string, x: number, y: number, z: number) => {
+        const part = useStore.getState().project.parts.find((p) => p.id === id);
+        return part ? localToWorld(part, [x, y, z]).map(toInches) : null;
       },
     };
   }, [camera, gl, controls, scene]);

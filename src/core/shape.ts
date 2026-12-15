@@ -66,11 +66,30 @@ function axisMatrix(axis: Axis, p: Axis, q: Axis, t: Vec3 = [0, 0, 0]): number[]
   return [...col(p), 0, ...col(q), 0, ...col(axis), 0, t[0], t[1], t[2], 1];
 }
 
-function cutterSolid(m: ManifoldToplevel, c: Cutter, d: Dims): Manifold | null {
+function cutterSolid(m: ManifoldToplevel, c: Cutter, d: Dims, opts: SolidOpts = FULL_DETAIL): Manifold | null {
   const { Manifold } = m;
   switch (c.kind) {
     case "box":
       return cube(m, openBox(c.box, d));
+    case "obox":
+    case "form": {
+      let b: Manifold | null;
+      if (c.kind === "form") b = formSolid(m, c.form, c.size, opts);
+      else {
+        const sz = c.size.map((x) => x * IN) as Vec3;
+        b = sz.some((x) => !(x > 1e-6)) ? null : Manifold.cube(sz);
+      }
+      if (!b) return null;
+      const out = b.transform(c.matrix as any);
+      b.delete();
+      if (!c.clip?.length) return out;
+      // Only inside the clip boxes (the body of a part with tenons added).
+      const boxes = c.clip.map((x) => cube(m, openBox(x, d))).filter((x): x is Manifold => !!x);
+      const keep = Manifold.union(boxes);
+      const clipped = out.intersect(keep);
+      for (const x of [out, keep, ...boxes]) x.delete();
+      return clipped;
+    }
     case "plane": {
       const box = c.within ? openBox(c.within, d) : { min: [-1, -1, -1].map((x) => x * 64) as Vec3, max: d.map((x) => x + 64) as Vec3 };
       const base = cube(m, box);
@@ -166,7 +185,7 @@ export function buildSolid(d: Dims, features: Feature[] = [], others: OtherCut[]
   const cutters: Manifold[] = [];
   for (const f of features)
     for (const c of cuttersFor(f, d)) {
-      const s = cutterSolid(m, c, d);
+      const s = cutterSolid(m, c, d, opts);
       if (s) cutters.push(s);
     }
   for (const o of others) {
@@ -248,8 +267,10 @@ export function solidMesh(solid: Manifold): MeshData {
     corner[t * 3] = angle((abx * acx + aby * acy + abz * acz) / (lab * lac));
     corner[t * 3 + 1] = angle((-abx * bcx - aby * bcy - abz * bcz) / (lab * lbc));
     corner[t * 3 + 2] = Math.PI - corner[t * 3] - corner[t * 3 + 1];
-    const x = Math.abs(nx), y = Math.abs(ny), z = Math.abs(nz);
-    kinds[t] = x >= y && x >= z ? 0 : y >= z ? 1 : 2;
+    // Which grain it shows. A hair of slack so the two triangles of a face cut at
+    // exactly 45° agree instead of splitting on rounding (it shows as a two-tone face).
+    const x = Math.abs(faceN[t * 3]) + 1e-4, y = Math.abs(faceN[t * 3 + 1]), z = Math.abs(faceN[t * 3 + 2]);
+    kinds[t] = x >= y && x >= z ? 0 : y >= z - 1e-4 ? 1 : 2;
   }
   // Corners around each vertex (triangle * 3 + corner), packed.
   const start = new Uint32Array(nv + 1);

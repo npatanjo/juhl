@@ -21,6 +21,15 @@ export const hardware: MadeKindDef = {
     g.title = HARDWARE_ITEMS[f.model](f, g.dims);
     g.route = "buy";
     g.ops = [{ label: `Buy: ${g.title}`, status: "ok", tools: [] }];
+    if (f.model === "lamp-kit")
+      g.ops.push({
+        label: "Run the threaded pipe down through the bored parts and tighten the nut underneath",
+        status: "ok",
+        tools: [],
+        how: "The pipe holds the lamp together. Then feed the cord up through it and wire the socket: ribbed wire to the silver screw.",
+      });
+    if (f.model === "wall-standard")
+      g.ops.push({ label: "Screw the standards to the wall studs, plumb, with their slots level", status: "ok", tools: [], how: "Hang one, then set the next with a level across the two." });
   },
   shop(g, add) {
     const f = g.form as HardwareForm;

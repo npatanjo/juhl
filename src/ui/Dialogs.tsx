@@ -20,6 +20,7 @@ import { localSize, partWorldBox, type Part } from "../core/model";
 import { getSpecies, speciesFor, speciesSections } from "../core/species";
 import { findMaterial } from "../core/materials";
 import { MADE_TEMPLATES } from "../core/madeTemplates";
+import { fairSketch } from "../core/madeEdit";
 import {
   TEMPLATES,
   templateDefaults,
@@ -585,6 +586,7 @@ function SketchDialog({
   const [sel, setSel] = useState<number | null>(null);
   const [grid, setGrid] = useState<Ticks>(16);
   const [fitNonce, setFitNonce] = useState(0);
+  const [zoomNonce, setZoomNonce] = useState<{ n: number; dir: 1 | -1 } | null>(null);
   if (!part || !feature || !draft) return null;
   const d = localSize(part);
   const fr = faceFrame(draft.face, d);
@@ -655,7 +657,7 @@ function SketchDialog({
   return (
     <Modal
       title={`Sketch on ${part.name}`}
-      sub="Click to add points; click on a line to add one between. Drag to move. Double-click a point to round it."
+      sub="Click to add points; click on a line to add one between. Drag to move. Double-click a point to round it. Scroll to zoom, right-drag to pan."
       wide
       onClose={cancel}
     >
@@ -668,6 +670,7 @@ function SketchDialog({
           onSel={setSel}
           onPoints={setPoints}
           fitNonce={fitNonce}
+          zoomNonce={zoomNonce}
         />
         <div className="sketch-side">
           <label className="field">
@@ -724,12 +727,17 @@ function SketchDialog({
             </label>
             <label className="field">
               View
-              <button
-                onClick={() => setFitNonce((n) => n + 1)}
-                title="Fit the face in view. Scroll to pan, pinch or ⌘+scroll to zoom."
-              >
-                Fit
-              </button>
+              <span className="zoom-btns">
+                <button onClick={() => setZoomNonce((z) => ({ n: (z?.n ?? 0) + 1, dir: -1 }))} title="Zoom out (or scroll)" aria-label="Zoom out">
+                  −
+                </button>
+                <button onClick={() => setZoomNonce((z) => ({ n: (z?.n ?? 0) + 1, dir: 1 }))} title="Zoom in (or scroll)" aria-label="Zoom in">
+                  +
+                </button>
+                <button onClick={() => setFitNonce((n) => n + 1)} title="Fit the face in view. Scroll to zoom, right-drag or Shift+drag to pan.">
+                  Fit
+                </button>
+              </span>
             </label>
           </div>
           <h3>Start from</h3>
@@ -740,6 +748,15 @@ function SketchDialog({
             <button onClick={() => preset("corner")}>Corner</button>
             <button onClick={() => (setPoints([]), setSel(null))}>Clear</button>
           </div>
+          <button
+            className="smooth-btn"
+            disabled={!draft.points.some((q) => q.round)}
+            onClick={() => setPoints(fairSketch(draft.points, sel))}
+            title="Even out the curves. Only round points move: sharp corners and straight edges stay where you drew them. Click again to smooth more."
+          >
+            <Icon name="smooth" size={16} />
+            {sel !== null ? "Smooth around point" : "Smooth curves"}
+          </button>
           {p && sel !== null && (
             <>
               <h3>Point {sel + 1}</h3>
@@ -826,6 +843,7 @@ function SketchCanvas({
   onSel,
   onPoints,
   fitNonce,
+  zoomNonce,
 }: {
   profile: Profile;
   size: [number, number, number];
@@ -834,6 +852,7 @@ function SketchCanvas({
   onSel: (i: number | null) => void;
   onPoints: (p: SketchPoint[]) => void;
   fitNonce: number;
+  zoomNonce: { n: number; dir: 1 | -1 } | null;
 }) {
   const svg = useRef<SVGSVGElement>(null);
   const fr = faceFrame(profile.face, size);
@@ -878,37 +897,40 @@ function SketchCanvas({
   const camRef = useRef(c);
   camRef.current = c;
 
-  // Scroll to pan, pinch (or Ctrl/⌘+scroll) to zoom around the pointer.
+  // Scroll (or pinch) zooms around the pointer, like the 3D view. Right-drag pans.
+  const zoomAt = (clientX: number, clientY: number, factor: number) => {
+    const el = svg.current;
+    if (!el) return;
+    const cur = camRef.current;
+    const r = el.getBoundingClientRect();
+    const ux = cur.cx + (clientX - r.left - r.width / 2) * cur.scale;
+    const uy = cur.cy + (clientY - r.top - r.height / 2) * cur.scale;
+    const scale = Math.min(64, Math.max(0.02, cur.scale * factor));
+    const k = scale / cur.scale;
+    setCam({ cx: ux - (ux - cur.cx) * k, cy: uy - (uy - cur.cy) * k, scale });
+  };
   useEffect(() => {
     const el = svg.current;
     if (!el) return;
     const wheel = (e: WheelEvent) => {
       e.preventDefault();
-      const cur = camRef.current;
-      if (e.ctrlKey || e.metaKey) {
-        const r = el.getBoundingClientRect();
-        const ux = cur.cx + (e.clientX - r.left - r.width / 2) * cur.scale;
-        const uy = cur.cy + (e.clientY - r.top - r.height / 2) * cur.scale;
-        const scale = Math.min(
-          64,
-          Math.max(0.05, cur.scale * Math.exp(e.deltaY * 0.01)),
-        );
-        const k = scale / cur.scale;
-        setCam({
-          cx: ux - (ux - cur.cx) * k,
-          cy: uy - (uy - cur.cy) * k,
-          scale,
-        });
-      } else
-        setCam({
-          ...cur,
-          cx: cur.cx + e.deltaX * cur.scale,
-          cy: cur.cy + e.deltaY * cur.scale,
-        });
+      // Pinch arrives as Ctrl+wheel with small steps; a mouse wheel in bigger ones.
+      const dy = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
+      zoomAt(e.clientX, e.clientY, Math.exp(dy * (e.ctrlKey ? 0.01 : 0.0025)));
     };
     el.addEventListener("wheel", wheel, { passive: false });
     return () => el.removeEventListener("wheel", wheel);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  useEffect(() => {
+    if (!zoomNonce) return;
+    const el = svg.current;
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    zoomAt(r.left + r.width / 2, r.top + r.height / 2, zoomNonce.dir > 0 ? 1 / 1.5 : 1.5);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [zoomNonce]);
+  const pan = useRef<{ x: number; y: number } | null>(null);
   const snapT = (x: number) => Math.round(x / grid) * grid;
   const toLocal = (e: {
     clientX: number;
@@ -1002,7 +1024,14 @@ function SketchCanvas({
       ref={svg}
       className="sketch-svg"
       viewBox={`${view.x} ${view.y} ${view.w} ${view.h}`}
+      onContextMenu={(e) => e.preventDefault()}
       onPointerDown={(e) => {
+        if (e.button === 2 || e.button === 1 || (e.button === 0 && e.shiftKey)) {
+          // Right-drag (or Shift+drag) pans the view.
+          pan.current = { x: e.clientX, y: e.clientY };
+          (e.currentTarget as SVGSVGElement).setPointerCapture(e.pointerId);
+          return;
+        }
         if (e.button !== 0) return;
         const [u, v] = toLocal(e);
         const target = (e.target as SVGElement).dataset.pt;
@@ -1028,6 +1057,12 @@ function SketchCanvas({
         (e.currentTarget as SVGSVGElement).setPointerCapture(e.pointerId);
       }}
       onPointerMove={(e) => {
+        if (pan.current) {
+          const cur = camRef.current;
+          setCam({ ...cur, cx: cur.cx - (e.clientX - pan.current.x) * cur.scale, cy: cur.cy - (e.clientY - pan.current.y) * cur.scale });
+          pan.current = { x: e.clientX, y: e.clientY };
+          return;
+        }
         const [u, v] = toLocal(e);
         setHover([snapT(u), snapT(v)]);
         if (drag === null) return;
@@ -1035,7 +1070,10 @@ function SketchCanvas({
         if (q.u === pts[drag].u && q.v === pts[drag].v) return;
         onPoints(pts.map((p, i) => (i === drag ? q : p)));
       }}
-      onPointerUp={() => setDrag(null)}
+      onPointerUp={() => {
+        pan.current = null;
+        setDrag(null);
+      }}
       onPointerLeave={() => setHover(null)}
       onDoubleClick={(e) => {
         const target = (e.target as SVGElement).dataset.pt;

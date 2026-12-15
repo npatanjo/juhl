@@ -123,3 +123,71 @@ describe("fine display meshes", () => {
     expect(view.triangles).toBeGreaterThan(full.triangles * 2);
   });
 });
+
+import { fairPath, fairSketch } from "../src/core/madeEdit";
+import { printProfile, PRINT_TURN_DEG, profileTemplates } from "../src/core/profileTemplates";
+import type { TurnedForm } from "../src/core/forms";
+import type { Vec3 } from "../src/core/geometry";
+
+describe("smooth for tubes and sketches", () => {
+  it("evens out a tube path, keeping an open path's ends", () => {
+    const path: Vec3[] = [
+      [0, 0, 0],
+      [640, 0, 0],
+      [700, 400, 0],
+      [1280, 0, 0],
+      [1920, 0, 0],
+    ];
+    const out = fairPath(path, false);
+    expect(out[0]).toEqual(path[0]);
+    expect(out[4]).toEqual(path[4]);
+    expect(out[2][1]).toBeLessThan(400);
+    for (const p of out) for (const x of p) expect(Number.isInteger(x)).toBe(true);
+  });
+
+  it("moves only a sketch's round points", () => {
+    const pts = [
+      { u: 0, v: 0 },
+      { u: 640, v: 0 },
+      { u: 700, v: 500, round: true },
+      { u: 0, v: 640 },
+    ];
+    const out = fairSketch(pts);
+    expect(out[0]).toEqual(pts[0]);
+    expect(out[1]).toEqual(pts[1]);
+    expect(out[3]).toEqual(pts[3]);
+    expect(out[2]).not.toEqual(pts[2]);
+  });
+});
+
+describe("3D print resolution", () => {
+  const vase: TurnedForm = {
+    kind: "turned",
+    profile: [
+      { x: 0, r: 192 },
+      { x: 256, r: 320 },
+      { x: 512, r: 160 },
+      { x: 640, r: 128, sharp: true },
+      { x: 768, r: 224 },
+    ],
+  };
+  it("samples the curve finely: small turns between points", () => {
+    const s = printProfile(vase);
+    let worst = 0;
+    for (let i = 1; i < s.length - 1; i++) {
+      if (s[i][0] === 640) continue; // the sharp corner
+      const a1 = Math.atan2(s[i][1] - s[i - 1][1], s[i][0] - s[i - 1][0]);
+      const a2 = Math.atan2(s[i + 1][1] - s[i][1], s[i + 1][0] - s[i][0]);
+      worst = Math.max(worst, Math.abs(a2 - a1));
+    }
+    expect((worst * 180) / Math.PI).toBeLessThan(PRINT_TURN_DEG * 3);
+    // Far more points than the 3D view uses.
+    expect(s.length).toBeGreaterThan(300);
+    // The sharp point is kept exactly.
+    expect(s.some(([x, r]) => x === 640 && r === 128)).toBe(true);
+  });
+  it("the outside rib uses that fine edge", () => {
+    const rib = profileTemplates(vase).pieces[0];
+    expect(rib.outline.length).toBeGreaterThan(300);
+  });
+});

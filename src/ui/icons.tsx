@@ -71,6 +71,36 @@ const P: Record<string, ReactNode> = {
       <path d="M2.5 11.5 17.5 8.5" strokeWidth="2" />
     </>
   ),
+  grid2d: (
+    <>
+      <rect x="3.5" y="3.5" width="13" height="13" rx="1.5" />
+      <path d="M3.5 7.8h13M3.5 12.2h13M7.8 3.5v13M12.2 3.5v13" opacity="0.55" />
+    </>
+  ),
+  dimension: (
+    <>
+      <path d="M3.5 6v8M16.5 6v8M3.5 10h13" />
+      <path d="M5.5 8 3.5 10l2 2M14.5 8l2 2-2 2" />
+    </>
+  ),
+  lookAt: (
+    <>
+      <rect x="5.5" y="5.5" width="9" height="9" rx="1" />
+      <path d="M10 2.5v3M10 14.5v3M2.5 10h3M14.5 10h3" />
+    </>
+  ),
+  turnLeft: (
+    <>
+      <path d="M5 9.5a6 6 0 1 1 1.7 4.6" />
+      <path d="M2.8 6.6 5 9.6l3-2" />
+    </>
+  ),
+  turnRight: (
+    <>
+      <path d="M15 9.5a6 6 0 1 0-1.7 4.6" />
+      <path d="M17.2 6.6 15 9.6l-3-2" />
+    </>
+  ),
   cube: (
     <>
       <path d="M4 7 10 3.8 16 7v6.5L10 16.7 4 13.5z" />
@@ -249,6 +279,119 @@ const P: Record<string, ReactNode> = {
     </>
   ),
   dot: <circle cx="10" cy="10" r="2.5" fill="currentColor" />,
+  moon: <path d="M15.5 12.2A6.2 6.2 0 0 1 7.8 4.5a6.2 6.2 0 1 0 7.7 7.7z" />,
+  sun: (
+    <>
+      <circle cx="10" cy="10" r="3.2" />
+      <path d="M10 2.5v1.6M10 15.9v1.6M2.5 10h1.6M15.9 10h1.6M4.7 4.7l1.1 1.1M14.2 14.2l1.1 1.1M4.7 15.3l1.1-1.1M14.2 5.8l1.1-1.1" />
+    </>
+  ),
+  appearance: (
+    <>
+      <circle cx="10" cy="10" r="6.5" />
+      <path d="M10 3.5v13a6.5 6.5 0 0 0 0-13z" fill="currentColor" />
+    </>
+  ),
+  box: (
+    <>
+      <path d="M10 3 16.5 6.5v7L10 17l-6.5-3.5v-7z" />
+      <path d="M3.5 6.5 10 10l6.5-3.5M10 10v7" />
+    </>
+  ),
+  cylinder: (
+    <>
+      <ellipse cx="10" cy="5.5" rx="5.5" ry="2.2" />
+      <path d="M4.5 5.5v9c0 1.2 2.5 2.2 5.5 2.2s5.5-1 5.5-2.2v-9" />
+    </>
+  ),
+  roundEdge: <path d="M4 16.5V10a6 6 0 0 1 6-6h6.5M4 16.5h12.5V4" strokeDasharray="0" />,
+  smooth: <path d="M2.5 13.5c2.5-6 4.5-6 7.5 0s5 6 7.5 0" />,
+  fit: (
+    <>
+      <path d="M3 4.5h7v11H3z" />
+      <path d="M10 8h7.5M10 12h7.5" />
+      <path d="m13 6 2 2-2 2" />
+    </>
+  ),
+  pointer: <path d="M5 3.5v12l3.4-3.2 2.4 5 2.1-1-2.4-4.9H15z" />,
+  line: (
+    <>
+      <path d="M4.5 15.5 15.5 4.5" />
+      <circle cx="4.5" cy="15.5" r="1.3" />
+      <circle cx="15.5" cy="4.5" r="1.3" />
+    </>
+  ),
+  rect: <rect x="3.5" y="5" width="13" height="10" rx="0.6" />,
+  circle: (
+    <>
+      <circle cx="10" cy="10" r="6.2" />
+      <path d="M10 10h6.2" />
+    </>
+  ),
+  curve: (
+    <>
+      <path d="M3.5 15c2-7 4.5-8.5 6.5-5s4.5 2 6.5-5" />
+      <circle cx="3.5" cy="15" r="1.1" />
+      <circle cx="16.5" cy="5" r="1.1" />
+    </>
+  ),
+  hole: (
+    <>
+      <path d="M3 7.5 10 4.5l7 3v5l-7 3-7-3z" />
+      <ellipse cx="10" cy="7.6" rx="2.4" ry="1.1" />
+      <path d="M7.6 7.6v3.2M12.4 7.6v3.2" strokeDasharray="1.2 1.4" />
+    </>
+  ),
+  holeRow: (
+    <>
+      <rect x="3" y="7" width="14" height="6" rx="0.8" />
+      <circle cx="6.5" cy="10" r="1" />
+      <circle cx="10" cy="10" r="1" />
+      <circle cx="13.5" cy="10" r="1" />
+    </>
+  ),
+  taper: <path d="M6 3.5h8l-2.5 13h-3z" />,
+  miter: <path d="M3.5 6.5h13l-5 7h-8z" />,
+  notch: <path d="M3.5 6h4v3.5h5V6h4v8h-13z" />,
+  dado: <path d="M3 7h5.5v3h3V7H17v6.5H3z" />,
+  groove: (
+    <>
+      <path d="M3 6.5h14v7H3z" />
+      <path d="M3 9.2h14M3 10.8h14" />
+    </>
+  ),
+  rabbet: <path d="M3.5 6.5H13v3h3.5v4h-13z" />,
+  arc: <path d="M3 6.5h14v7h-2.5c-.6-2.6-2.4-4-4.5-4s-3.9 1.4-4.5 4H3z" />,
+  chamfer: <path d="M4 16V8l4-4h8" />,
+  /** A box with one corner brought down: moving points. */
+  vertex: (
+    <>
+      <path d="M3.5 7.5 10 4.5l6.5 3v6.5L10 17l-6.5-3z" />
+      <path d="M3.5 7.5 10 10.5l6.5-3M10 10.5V17" opacity=".55" />
+      <circle cx="16.5" cy="7.5" r="1.9" fill="currentColor" />
+    </>
+  ),
+  fillet: <path d="M4 16V9.5A5.5 5.5 0 0 1 9.5 4H16" />,
+  editPart: (
+    <>
+      <path d="M3 8.5 10 5.5l5 2" />
+      <path d="M3 8.5v5l7 3V11.5zM10 11.5l1.8-.8" />
+      <path d="m12.5 14.5 5-5-1.6-1.6-5 5-.5 2.1z" />
+    </>
+  ),
+  copyTo: (
+    <>
+      <rect x="3" y="3" width="9" height="9" rx="1.2" />
+      <path d="M8 15.5h8.5V7" />
+      <path d="m14 13.5 2.5 2-2.5 2" />
+    </>
+  ),
+  warn: (
+    <>
+      <path d="M10 3.2 17.5 16.3H2.5z" />
+      <path d="M10 8v3.6M10 13.8v.2" />
+    </>
+  ),
 };
 
 export type IconName = keyof typeof P;
