@@ -61,7 +61,8 @@ function hitFace(o: THREE.Vector3, dir: THREE.Vector3, d: [number, number, numbe
     if (!only && dn * outward >= 0) continue;
     if (Math.abs(dn) < 1e-9) continue;
     const t = (fr.plane - o.getComponent(fr.n)) / dn;
-    if (t <= 0 && !only) continue;
+    // Behind the eye (the pointer above the horizon of the face being drawn on): no point.
+    if (t <= 0) continue;
     const p = o.clone().addScaledVector(dir, t);
     const at = { u: p.getComponent(fr.u), v: p.getComponent(fr.v) };
     // A little past the edge still counts (it snaps onto the edge), so the very edge is easy to pick.
@@ -107,6 +108,8 @@ export function FaceTools({ part, tool }: { part: BoardPart; tool: EditTool }) {
     let lastClick = { t: 0, x: 0, y: 0 };
     /** A press this tool took: its pointerup and click go no further. */
     let took = false;
+    /** Back to Select once this press's click is over (so the click can't reach the part). */
+    let backToSelect = false;
     /** Dragging the depth of a pending cut. */
     let depthDrag: { x: number; y: number; d0: Ticks; screen: THREE.Vector2; perInch: number; moved: boolean } | null = null;
 
@@ -201,7 +204,7 @@ export function FaceTools({ part, tool }: { part: BoardPart; tool: EditTool }) {
         const st = useStore.getState();
         st.placeCutAt(p.id, t, h.face, h.at);
         // Holes keep going (drill a few); other cuts are adjusted in the panel next.
-        if (t !== "hole") st.setEditTool("select");
+        backToSelect = t !== "hole";
         return;
       }
       if (!isSketchTool(t)) return;
@@ -251,6 +254,11 @@ export function FaceTools({ part, tool }: { part: BoardPart; tool: EditTool }) {
         return;
       }
       if (took) e.stopPropagation();
+      if (backToSelect) {
+        backToSelect = false;
+        // After the click that follows this pointerup, which this tool still swallows.
+        setTimeout(() => useStore.getState().setEditTool("select"), 0);
+      }
     };
     const click = (e: MouseEvent) => {
       if (took) {
@@ -366,6 +374,8 @@ function onFace(fr: FaceFrame, p: UV, lift = LIFT): THREE.Vector3 {
 
 /** The face being drawn on: a tint, its outline, and a grid. */
 function FacePlate({ fr, drawing }: { fr: FaceFrame; drawing: boolean }) {
+  // Rebuilt only when the face or the part's size changes, not on every pointer move.
+  const key = `${fr.u}${fr.v}${fr.n}${fr.inward}|${fr.plane}|${fr.su}|${fr.sv}`;
   const { lines, fill } = useMemo(() => {
     const step = gridStep(fr);
     const lines: [THREE.Vector3, THREE.Vector3][] = [];
@@ -374,7 +384,8 @@ function FacePlate({ fr, drawing }: { fr: FaceFrame; drawing: boolean }) {
     const c = [onFace(fr, { u: 0, v: 0 }), onFace(fr, { u: fr.su, v: 0 }), onFace(fr, { u: fr.su, v: fr.sv }), onFace(fr, { u: 0, v: fr.sv })];
     const fill = new THREE.BufferGeometry().setFromPoints([c[0], c[1], c[2], c[0], c[2], c[3]]);
     return { lines, fill: { geo: fill, outline: [...c, c[0]] } };
-  }, [fr]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
   useEffect(() => () => fill.geo.dispose(), [fill]);
   return (
     <group>

@@ -10,7 +10,7 @@
  */
 import { useEffect, useMemo, useState } from "react";
 import { getStock } from "../core/catalog";
-import { isMade, localSize, type Part } from "../core/model";
+import { isMade, localSize, partWorldBox, type Part } from "../core/model";
 import { matchingParts, placeNames, type CopyMode, type EditTool } from "../core/partEdit";
 import { formatLength } from "../core/units";
 import { useStore } from "../store";
@@ -133,8 +133,9 @@ function ToolPalette({ part, tool }: { part: Part; tool: EditTool }) {
           aria-pressed={section}
           onClick={() => {
             const s = st();
-            const d = localSize(part);
-            s.setViewOption({ section: s.section ? null : { axis: 0, at: Math.round(part.pos[0] + d[0] / 2), flip: false } });
+            // Through the middle of the part where it stands (its own length may run up or across).
+            const b = partWorldBox(part);
+            s.setViewOption({ section: s.section ? null : { axis: 0, at: Math.round((b.min[0] + b.max[0]) / 2), flip: false } });
           }}
         >
           <Icon name="section" />

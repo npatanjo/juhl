@@ -486,6 +486,7 @@ export const useStore = create<State>((set, get) => ({
     set({ project: reconcile(prev, fn(prev), (dragging && dragBase) || prev), dirty: true });
   },
   endDrag: () => {
+    dragBase = null;
     const { past, project, dragging } = get();
     // Already put back (Escape) or never started.
     if (!dragging) return;
@@ -494,6 +495,7 @@ export const useStore = create<State>((set, get) => ({
     set({ dragging: false, snapTarget: null });
   },
   cancelDrag: () => {
+    dragBase = null;
     const { past, dragging } = get();
     if (!dragging || !past.length) return set({ dragging: false, snapTarget: null });
     set({ project: past[past.length - 1], past: past.slice(0, -1), dragging: false, snapTarget: null });
@@ -1185,6 +1187,8 @@ export const useStore = create<State>((set, get) => ({
       openGroup: null,
       section: null,
       dialog: null,
+      editing: null,
+      edgeRound: false,
     }),
   loadProject: (project, filePath) =>
     set({
@@ -1200,6 +1204,8 @@ export const useStore = create<State>((set, get) => ({
       openGroup: null,
       section: null,
       dialog: null,
+      editing: null,
+      edgeRound: false,
       viewNonce: get().viewNonce + 1,
     }),
   markSaved: (filePath) => set({ filePath, dirty: false }),

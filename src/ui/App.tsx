@@ -10,6 +10,7 @@ import {
   writeAutosave,
 } from "../io/files";
 import * as THREE from "three";
+import { isMade } from "../core/model";
 import { orbitView } from "../scene/Navigation";
 import { partAtScreen, Scene, viewRef } from "../scene/Scene";
 import { useStore, type ViewName } from "../store";
@@ -68,6 +69,8 @@ function editorKey(e: KeyboardEvent, k: string): boolean {
   const st = useStore.getState();
   const ed = st.editing;
   if (!ed) return false;
+  // A cut waiting for its depth (or any drag) finishes first: its own keys handle it.
+  if (st.dragging) return true;
   if (k === "escape") {
     if (st.measuring) st.setViewOption({ measuring: false });
     else if (ed.tool !== "select") st.setEditTool("select");
@@ -94,7 +97,9 @@ function editorKey(e: KeyboardEvent, k: string): boolean {
   }
   const tool = EDIT_KEYS[k];
   if (tool) {
-    st.setEditTool(ed.tool === tool ? "select" : tool);
+    // The drawing and cutting tools are for boards (their buttons are greyed out for other parts).
+    const part = st.project.parts.find((p) => p.id === ed.partId);
+    if (tool === "select" || (part && !isMade(part))) st.setEditTool(ed.tool === tool ? "select" : tool);
     return true;
   }
   // The part stays put in the editor.

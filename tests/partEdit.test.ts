@@ -223,3 +223,51 @@ function center(parts: Part[]): Vec3 {
   const cs = parts.map(boxCenter);
   return [0, 1, 2].map((i) => (Math.min(...cs.map((c) => c[i])) + Math.max(...cs.map((c) => c[i]))) / 2) as Vec3;
 }
+
+describe("the part editor in the store", () => {
+  const st = () => useStore.getState();
+  const table = () => {
+    const t = TEMPLATES.find((x) => x.id === "table")!;
+    st().newProject();
+    st().insertTemplate(t.build(templateDefaults(t)));
+    return st().project.parts.find((p) => p.name.startsWith("Leg"))!;
+  };
+
+  it("shows only the part, picks it alone inside its assembly, and puts the view back after", () => {
+    const leg = table();
+    st().editPart(leg.id);
+    expect(st().editing?.partId).toBe(leg.id);
+    expect(st().isolated).toEqual([leg.id]);
+    expect(st().selection).toEqual([leg.id]);
+    expect(st().openGroup).toBe(leg.group);
+    st().setEditTool("chamfer");
+    expect(st().edgeRound).toBe(true);
+    expect(st().edgeShape).toBe("chamfer");
+    st().setEditTool("rect");
+    expect(st().edgeRound).toBe(false);
+    st().leaveEditor();
+    expect(st().editing).toBeNull();
+    expect(st().isolated).toBeNull();
+    expect(st().openGroup).toBeNull();
+  });
+
+  it("opening or starting another design closes the editor", () => {
+    const leg = table();
+    st().editPart(leg.id);
+    st().newProject();
+    expect(st().editing).toBeNull();
+    expect(st().edgeRound).toBe(false);
+  });
+
+  it("placing a cut is one undo step and picks the new cut", () => {
+    const leg = table();
+    st().editPart(leg.id);
+    const before = st().past.length;
+    st().placeCutAt(leg.id, "hole", "face1", { u: 300, v: 50 });
+    expect(st().past.length).toBe(before + 1);
+    const f = st().project.parts.find((p) => p.id === leg.id)!.features!.at(-1)!;
+    expect(st().selectedFeature).toEqual({ partId: leg.id, featureId: f.id });
+    st().undo();
+    expect(st().project.parts.find((p) => p.id === leg.id)!.features ?? []).toHaveLength(0);
+  });
+});
