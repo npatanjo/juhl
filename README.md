@@ -1,4 +1,4 @@
-# Furnature
+# Furniture
 
 A desktop app for designing furniture you can build: lay out real lumber and
 plywood in 3D, screw the parts together, and get a cut list, shopping list and
@@ -9,7 +9,7 @@ reworked as a mix of two apps: the woodworking workflow of **SketchList 3D**
 (board-by-board design, assemblies, cabinet-style templates, joinery, reports)
 and the feel of **Shapr3D** (a clean full-window view, floating panels, push
 and pull with typed sizes, named sizes and formulas, a toolbar that offers the
-next step). The look, icons and code are Furnature's own. Smaller ideas come
+next step). The look, icons and code are Furniture's own. Smaller ideas come
 from SketchUp (box select, tape measure, hide and isolate, X-ray) and
 OpenCutList (part letters, sheet layouts, CSV export).
 
@@ -41,7 +41,7 @@ app from the first board to a printed plan, with every tool and shortcut.
   throwing template (outside rib, inside rib, rim gauge) to print on paper or
   3D print (3MF/STL), shade patterns, tube bend schedules and cushion covers.
 - **Log file.** Errors and crashes go to
-  `~/Library/Logs/app.furnature.desktop/furnature.log`.
+  `~/Library/Logs/app.furnature.desktop/furniture.log`.
 - **Named sizes and formulas.** Every template's sizes show up under *Sizes*.
   Change *Width* and the whole piece follows. Type a formula in any length
   field (`Height - 2*t`, `Width/2 - 1/8`); the field turns blue and follows it.
@@ -168,12 +168,12 @@ npm run tauri build    # installable app in src-tauri/target/release/bundle
 On your Mac, the first time:
 
 ```sh
-git clone https://github.com/npatanjo/juhl.git furnature
-cd furnature
+git clone https://github.com/npatanjo/juhl.git furniture
+cd furniture
 ./scripts/run-latest.sh claude/project-thread-mw6xwy
 ```
 
-After that, from the `furnature` folder, just run `./scripts/run-latest.sh`. It
+After that, from the `furniture` folder, just run `./scripts/run-latest.sh`. It
 pulls the newest code, installs packages only if they changed, and opens the
 app. Pass a branch name to switch to it (phase two is
 `claude/project-thread-mw6xwy`; once it's merged, use `main`).

@@ -1,6 +1,6 @@
-# Furnature: notes for working on this repo
+# Furniture: notes for working on this repo
 
-Furnature is a desktop furniture-design app (Tauri 2, React, react-three-fiber,
+Furniture is a desktop furniture-design app (Tauri 2, React, react-three-fiber,
 zustand, manifold-3d). See README.md for what it does and how it's built.
 
 ## Read the code map first (required)
@@ -42,7 +42,7 @@ every change, so:
   of inches in the model.
 - Design logic lives in `src/core/` with no UI imports, and has tests in
   `tests/`. UI is in `src/ui/`, the 3D view in `src/scene/`.
-- Open the app with `?debug` to get `window.__furnature` (store, camera, scene,
+- Open the app with `?debug` to get `window.__furniture` (store, camera, scene,
   gl, three (R3F state getter), toScreen, templates, templateDefaults,
   examples, partToScreen, partToWorld) for browser testing. Insert a template with
   `store.getState().insertTemplate(t.build(templateDefaults(t)))`.

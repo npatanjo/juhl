@@ -1,7 +1,7 @@
 [package]
-name = "furnature"
+name = "furniture"
 version = "0.1.0"
-description = "Furnature: furniture design for builders"
+description = "Furniture: furniture design for builders"
 authors = []
 license = ""
 repository = ""
@@ -11,7 +11,7 @@ rust-version = "1.92"
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
 [lib]
-name = "furnature_lib"
+name = "furniture_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]

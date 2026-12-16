@@ -1,5 +1,5 @@
 /**
- * Fasteners Furnature knows about: wood screws, pocket screws, dowel pins
+ * Fasteners Furniture knows about: wood screws, pocket screws, dowel pins
  * and hinges.
  */
 import { inches, type Ticks } from "./units";

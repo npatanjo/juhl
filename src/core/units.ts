@@ -1,7 +1,7 @@
 /**
  * Imperial measurements.
  *
- * Every length in Furnature is stored as a whole number of 1/64ths of an inch
+ * Every length in Furniture is stored as a whole number of 1/64ths of an inch
  * ("ticks"). That keeps 23-5/8" exactly 23-5/8" no matter how many times a part
  * is moved or resized, and makes fraction snapping a plain integer rounding.
  */

@@ -4,7 +4,7 @@ import { confirmDiscard } from "./App";
 import { Icon } from "./icons";
 import { MenuButton } from "./Popover";
 
-/** Furnature's mark: three planks, stacked and offset. */
+/** Furniture's mark: three planks, stacked and offset. */
 export function BrandMark({ size = 22 }: { size?: number }) {
   return (
     <svg className="brand-mark" width={size} height={size} viewBox="0 0 24 24" aria-hidden="true">

@@ -18,7 +18,7 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, { error: E
     return (
       <div className="crash">
         <h1>Something went wrong</h1>
-        <p>Furnature hit an error and stopped drawing. Your design was autosaved and will be offered when it reopens.</p>
+        <p>Furniture hit an error and stopped drawing. Your design was autosaved and will be offered when it reopens.</p>
         <pre>{this.state.error.message}</pre>
         <p className="muted small">The details are in the log file: {LOG_PATH_MAC}</p>
         <button className="primary" onClick={() => location.reload()}>

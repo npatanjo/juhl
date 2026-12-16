@@ -75,7 +75,7 @@ export interface LibraryItem {
   params?: Param[];
 }
 
-const LIBRARY_KEY = "furnature.library.v1";
+const LIBRARY_KEY = "furniture.library.v1";
 function loadLibrary(): LibraryItem[] {
   try {
     const raw = typeof localStorage !== "undefined" ? localStorage.getItem(LIBRARY_KEY) : null;
@@ -509,7 +509,7 @@ export const useStore = create<State>((set, get) => ({
   theme: resolveTheme(loadThemePref()),
   buildCheck: null,
   buildOpen: false,
-  buildLive: typeof localStorage !== "undefined" && localStorage.getItem("furnature.buildLive") === "1",
+  buildLive: typeof localStorage !== "undefined" && localStorage.getItem("furniture.buildLive") === "1",
   runBuildCheck: () => {
     const { project, tools } = get();
     let issues: BuildIssue[] = [];
@@ -521,7 +521,7 @@ export const useStore = create<State>((set, get) => ({
     set({ buildCheck: { issues, parts: new Map(project.parts.map((p) => [p.id, p])) } });
   },
   setBuildLive: (on) => {
-    localStorage.setItem("furnature.buildLive", on ? "1" : "0");
+    localStorage.setItem("furniture.buildLive", on ? "1" : "0");
     set({ buildLive: on });
     if (on) get().runBuildCheck();
   },

@@ -306,7 +306,9 @@ export function partIssues(p: Part): string[] {
 // ---------------------------------------------------------------------------
 // .furn files
 
-export const FILE_FORMAT = "furnature";
+export const FILE_FORMAT = "furniture";
+/** Files saved before the app was renamed from "Furnature" carry this tag. */
+const LEGACY_FILE_FORMAT = "furnature";
 /**
  * 2 added features, frames, finishes and more joint types. 3 added
  * parameters, formulas, assemblies, mortise-and-tenon and miter joints.
@@ -324,11 +326,11 @@ export function parseProject(text: string): Project {
   try {
     data = JSON.parse(text);
   } catch {
-    throw new Error("This file isn't a Furnature project (not valid JSON).");
+    throw new Error("This file isn't a Furniture project (not valid JSON).");
   }
-  if (data?.format !== FILE_FORMAT) throw new Error("This file isn't a Furnature project.");
+  if (data?.format !== FILE_FORMAT && data?.format !== LEGACY_FILE_FORMAT) throw new Error("This file isn't a Furniture project.");
   if (typeof data.version !== "number" || data.version > FILE_VERSION)
-    throw new Error("This project was saved by a newer version of Furnature.");
+    throw new Error("This project was saved by a newer version of Furniture.");
   const p = data.project;
   if (!p || !Array.isArray(p.parts) || !Array.isArray(p.joints)) throw new Error("The project file is damaged.");
   const isInt = (n: unknown) => Number.isInteger(n);

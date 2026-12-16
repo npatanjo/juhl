@@ -6,7 +6,7 @@ import { parseProject, serializeProject, type Project } from "../core/model";
 
 export const isDesktop = () => typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
-const FILTERS = [{ name: "Furnature project", extensions: ["furn"] }];
+const FILTERS = [{ name: "Furniture project", extensions: ["furn"] }];
 
 export async function openProjectFile(): Promise<{ project: Project; path: string | null } | null> {
   if (isDesktop()) {
@@ -111,7 +111,7 @@ function download(blob: Blob, fileName: string) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-const AUTOSAVE_KEY = "furnature.autosave.v2";
+const AUTOSAVE_KEY = "furniture.autosave.v2";
 
 export interface Autosave {
   savedAt: number;

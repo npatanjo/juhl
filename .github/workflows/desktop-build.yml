@@ -48,7 +48,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: ${{ (inputs.platform || 'macos') == 'both' || (inputs.platform || 'macos') == matrix.name }}
         with:
-          name: furnature-${{ matrix.name }}
+          name: furniture-${{ matrix.name }}
           path: |
             src-tauri/target/**/release/bundle/dmg/*.dmg
             src-tauri/target/**/release/bundle/msi/*.msi

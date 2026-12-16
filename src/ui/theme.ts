@@ -7,7 +7,7 @@
 export type ThemePref = "system" | "light" | "dark";
 export type Theme = "light" | "dark";
 
-const KEY = "furnature.theme";
+const KEY = "furniture.theme";
 
 export function loadThemePref(): ThemePref {
   try {

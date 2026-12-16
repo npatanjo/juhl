@@ -214,7 +214,7 @@ export function App() {
   };
   const doImage = async () => {
     try {
-      if (viewRef.canvas) await saveCanvasImage(viewRef.canvas, `${useStore.getState().project.name || "Furnature"}.png`);
+      if (viewRef.canvas) await saveCanvasImage(viewRef.canvas, `${useStore.getState().project.name || "Furniture"}.png`);
     } catch (e) {
       setError(`Couldn't save the picture: ${(e as Error).message ?? e}`);
     }
@@ -430,14 +430,14 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    document.title = `${projectName}${dirty ? " •" : ""} — Furnature`;
+    document.title = `${projectName}${dirty ? " •" : ""} — Furniture`;
   }, [projectName, dirty]);
 
   return (
     <div className="app">
       <header className="topbar">
         <div className="island left">
-          <span className="brand" title="Furnature">
+          <span className="brand" title="Furniture">
             <BrandMark />
           </span>
           <FileMenu onNew={doNew} onOpen={doOpen} onSave={() => doSave(false)} onSaveAs={() => doSave(true)} onImage={doImage} />
@@ -489,7 +489,7 @@ export function App() {
       </header>
       {restore && (
         <div className="banner restore-bar" role="alert">
-          Furnature kept a copy of “{restore.project.name}” with changes that weren't saved (
+          Furniture kept a copy of “{restore.project.name}” with changes that weren't saved (
           {new Date(restore.savedAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}).
           <button
             className="primary"
