@@ -4,13 +4,13 @@ use tauri_plugin_log::{RotationStrategy, Target, TargetKind};
 pub fn run() {
     tauri::Builder::default()
         // Always keep a log file, so crashes and errors can be looked at afterwards.
-        // macOS: ~/Library/Logs/app.furnature.desktop/furnature.log
+        // macOS: ~/Library/Logs/app.furnature.desktop/furniture.log
         .plugin(
             tauri_plugin_log::Builder::default()
                 .level(log::LevelFilter::Info)
                 .targets([
                     Target::new(TargetKind::Stdout),
-                    Target::new(TargetKind::LogDir { file_name: Some("furnature".into()) }),
+                    Target::new(TargetKind::LogDir { file_name: Some("furniture".into()) }),
                 ])
                 .max_file_size(5_000_000)
                 .rotation_strategy(RotationStrategy::KeepSome(3))
@@ -25,7 +25,7 @@ pub fn run() {
                 log::error!("Crash (panic): {info}");
                 default_hook(info);
             }));
-            log::info!("Furnature {} started", env!("CARGO_PKG_VERSION"));
+            log::info!("Furniture {} started", env!("CARGO_PKG_VERSION"));
             Ok(())
         })
         .run(tauri::generate_context!())

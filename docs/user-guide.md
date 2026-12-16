@@ -1,7 +1,7 @@
-# Furnature user guide
+# Furniture user guide
 
-Furnature helps you design furniture you can actually build. You lay out real
-boards and plywood in 3D, shape and join them, and Furnature writes the plan:
+Furniture helps you design furniture you can actually build. You lay out real
+boards and plywood in 3D, shape and join them, and Furniture writes the plan:
 what to buy, how to cut every part with the tools you own, and how to put it
 together. Beyond boards, you can add turned wood, thrown clay, spun and bent
 metal, bent plywood shells, cushions and lamp shades, so lamps, upholstered
@@ -66,7 +66,7 @@ Point at any button to see its name and its key.
 
 ### Light and dark
 
-Furnature follows your computer's light or dark setting. To pick one yourself,
+Furniture follows your computer's light or dark setting. To pick one yourself,
 click the appearance button at the top right: each click goes from **match my
 computer** (a half-filled circle) to **light** (a sun) to **dark** (a moon).
 Your choice is kept. The plan's pages stay white like paper in either one, so
@@ -97,7 +97,7 @@ You can start in three ways:
     [Oval pieces](#oval-pieces).
 
   The new part appears in the view, selected and ready to size. You don't
-  choose lumber sizes here. Furnature works out which boards and sheets to buy
+  choose lumber sizes here. Furniture works out which boards and sheets to buy
   in the plan, and you can change that there.
 - **Add a specific shape.** Under *More shapes*, click a group to open it:
   - **Boards and panels:** board, wide board, strip, rail, leg, post, thick
@@ -108,7 +108,7 @@ You can start in three ways:
   - **Soft:** cushion, sling and lamp shade.
   - **Bought parts:** swivel base, lamp kit, wall standard and shelf bracket.
 
-  Furnature remembers which groups you leave open. See
+  Furniture remembers which groups you leave open. See
   [Turned, thrown, bent and soft parts](#turned-thrown-bent-and-soft-parts).
 - **Start from a template.** Click **Start from a template** at the top of
   the Add tab. Under *Cases and tables*:
@@ -397,7 +397,7 @@ The wood it removes glows orange in the view.
 
 ### Cut to fit a touching part
 
-When one part runs into another, like a rail pushed into a leg, Furnature can
+When one part runs into another, like a rail pushed into a leg, Furniture can
 cut it to fit. Pick the part to cut, then choose one of these in **Add a cut**
 or the right-click menu:
 
@@ -893,13 +893,17 @@ The file menu (☰, top left) has:
 
 The design's name is at the top left; click it to rename.
 
-Furnature keeps a copy of your work in the background. If the app closes
+Furniture keeps a copy of your work in the background. If the app closes
 before you save, it offers to restore that copy the next time you open it.
+
+The app used to be called Furnature. Designs saved under that name still
+open, and your tools, library and settings carry over on their own.
 
 ### When something goes wrong
 
-Furnature writes a log file of errors and crashes. On a Mac it's at
-`~/Library/Logs/app.furnature.desktop/furnature.log` (in Finder, choose
+Furniture writes a log file of errors and crashes. On a Mac it's at
+`~/Library/Logs/app.furnature.desktop/furniture.log` (the folder keeps the
+app's old name) (in Finder, choose
 **Go > Go to Folder** and paste that path). Older logs are kept beside it as
 it grows. If the app hits a problem it can't recover from, it shows a crash
 screen with the error and a button to reload; your autosaved copy is offered
@@ -907,7 +911,7 @@ when it comes back. Send the log file along when you report a problem.
 
 ## Typing lengths
 
-Lengths are in inches and feet, and Furnature keeps them exact to 1/64". Any
+Lengths are in inches and feet, and Furniture keeps them exact to 1/64". Any
 of these work:
 
 `23-5/8`  `23 5/8`  `23-5/8"`  `5/8`  `23.625`  `2'`  `2' 3-1/2"`  `2ft 3in`

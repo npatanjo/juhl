@@ -1,3 +1,5 @@
+// First, before any module reads saved settings.
+import "./io/migrateStorage";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import wasmUrl from "manifold-3d/manifold.wasm?url";

@@ -13,7 +13,7 @@ file, or changes a key type or flow below, updates this map in the same commit.
 | `src/core/made/` | Plans for made parts: one module per kind. |
 | `src/scene/` | The 3D view (react-three-fiber): part meshes, handles, drags. |
 | `src/ui/` | Panels, bars, dialogs, plan and tools screens (React). |
-| `src/io/` | Files (.furn open/save, export) and the log file. |
+| `src/io/` | Files (.furn open/save, export), the log file, and `migrateStorage.ts` (moves old `furnature.*` saved settings to `furniture.*` at startup). |
 | `src/store.ts` | The zustand store: project, undo/redo, selection, view state, every edit action. |
 | `src-tauri/` | Desktop shell (Tauri 2, Rust). Rarely touched. |
 | `tests/` | Vitest suites, one per area. `golden.test.ts` snapshots every template's plan. |
@@ -136,7 +136,7 @@ file, or changes a key type or flow below, updates this map in the same commit.
 | Lumber and sheets | `core/catalog.ts`, wood looks in `core/species.ts`, `scene/woodTextures.ts` |
 | Templates | `core/templates.ts` (casework, `builder`), `core/madeTemplates.ts` (lamps, chairs, shelving: `kit()` with `fit` for cut-to-fit and `join`, which picks the direction with no joint issues; `member` places a raked part between two points). `tests/templates.test.ts` checks every template, at default, smallest and largest sizes, is fully joined with no joint, buildability or plan problems (`softGoods` in `core/buildability.ts` are the parts allowed to sit loose) |
 | Curves, smoothing, print templates | `core/forms/curves.ts`, `core/madeEdit.ts` (`fairCurve`, `fairPath`, `fairSketch`), `core/profileTemplates.ts` |
-| File format, open/save | `io/files.ts`, `core/model.ts` (`serializeProject`, `parseProject`, `FILE_VERSION`) |
+| File format, open/save | `io/files.ts`, `core/model.ts` (`serializeProject`, `parseProject`, `FILE_VERSION`; files tagged with the old `furnature` format still open) |
 | Formulas and named sizes | `core/params.ts` |
 | Icons | `ui/icons.tsx` |
 | Styles | `src/styles.css` (one file; dark overrides near the end) |
@@ -144,6 +144,6 @@ file, or changes a key type or flow below, updates this map in the same commit.
 ## Testing in a browser
 
 `npx vite build && npx vite preview`, open `/?debug`, and use
-`window.__furnature` (`store`, `camera`, `scene`, `toScreen(x, y, z)`, `partToScreen(id, x, y, z)` for a point in a part's own ticks,
+`window.__furniture` (`store`, `camera`, `scene`, `toScreen(x, y, z)`, `partToScreen(id, x, y, z)` for a point in a part's own ticks,
 `templates`, `templateDefaults`, `examples`; set up in `scene/Scene.tsx`) from Playwright. Headless GPU
 timings mean nothing; profile JS instead.

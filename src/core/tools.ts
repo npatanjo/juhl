@@ -392,8 +392,8 @@ export function boringBitFor(tools: Tool[], diameter: Ticks): Tool | undefined {
   return sets.find((t) => t.bit!.type === "forstner") ?? sets[0];
 }
 
-const STORAGE_KEY = "furnature.tools.v1";
-const DEFAULTS_KEY = "furnature.tools.defaults";
+const STORAGE_KEY = "furniture.tools.v1";
+const DEFAULTS_KEY = "furniture.tools.defaults";
 /** Bump to turn newly-default tools on once for libraries saved before. */
 const DEFAULTS_VERSION = 3;
 /** Tools that became "owned by default" in defaults version 2 (Nate: most common shop tools on). */

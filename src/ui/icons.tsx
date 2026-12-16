@@ -1,5 +1,5 @@
 /**
- * Furnature's line icons: one 20x20 grid, 1.6 stroke, round joins. Drawn for
+ * Furniture's line icons: one 20x20 grid, 1.6 stroke, round joins. Drawn for
  * this app; nothing here is copied from another product.
  */
 import type { ReactNode, SVGProps } from "react";

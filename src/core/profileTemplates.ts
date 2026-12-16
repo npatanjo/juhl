@@ -225,7 +225,7 @@ export function toStl(parts: PrintPart[]): Uint8Array {
   const tris = placed.reduce((s, p) => s + p.positions.length / 9, 0);
   const buf = new ArrayBuffer(84 + tris * 50);
   const view = new DataView(buf);
-  const header = "Furnature profile templates";
+  const header = "Furniture profile templates";
   for (let i = 0; i < header.length; i++) view.setUint8(i, header.charCodeAt(i));
   view.setUint32(80, tris, true);
   let o = 84;
@@ -283,7 +283,7 @@ export function to3mf(parts: PrintPart[]): Uint8Array {
     items.push(`<item objectid="${id}" transform="1 0 0 0 1 0 0 0 1 ${(idx % 2) * 95 + 2} ${Math.floor(idx / 2) * 95 + 2} 0"/>`);
   });
   const model = `<?xml version="1.0" encoding="UTF-8"?>
-<model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02"><metadata name="Application">Furnature</metadata><resources>${objects.join("")}</resources><build>${items.join("")}</build></model>`;
+<model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02"><metadata name="Application">Furniture</metadata><resources>${objects.join("")}</resources><build>${items.join("")}</build></model>`;
   const types = `<?xml version="1.0" encoding="UTF-8"?>
 <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/></Types>`;
   const rels = `<?xml version="1.0" encoding="UTF-8"?>

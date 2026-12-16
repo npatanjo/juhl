@@ -1,6 +1,6 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
-  "productName": "Furnature",
+  "productName": "Furniture",
   "version": "0.1.0",
   "identifier": "app.furnature.desktop",
   "build": {
@@ -13,7 +13,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "Furnature",
+        "title": "Furniture",
         "width": 1440,
         "height": 900,
         "minWidth": 1000,

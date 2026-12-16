@@ -874,7 +874,7 @@ function ViewBridge() {
     viewRef.pressHits = () => getThree().internal.initialHits.length;
     if (!new URLSearchParams(window.location.search).has("debug")) return;
     const w = window as any;
-    w.__furnature = {
+    w.__furniture = {
       store: useStore,
       gl,
       three: getThree,

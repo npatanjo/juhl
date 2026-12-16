@@ -319,10 +319,10 @@ function CurveEditor(props: {
   // in the coordinates the drag started in.
   const drag = useRef<{ i: number; moved: boolean; start: Part; points: CPoint[] } | null>(null);
   // Smooth dragging: the dots beside the one you drag follow part of the way. Alt (Option) flips it while held.
-  const [smooth, setSmooth] = useState(() => localStorage.getItem("furnature.smoothCurve") === "1");
+  const [smooth, setSmooth] = useState(() => localStorage.getItem("furniture.smoothCurve") === "1");
   const toggleSmooth = (on: boolean) => {
     setSmooth(on);
-    localStorage.setItem("furnature.smoothCurve", on ? "1" : "0");
+    localStorage.setItem("furniture.smoothCurve", on ? "1" : "0");
   };
   // While a dot is dragged, the editor shows and edits its own copy of the points in a frozen view,
   // so the picture doesn't rescale or re-zero under the pointer as the shape changes.

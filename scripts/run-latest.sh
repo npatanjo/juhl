@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Pull the latest Furnature code and launch the app.
+# Pull the latest Furniture code and launch the app.
 #
 #   ./scripts/run-latest.sh            # update the branch you're on, then launch
 #   ./scripts/run-latest.sh <branch>   # switch to <branch> (e.g. a PR branch) first
@@ -38,7 +38,7 @@ current="$(git rev-parse --abbrev-ref HEAD)"
 git pull --ff-only origin "$current"
 echo "✓ On $current at $(git log -1 --format='%h %s')"
 
-stamp="node_modules/.furnature-lock-hash"
+stamp="node_modules/.furniture-lock-hash"
 lock_hash="$(shasum package-lock.json | cut -d' ' -f1)"
 if [ ! -f "$stamp" ] || [ "$(cat "$stamp")" != "$lock_hash" ]; then
   echo "→ Installing packages…"
@@ -69,7 +69,7 @@ older() { # true when version $1 is older than $2
     exit 1 }'
 }
 if [ -z "$have_rust" ] || { [ -n "$need_rust" ] && older "$have_rust" "$need_rust"; }; then
-  echo "✗ Your Rust (cargo ${have_rust:-unknown}) is too old. Furnature needs ${need_rust} or newer."
+  echo "✗ Your Rust (cargo ${have_rust:-unknown}) is too old. Furniture needs ${need_rust} or newer."
   echo "  cargo found at: $(command -v cargo)"
   if [ "$(type -a cargo 2>/dev/null | wc -l)" -gt 1 ]; then
     echo "  You have more than one Rust installed:"
@@ -87,5 +87,5 @@ if [ -z "$have_rust" ] || { [ -n "$need_rust" ] && older "$have_rust" "$need_rus
   echo "  Or run in your browser instead:  ./scripts/run-latest.sh --web"
   exit 1
 fi
-echo "→ Launching Furnature (the first launch compiles for a few minutes; later ones are quick)…"
+echo "→ Launching Furniture (the first launch compiles for a few minutes; later ones are quick)…"
 exec npm run tauri dev

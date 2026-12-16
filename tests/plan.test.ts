@@ -97,8 +97,12 @@ describe("a small bench", () => {
 });
 
 it("rejects other files", () => {
-  expect(() => parseProject("{}")).toThrow(/isn't a Furnature project/);
+  expect(() => parseProject("{}")).toThrow(/isn't a Furniture project/);
   expect(() => parseProject("nope")).toThrow();
+  // Files saved before the rename to "Furniture" still open.
+  const legacy = serializeProject(emptyProject()).replace('"format": "furniture"', '"format": "furnature"');
+  expect(legacy).toContain('"furnature"');
+  expect(parseProject(legacy)).toEqual(emptyProject());
 });
 
 import { EXAMPLES } from "../src/examples";

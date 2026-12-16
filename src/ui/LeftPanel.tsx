@@ -201,7 +201,7 @@ const MADE_GROUPS: { id: string; title: string; shapes: MadeShape[] }[] = [
   { id: "bought", title: "Bought parts", shapes: ["swivel-base", "lamp-kit", "wall-standard", "shelf-bracket"] },
 ];
 
-const GROUPS_KEY = "furnature.addGroups";
+const GROUPS_KEY = "furniture.addGroups";
 function loadOpenGroups(): Record<string, boolean> {
   try {
     return JSON.parse(localStorage.getItem(GROUPS_KEY) ?? "{}") ?? {};

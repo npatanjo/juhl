@@ -1,12 +1,12 @@
 /**
  * The log file. In the desktop app, errors, crashes and warnings from the
- * window are written to Furnature's log file next to the app's own messages:
- * on a Mac, ~/Library/Logs/app.furnature.desktop/furnature.log.
+ * window are written to Furniture's log file next to the app's own messages:
+ * on a Mac, ~/Library/Logs/app.furnature.desktop/furniture.log.
  * In a browser they only go to the console.
  */
 import { isDesktop } from "./files";
 
-export const LOG_PATH_MAC = "~/Library/Logs/app.furnature.desktop/furnature.log";
+export const LOG_PATH_MAC = "~/Library/Logs/app.furnature.desktop/furniture.log";
 
 type Level = "error" | "warn" | "info";
 let send: ((level: Level, msg: string) => void) | null = null;
