@@ -14,6 +14,7 @@
  */
 import type { ManifoldToplevel } from "manifold-3d";
 import { fairSamples, type TurnedForm } from "./forms";
+import { escapeXml, printPart, type PrintPart } from "./printFile";
 import { TICKS_PER_INCH } from "./units";
 
 export type Outline = [number, number][];
@@ -150,14 +151,6 @@ function dedupe(o: Outline): Outline {
 // ---------------------------------------------------------------------------
 // Printing
 
-export interface PrintPart {
-  name: string;
-  /** Triangles in millimetres, laid flat on the bed at z = 0. */
-  positions: Float32Array;
-  /** Size on the bed, mm. */
-  size: [number, number, number];
-}
-
 /**
  * Solids for a 3D printer, in millimetres. Pieces bigger than the bed are cut
  * into strips across their height, numbered from the bottom, each with a
@@ -200,161 +193,10 @@ export function printParts(m: ManifoldToplevel, t: ProfileTemplates, bed: [numbe
       const pb = part.boundingBox();
       const placed = part.translate([-pb.min[0], -pb.min[1], -pb.min[2]]);
       if (part !== solid) part.delete();
-      const mesh = placed.getMesh();
-      const tri = mesh.triVerts;
-      const vp = mesh.vertProperties;
-      const np = mesh.numProp;
-      const positions = new Float32Array(tri.length * 3);
-      for (let i = 0; i < tri.length; i++) positions.set([vp[tri[i] * np], vp[tri[i] * np + 1], vp[tri[i] * np + 2]], i * 3);
-      const b2 = placed.boundingBox();
-      out.push({
-        name: strips > 1 ? `${piece.name} ${k + 1} of ${strips}` : piece.name,
-        positions,
-        size: [b2.max[0] - b2.min[0], b2.max[1] - b2.min[1], b2.max[2] - b2.min[2]],
-      });
+      out.push(printPart(strips > 1 ? `${piece.name} ${k + 1} of ${strips}` : piece.name, placed));
       placed.delete();
     }
     solid.delete();
-  }
-  return out;
-}
-
-/** Binary STL holding every part side by side. */
-export function toStl(parts: PrintPart[]): Uint8Array {
-  const placed = layOut(parts);
-  const tris = placed.reduce((s, p) => s + p.positions.length / 9, 0);
-  const buf = new ArrayBuffer(84 + tris * 50);
-  const view = new DataView(buf);
-  const header = "Furniture profile templates";
-  for (let i = 0; i < header.length; i++) view.setUint8(i, header.charCodeAt(i));
-  view.setUint32(80, tris, true);
-  let o = 84;
-  for (const p of placed) {
-    const v = p.positions;
-    for (let i = 0; i < v.length; i += 9) {
-      const ax = v[i + 3] - v[i], ay = v[i + 4] - v[i + 1], az = v[i + 5] - v[i + 2];
-      const bx = v[i + 6] - v[i], by = v[i + 7] - v[i + 1], bz = v[i + 8] - v[i + 2];
-      let nx = ay * bz - az * by, ny = az * bx - ax * bz, nz = ax * by - ay * bx;
-      const l = Math.hypot(nx, ny, nz) || 1;
-      nx /= l; ny /= l; nz /= l;
-      for (const x of [nx, ny, nz]) { view.setFloat32(o, x, true); o += 4; }
-      for (let k = 0; k < 9; k++) { view.setFloat32(o, v[i + k], true); o += 4; }
-      view.setUint16(o, 0, true);
-      o += 2;
-    }
-  }
-  return new Uint8Array(buf);
-}
-
-/** Parts placed in a row with gaps (mm), so a single STL opens with nothing overlapping. */
-function layOut(parts: PrintPart[]): PrintPart[] {
-  let x = 0;
-  return parts.map((p) => {
-    const moved = new Float32Array(p.positions);
-    for (let i = 0; i < moved.length; i += 3) moved[i] += x;
-    x += p.size[0] + 5;
-    return { ...p, positions: moved };
-  });
-}
-
-/** A 3MF file: one object per part, so the slicer can arrange or print them separately. */
-export function to3mf(parts: PrintPart[]): Uint8Array {
-  const objects: string[] = [];
-  const items: string[] = [];
-  parts.forEach((p, idx) => {
-    const id = idx + 1;
-    const verts: string[] = [];
-    const tris: string[] = [];
-    const index = new Map<string, number>();
-    const v = p.positions;
-    const vi = (i: number) => {
-      const key = `${v[i].toFixed(4)},${v[i + 1].toFixed(4)},${v[i + 2].toFixed(4)}`;
-      let k = index.get(key);
-      if (k === undefined) {
-        k = index.size;
-        index.set(key, k);
-        verts.push(`<vertex x="${v[i].toFixed(4)}" y="${v[i + 1].toFixed(4)}" z="${v[i + 2].toFixed(4)}"/>`);
-      }
-      return k;
-    };
-    for (let i = 0; i < v.length; i += 9) tris.push(`<triangle v1="${vi(i)}" v2="${vi(i + 3)}" v3="${vi(i + 6)}"/>`);
-    objects.push(`<object id="${id}" name="${escapeXml(p.name)}" type="model"><mesh><vertices>${verts.join("")}</vertices><triangles>${tris.join("")}</triangles></mesh></object>`);
-    // Spread across the bed; the slicer can auto-arrange.
-    items.push(`<item objectid="${id}" transform="1 0 0 0 1 0 0 0 1 ${(idx % 2) * 95 + 2} ${Math.floor(idx / 2) * 95 + 2} 0"/>`);
-  });
-  const model = `<?xml version="1.0" encoding="UTF-8"?>
-<model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02"><metadata name="Application">Furniture</metadata><resources>${objects.join("")}</resources><build>${items.join("")}</build></model>`;
-  const types = `<?xml version="1.0" encoding="UTF-8"?>
-<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/></Types>`;
-  const rels = `<?xml version="1.0" encoding="UTF-8"?>
-<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Target="/3D/3dmodel.model" Id="rel0" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/></Relationships>`;
-  return zipStore([
-    ["[Content_Types].xml", types],
-    ["_rels/.rels", rels],
-    ["3D/3dmodel.model", model],
-  ]);
-}
-
-const escapeXml = (s: string) => s.replace(/[<>&"]/g, (c) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", '"': "&quot;" })[c]!);
-
-let crcTable: Uint32Array | null = null;
-function crc32(b: Uint8Array): number {
-  if (!crcTable) {
-    crcTable = new Uint32Array(256);
-    for (let n = 0; n < 256; n++) {
-      let c = n;
-      for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
-      crcTable[n] = c >>> 0;
-    }
-  }
-  let c = 0xffffffff;
-  for (let i = 0; i < b.length; i++) c = crcTable[(c ^ b[i]) & 0xff] ^ (c >>> 8);
-  return (c ^ 0xffffffff) >>> 0;
-}
-
-/** A zip archive with stored (uncompressed) entries: all a 3MF needs. */
-export function zipStore(files: [string, string][]): Uint8Array {
-  const enc = new TextEncoder();
-  const chunks: Uint8Array[] = [];
-  const central: Uint8Array[] = [];
-  let offset = 0;
-  for (const [name, text] of files) {
-    const data = enc.encode(text);
-    const nameB = enc.encode(name);
-    const crc = crc32(data);
-    const local = new DataView(new ArrayBuffer(30));
-    local.setUint32(0, 0x04034b50, true);
-    local.setUint16(4, 20, true);
-    local.setUint32(14, crc, true);
-    local.setUint32(18, data.length, true);
-    local.setUint32(22, data.length, true);
-    local.setUint16(26, nameB.length, true);
-    chunks.push(new Uint8Array(local.buffer), nameB, data);
-    const cen = new DataView(new ArrayBuffer(46));
-    cen.setUint32(0, 0x02014b50, true);
-    cen.setUint16(4, 20, true);
-    cen.setUint16(6, 20, true);
-    cen.setUint32(16, crc, true);
-    cen.setUint32(20, data.length, true);
-    cen.setUint32(24, data.length, true);
-    cen.setUint16(28, nameB.length, true);
-    cen.setUint32(42, offset, true);
-    central.push(new Uint8Array(cen.buffer), nameB);
-    offset += 30 + nameB.length + data.length;
-  }
-  const cenSize = central.reduce((s, c) => s + c.length, 0);
-  const end = new DataView(new ArrayBuffer(22));
-  end.setUint32(0, 0x06054b50, true);
-  end.setUint16(8, files.length, true);
-  end.setUint16(10, files.length, true);
-  end.setUint32(12, cenSize, true);
-  end.setUint32(16, offset, true);
-  const all = [...chunks, ...central, new Uint8Array(end.buffer)];
-  const out = new Uint8Array(all.reduce((s, c) => s + c.length, 0));
-  let p = 0;
-  for (const c of all) {
-    out.set(c, p);
-    p += c.length;
   }
   return out;
 }

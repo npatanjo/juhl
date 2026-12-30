@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { defaultTurned } from "../src/core/forms";
-import { printParts, profileTemplates, templatesSvg, to3mf, toStl } from "../src/core/profileTemplates";
+import { printParts, profileTemplates, templatesSvg } from "../src/core/profileTemplates";
+import { to3mf, toStl } from "../src/core/printFile";
 import { scaleTurned } from "../src/core/made";
 import { initShapes, manifoldLib } from "../src/core/shape";
 
@@ -25,10 +26,10 @@ describe("throwing templates", () => {
       expect(Math.max(p.size[0], p.size[1])).toBeLessThanOrEqual(176);
     }
     expect(parts.length).toBeGreaterThan(3);
-    const stl = toStl(parts);
+    const stl = toStl(parts, [180, 180]);
     const tris = new DataView(stl.buffer).getUint32(80, true);
     expect(stl.length).toBe(84 + tris * 50);
-    const zip = to3mf(parts);
+    const zip = to3mf(parts, [180, 180]);
     expect(String.fromCharCode(zip[0], zip[1])).toBe("PK");
     expect(new TextDecoder().decode(zip)).toContain("3D/3dmodel.model");
   });

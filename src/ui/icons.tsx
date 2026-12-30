@@ -165,6 +165,13 @@ const P: Record<string, ReactNode> = {
       <path d="M7.5 6 3.5 14h4zM12.5 6l4 8h-4z" />
     </>
   ),
+  print3d: (
+    <>
+      <path d="M3 17h14M4.5 17V3.5h11V17" />
+      <path d="M8.5 3.5v3.2L10 8.5l1.5-1.8V3.5" />
+      <path d="M7.5 17v-4.5h5V17" />
+    </>
+  ),
   duplicate: (
     <>
       <rect x="7" y="7" width="9.5" height="9.5" rx="1.5" />

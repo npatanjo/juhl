@@ -117,6 +117,7 @@ function MenuBody({ partId, normal, local, close }: { partId: string; normal?: V
       <Item icon="duplicate" label="Duplicate" hint="⌘D" onClick={run(() => st.duplicateSelection())} />
       <Item icon="mirror" label={multi ? "Mirror left to right" : "Mirror its cuts left to right"} onClick={mirror(0)} />
       <Item icon="attach" label="Attach face to face" hint="A" onClick={run(() => st.setViewOption({ attach: { step: "from" }, measuring: false }))} />
+      <Item icon="print3d" label="3D print…" onClick={run(() => st.setViewOption({ dialog: { kind: "print3d", selected: true } }))} />
       <hr />
       <Item icon="isolate" label="Show only this" hint="I" onClick={run(() => st.isolateSelection())} />
       <Item icon="hide" label="Hide" hint="H" onClick={run(() => st.hideSelection())} />

@@ -1,6 +1,8 @@
 import { curveSamples, ovalRatio, profileSamples, tubeRun, type BentForm, type TubeForm, type TurnedForm } from "../core/forms";
 import { scaleTurned, type MadeGroup, type MadeKind, type Station } from "../core/made";
-import { curveSvg, printParts, profileTemplates, shadePatternSvg, templatesSvg, to3mf, toStl } from "../core/profileTemplates";
+import { curveSvg, printParts, profileTemplates, shadePatternSvg, templatesSvg } from "../core/profileTemplates";
+import { printerRoom } from "../core/print3d";
+import { to3mf, toStl } from "../core/printFile";
 import { manifoldLib } from "../core/shape";
 import { findTool, type Tool } from "../core/tools";
 import { formatLength, type Ticks } from "../core/units";
@@ -9,13 +11,6 @@ import { saveBinaryAs, saveTextAs } from "../io/files";
 const fl = (t: Ticks) => formatLength(Math.round(t));
 
 const ROUTE: Record<MadeGroup["route"], string> = { make: "", buy: "Buy", send: "Buy or send out" };
-
-/** The printer's bed in mm, from the Tools screen (A1 mini by default). */
-function bedOf(tools: Tool[]): [number, number] {
-  const p = tools.find((t) => t.owned && t.caps.some((c) => c.op === "print-3d"));
-  const c = p?.caps.find((x) => x.op === "print-3d");
-  return c?.maxDepth && c.maxLength ? [(c.maxDepth / 64) * 25.4, (c.maxLength / 64) * 25.4] : [180, 180];
-}
 
 type CardProps = { g: MadeGroup; tools: Tool[] };
 const Chart = ({ g }: CardProps) => <ProfileAndChart form={g.form as TurnedForm} stations={g.stations!} note={g.spunDisc ? `Spin from a ${fl(g.spunDisc)} disc.` : undefined} />;
@@ -138,8 +133,8 @@ function Thrown({ g, tools }: { g: MadeGroup; tools: Tool[] }) {
 
 /** Export buttons for a profile template: paper (SVG) and 3D print (STL, 3MF). */
 function TemplateButtons({ name, form, tools, what }: { name: string; form: TurnedForm; tools: Tool[]; what: string }) {
-  const bed = bedOf(tools);
-  const printer = tools.find((t) => t.owned && t.caps.some((c) => c.op === "print-3d"));
+  const { name: printer, room } = printerRoom(tools);
+  const bed: [number, number] = [room[0], room[1]];
   const parts = () => {
     const m = manifoldLib();
     if (!m) throw new Error("The 3D engine is still loading. Try again in a moment.");
@@ -149,10 +144,10 @@ function TemplateButtons({ name, form, tools, what }: { name: string; form: Turn
     <div className="template-actions no-print">
       <span className="small muted">{what}:</span>
       <button onClick={() => void saveTextAs(`${name}.svg`, templatesSvg(profileTemplates(form), name), { name: "SVG drawing", extensions: ["svg"] })}>Print on paper (SVG)</button>
-      <button onClick={() => void saveBinaryAs(`${name}.3mf`, to3mf(parts()), { name: "3MF", extensions: ["3mf"] })}>3D print (3MF)</button>
-      <button onClick={() => void saveBinaryAs(`${name}.stl`, toStl(parts()), { name: "STL", extensions: ["stl"] })}>STL</button>
+      <button onClick={() => void saveBinaryAs(`${name}.3mf`, to3mf(parts(), bed), { name: "3MF", extensions: ["3mf"] })}>3D print (3MF)</button>
+      <button onClick={() => void saveBinaryAs(`${name}.stl`, toStl(parts(), bed), { name: "STL", extensions: ["stl"] })}>STL</button>
       <span className="small muted">
-        {printer ? `Sized for your ${printer.name.replace(/\s*\(.*\)$/, "")} (${Math.round(bed[0])} × ${Math.round(bed[1])} mm); long pieces print in parts.` : "Check a 3D printer on the Tools screen to size prints for its bed."}
+        {printer ? `Sized for your ${printer} (${Math.round(bed[0])} × ${Math.round(bed[1])} mm); long pieces print in parts.` : "Check a 3D printer on the Tools screen to size prints for its bed."}
       </span>
     </div>
   );
