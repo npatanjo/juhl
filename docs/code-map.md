@@ -17,6 +17,7 @@ file, or changes a key type or flow below, updates this map in the same commit.
 | `src/store.ts` | The zustand store: project, undo/redo, selection, view state, every edit action. |
 | `src-tauri/` | Desktop shell (Tauri 2, Rust). Rarely touched. |
 | `tests/` | Vitest suites, one per area. `golden.test.ts` snapshots every template's plan. |
+| `scripts/` | `run-latest.sh` pulls and runs the app from a clone (development). `get-furniture.sh` is one file to send to someone: finds the newest branch, builds the app and installs it on their Mac. `get-furniture-readme.txt` is the plain-language guide sent with it; keep the two in step. |
 | `docs/user-guide.md` | The user guide. Update it with every visible change (see CLAUDE.md). |
 
 ## Key types and rules
