@@ -18,6 +18,7 @@ export function BrandMark({ size = 22 }: { size?: number }) {
 const mod = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl+";
 
 export function FileMenu(props: { onNew: () => void; onOpen: () => void; onSave: () => void; onSaveAs: () => void; onImage: () => void }) {
+  const hasParts = useStore((s) => s.project.parts.length > 0);
   return (
     <MenuButton className="icon-btn" title="File" button={() => <Icon name="menu" />}>
       {(close) => {
@@ -45,6 +46,9 @@ export function FileMenu(props: { onNew: () => void; onOpen: () => void; onSave:
             </button>
             <button onClick={run(props.onImage)}>
               <Icon name="render" size={16} /> Save a picture of the view
+            </button>
+            <button disabled={!hasParts} onClick={run(() => useStore.getState().setViewOption({ dialog: { kind: "print3d" } }))}>
+              <Icon name="print3d" size={16} /> 3D print…
             </button>
             <hr />
             <div className="menu-label">Examples</div>

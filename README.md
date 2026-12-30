@@ -146,6 +146,7 @@ app from the first board to a printed plan, with every tool and shortcut.
   steps; the tools you'll use; and **tools that would help** (for example, a
   doweling jig would make 8 steps easier).
 - **Print or PDF.** Choose *Save as PDF* in the print dialog.
+- **3D print anything.** Any design or part, as one model or separate pieces, scaled to fit your printer or full size in sections with pegs (3MF/STL).
 - **Save and open** `.furn` project files (JSON inside). Examples are in the
   file menu (☰) under *Examples*: a pine bookshelf, a 2x4 bench and an oak
   side table with tapered legs and arched aprons.

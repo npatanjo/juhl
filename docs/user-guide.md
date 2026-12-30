@@ -26,10 +26,11 @@ quick list of keys, press **?** in the app or see
 11. [Wood and finish](#wood-and-finish)
 12. [Named sizes and formulas](#named-sizes-and-formulas)
 13. [The plan](#the-plan)
-14. [My tools](#my-tools)
-15. [Files, pictures and autosave](#files-pictures-and-autosave)
-16. [Typing lengths](#typing-lengths)
-17. [Keyboard shortcuts](#keyboard-shortcuts)
+14. [3D print anything](#3d-print-anything)
+15. [My tools](#my-tools)
+16. [Files, pictures and autosave](#files-pictures-and-autosave)
+17. [Typing lengths](#typing-lengths)
+18. [Keyboard shortcuts](#keyboard-shortcuts)
 
 ---
 
@@ -300,8 +301,9 @@ the part, so you can still reach them.
 
 Right-click any part for its most used actions: **Edit part** (see below),
 **Make round**, **Round edges**, **Smooth** (for curves), **Sketch a cut**, **Cut to fit** choices for
-parts it overlaps, **Duplicate**, **Mirror**, **Attach face to face**, **Show
-only this**, **Hide** and **Delete**. Right-drag still orbits the view.
+parts it overlaps, **Duplicate**, **Mirror**, **Attach face to face**, **3D
+print** (see [3D print anything](#3d-print-anything)), **Show only this**,
+**Hide** and **Delete**. Right-drag still orbits the view.
 
 ### Attach face to face
 
@@ -858,6 +860,46 @@ it's always current. It has these sections:
 dialog to get a PDF. **Export cut list (CSV)** saves the cut list for a
 spreadsheet.
 
+## 3D print anything
+
+Any design, or any part of one, can go to a 3D printer: boards, turnings,
+pots, tubes, cushions, the lot. Open the file menu (☰) and click **3D
+print…**, or right-click a part and click **3D print…** to print just what's
+selected.
+
+1. **Print:** the **Whole design** (hidden parts are left out), or only the
+   selected parts.
+2. **As:**
+   - **One model** joins everything into one solid piece. Good for a scale
+     model to look at.
+   - **Separate pieces** lays each part flat, to put together after. Tenons,
+     slots and notches are printed too, with a little room so they slide in.
+3. **Size:** **As big as fits my printer** picks the biggest scale that prints
+   without cutting anything up. Or pick **Full size**, a scale like 1:8, or
+   **Another scale…** to type your own.
+4. **Save 3MF** and open the file in your slicer (Bambu Studio, for example).
+   The 3MF keeps every piece separate and named. **Save STL** is for slicers
+   that don't open 3MF; everything in it is one object.
+
+The preview shows each plate from above. Point at a piece for its name and
+size. Beside it are the scale, the finished size, and anything to watch for:
+
+- **Too big for the bed:** the piece is cut into sections that fit. Where
+  there's room, the cuts get matching holes and the file includes pegs. Push
+  the pegs in and glue the sections together.
+- **Too thin:** parts under 0.8 mm at that scale may not print. Print bigger.
+- **Loose pieces:** in one model, parts that don't touch anything come out
+  separate.
+
+Pieces are turned to sit on their best flat side, so a table prints upside
+down on its top. If something still hangs in the air, turn on supports in your
+slicer. When there's more than one plate, use your slicer's **Arrange** to
+spread the pieces out.
+
+The bed size comes from the 3D printer in **My tools**, and the height is
+taken to be the same as the bed's shorter side. To print ribs and gauges for
+throwing or turning instead, use the buttons in the plan.
+
 ## My tools
 
 Click **My tools** at the top. Check the tools you own. The plan only uses
@@ -889,6 +931,7 @@ The file menu (☰, top left) has:
 - **Open** and **Save** (`.furn` files), and **Save as**.
 - **New from a template.**
 - **Save a picture of the view.**
+- **3D print** the design (see [3D print anything](#3d-print-anything)).
 - The examples.
 
 The design's name is at the top left; click it to rename.

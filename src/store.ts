@@ -64,7 +64,7 @@ export type GizmoMode = "move" | "rotate";
 const HISTORY_LIMIT = 200;
 
 export type LeftTab = "add" | "parts" | "params" | "library";
-export type Dialog = { kind: "array" } | { kind: "wizard"; wizard?: string } | { kind: "sketch"; partId: string; featureId: string; isNew?: boolean } | { kind: "save-library" };
+export type Dialog = { kind: "array" } | { kind: "wizard"; wizard?: string } | { kind: "sketch"; partId: string; featureId: string; isNew?: boolean } | { kind: "save-library" } | { kind: "print3d"; selected?: boolean };
 
 export interface LibraryItem {
   id: string;

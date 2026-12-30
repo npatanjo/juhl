@@ -31,6 +31,8 @@ import { formatLength, inches, type Ticks } from "../core/units";
 import { useStore } from "../store";
 import { Icon } from "./icons";
 import { LengthInput } from "./LengthInput";
+import { closeDialog as close, Modal } from "./Modal";
+import { PrintDialog } from "./PrintDialog";
 
 /** Whatever dialog is open over the design. */
 export function Dialogs() {
@@ -38,6 +40,7 @@ export function Dialogs() {
   if (!dialog) return null;
   if (dialog.kind === "array") return <ArrayDialog />;
   if (dialog.kind === "wizard") return <WizardDialog initial={dialog.wizard} />;
+  if (dialog.kind === "print3d") return <PrintDialog selected={!!dialog.selected} />;
   if (dialog.kind === "save-library") return <SaveLibraryDialog />;
   if (dialog.kind === "sketch")
     return (
@@ -48,53 +51,6 @@ export function Dialogs() {
       />
     );
   return null;
-}
-
-const close = () => useStore.getState().setViewOption({ dialog: null });
-
-function Modal({
-  title,
-  sub,
-  wide,
-  children,
-  onClose = close,
-}: {
-  title: string;
-  sub?: ReactNode;
-  wide?: boolean;
-  children: ReactNode;
-  onClose?: () => void;
-}) {
-  return (
-    <div
-      className="modal-back"
-      onPointerDown={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-    >
-      <div
-        className={`modal${wide ? " wide" : ""}`}
-        role="dialog"
-        aria-label={title}
-        onKeyDown={(e) => {
-          if (e.key !== "Escape") return;
-          e.stopPropagation();
-          onClose();
-        }}
-      >
-        <div className="modal-head">
-          <div>
-            <h2>{title}</h2>
-            {sub && <p className="muted small">{sub}</p>}
-          </div>
-          <button className="icon-btn" onClick={onClose} title="Close (Esc)">
-            <Icon name="close" />
-          </button>
-        </div>
-        {children}
-      </div>
-    </div>
-  );
 }
 
 // ---------------------------------------------------------------------------

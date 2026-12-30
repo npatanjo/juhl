@@ -102,6 +102,11 @@ file, or changes a key type or flow below, updates this map in the same commit.
   `useThemeSync` in `App.tsx` sets `html[data-theme]`; dark overrides are the
   `[data-theme="dark"]` block in `styles.css`.
 
+- **3D print:** `ui/PrintDialog.tsx` → `io/printJob.ts` (newest request wins)
+  → `io/printWorker.ts` → `buildPrintJob` in `core/print3d.ts` (real solids
+  with tenons from `cutSpec`, fuse or joint clearance, `layDown`, `cutUp` with
+  peg holes) → `toStl` / `to3mf` in `core/printFile.ts` (mm, z up).
+
 ## Where to look for common tasks
 
 | Task | Files |
@@ -127,7 +132,9 @@ file, or changes a key type or flow below, updates this map in the same commit.
 | Smart bar (bottom) | `ui/SmartBar.tsx`, `ui/Popover.tsx` |
 | Left panel (Add, Parts, Sizes, Library) | `ui/LeftPanel.tsx`, starting shapes in `core/shapes.ts` |
 | Inspector (right) | `ui/Inspector.tsx`, `ui/FeatureEditor.tsx`, `ui/MadeEditor.tsx` |
-| Dialogs (array, template wizard, sketch, save to library) | `ui/Dialogs.tsx` |
+| Dialogs (array, template wizard, sketch, save to library) | `ui/Dialogs.tsx`; the shared frame is `ui/Modal.tsx` |
+| 3D print a design or part | `core/print3d.ts`, `ui/PrintDialog.tsx`, `io/printJob.ts`, `io/printWorker.ts`; tests in `tests/print3d.test.ts` |
+| STL and 3MF files, laying pieces out on plates | `core/printFile.ts` (also used by the throwing templates) |
 | Header, modes, keyboard shortcuts | `ui/App.tsx`; the **?** list is `ui/ShortcutHelp.tsx` |
 | Buildability check | `core/buildability.ts`, `ui/BuildCheck.tsx`, `scene/BuildMarkers.tsx` |
 | Plan screen, printing | `ui/PlanView.tsx`, `ui/ShopDrawing.tsx`, `ui/MadePlan.tsx`, `core/plan.ts`, `core/layout.ts`, `core/drawing.ts` |
