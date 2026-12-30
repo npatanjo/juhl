@@ -166,7 +166,8 @@ npm run tauri build    # installable app in src-tauri/target/release/bundle
 
 ### Share it with someone on a Mac
 
-Send them `scripts/get-furniture.sh`. They save it to Downloads, open Terminal
+Send them `scripts/get-furniture.sh` and `scripts/get-furniture-readme.txt`, which
+has step-by-step instructions for someone who isn't technical. They save the script to Downloads, open Terminal
 and run:
 
 ```sh
