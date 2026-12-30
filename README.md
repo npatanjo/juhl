@@ -164,6 +164,21 @@ npm run tauri dev      # desktop app with live reload
 npm run tauri build    # installable app in src-tauri/target/release/bundle
 ```
 
+### Share it with someone on a Mac
+
+Send them `scripts/get-furniture.sh`. They save it to Downloads, open Terminal
+and run:
+
+```sh
+bash ~/Downloads/get-furniture.sh
+```
+
+It downloads the newest code from GitHub, builds the app on their Mac, puts it
+in Applications and opens it. Running it again updates to whatever is newest by
+then, so the file never needs resending. It needs no password or GitHub account,
+and offers to install Apple's Command Line Tools if they're missing. Everything
+else it needs goes in `~/.furniture-build`; delete that folder to remove it.
+
 ### One command to get the latest and run it
 
 On your Mac, the first time:
